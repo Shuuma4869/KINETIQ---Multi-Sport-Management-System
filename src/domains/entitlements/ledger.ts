@@ -1,0 +1,334 @@
+import { KinetiqBusinessError } from '../shared/errors';
+import {
+  CreditBucket,
+  CreditReservation,
+  EntitlementTransaction,
+  LedgerTxType,
+} from '../shared/types';
+
+function makeId(prefix: string): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
+}
+
+export function assertBucketInvariants(bucket: CreditBucket): void {
+  if (bucket.model === 'UNLIMITED') {
+    if (bucket.availableCredits !== null || bucket.initialCredits !== null) {
+      throw new Error(`Unlimited bucket ${bucket.id} must not carry finite credit counts`);
+    }
+    return;
+  }
+  const avail = bucket.availableCredits ?? 0;
+  const init = bucket.initialCredits ?? 0;
+  if (
+    avail < 0 ||
+    bucket.reservedCredits < 0 ||
+    bucket.consumedCredits < 0 ||
+    bucket.forfeitedCredits < 0 ||
+    bucket.expiredCredits < 0
+  ) {
+    throw new KinetiqBusinessError('INSUFFICIENT_CREDITS', undefined, {
+      overrideVi: 'Số dư lượt tập không thể âm.',
+      overrideEn: 'Entitlement balance cannot be negative.',
+    });
+  }
+  // Conservation check: initial + adjustments = available + reserved + consumed + forfeited + expired
+  // Note: ADJUST transactions can alter net pool, so exact conservation holds relative to ledger sum.
+  if (init < 0) {
+    throw new Error(`Negative initialCredits on bucket ${bucket.id}`);
+  }
+}
+
+export function appendLedgerTx(
+  transactions: EntitlementTransaction[],
+  params: {
+    bucket: CreditBucket;
+    type: LedgerTxType;
+    amount: number;
+    actorId: string;
+    reason: string;
+    bookingId?: string;
+    idempotencyKey?: string;
+    nowIso: string;
+  },
+): EntitlementTransaction {
+  if (params.idempotencyKey) {
+    const existing = transactions.find((t) => t.idempotencyKey === params.idempotencyKey);
+    if (existing) return existing;
+  }
+  const tx: EntitlementTransaction = {
+    id: makeId('etx'),
+    bucketId: params.bucket.id,
+    membershipId: params.bucket.membershipId,
+    memberId: params.bucket.memberId,
+    type: params.type,
+    amount: params.amount,
+    bookingId: params.bookingId,
+    actorId: params.actorId,
+    reason: params.reason,
+    idempotencyKey: params.idempotencyKey,
+    createdAt: params.nowIso,
+  };
+  transactions.unshift(tx);
+  return tx;
+}
+
+export function reserveEntitlementCredit(params: {
+  bucket: CreditBucket;
+  bookingId: string;
+  actorId: string;
+  nowIso: string;
+  reservations: CreditReservation[];
+  transactions: EntitlementTransaction[];
+}): CreditReservation | undefined {
+  const { bucket, bookingId, actorId, nowIso, reservations, transactions } = params;
+
+  if (bucket.model === 'UNLIMITED') {
+    // Unlimited entitlement grants access without deducting or creating artificial finite balances
+    return undefined;
+  }
+
+  const existingActive = reservations.find(
+    (r) => r.bookingId === bookingId && r.status === 'RESERVED',
+  );
+  if (existingActive) {
+    return existingActive;
+  }
+
+  const avail = bucket.availableCredits ?? 0;
+  if (avail < 1) {
+    throw new KinetiqBusinessError('INSUFFICIENT_CREDITS');
+  }
+
+  bucket.availableCredits = avail - 1;
+  bucket.reservedCredits += 1;
+  assertBucketInvariants(bucket);
+
+  const reservation: CreditReservation = {
+    id: makeId('cres'),
+    bucketId: bucket.id,
+    bookingId,
+    memberId: bucket.memberId,
+    amount: 1,
+    status: 'RESERVED',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  reservations.push(reservation);
+
+  appendLedgerTx(transactions, {
+    bucket,
+    type: 'RESERVE',
+    amount: 1,
+    bookingId,
+    actorId,
+    reason: `Reserve credit for booking ${bookingId}`,
+    idempotencyKey: `reserve:${bookingId}`,
+    nowIso,
+  });
+
+  return reservation;
+}
+
+export function releaseReservedCredit(params: {
+  bucket: CreditBucket;
+  reservation: CreditReservation | undefined;
+  bookingId: string;
+  actorId: string;
+  reason: string;
+  nowIso: string;
+  transactions: EntitlementTransaction[];
+}): void {
+  const { bucket, reservation, bookingId, actorId, reason, nowIso, transactions } = params;
+  if (bucket.model === 'UNLIMITED' || !reservation) return;
+  if (reservation.status !== 'RESERVED') return; // Idempotent guard
+
+  if (bucket.reservedCredits < reservation.amount) {
+    throw new Error(`Invalid reserved balance on bucket ${bucket.id}`);
+  }
+  bucket.reservedCredits -= reservation.amount;
+  bucket.availableCredits = (bucket.availableCredits ?? 0) + reservation.amount;
+  reservation.status = 'RELEASED';
+  reservation.updatedAt = nowIso;
+  assertBucketInvariants(bucket);
+
+  appendLedgerTx(transactions, {
+    bucket,
+    type: 'RELEASE',
+    amount: reservation.amount,
+    bookingId,
+    actorId,
+    reason,
+    idempotencyKey: `release:${bookingId}`,
+    nowIso,
+  });
+}
+
+export function consumeReservedCredit(params: {
+  bucket: CreditBucket;
+  reservation: CreditReservation | undefined;
+  bookingId: string;
+  actorId: string;
+  reason: string;
+  nowIso: string;
+  transactions: EntitlementTransaction[];
+}): void {
+  const { bucket, reservation, bookingId, actorId, reason, nowIso, transactions } = params;
+  if (bucket.model === 'UNLIMITED' || !reservation) return;
+  if (reservation.status !== 'RESERVED') return; // Prevent double consumption
+
+  if (bucket.reservedCredits < reservation.amount) {
+    throw new Error(`Invalid reserved balance on bucket ${bucket.id}`);
+  }
+  bucket.reservedCredits -= reservation.amount;
+  bucket.consumedCredits += reservation.amount;
+  reservation.status = 'CONSUMED';
+  reservation.updatedAt = nowIso;
+  assertBucketInvariants(bucket);
+
+  appendLedgerTx(transactions, {
+    bucket,
+    type: 'CONSUME',
+    amount: reservation.amount,
+    bookingId,
+    actorId,
+    reason,
+    idempotencyKey: `consume:${bookingId}`,
+    nowIso,
+  });
+}
+
+export function forfeitReservedCredit(params: {
+  bucket: CreditBucket;
+  reservation: CreditReservation | undefined;
+  bookingId: string;
+  actorId: string;
+  reason: string;
+  nowIso: string;
+  transactions: EntitlementTransaction[];
+}): void {
+  const { bucket, reservation, bookingId, actorId, reason, nowIso, transactions } = params;
+  if (bucket.model === 'UNLIMITED' || !reservation) return;
+  if (reservation.status !== 'RESERVED') return; // Idempotent guard
+
+  if (bucket.reservedCredits < reservation.amount) {
+    throw new Error(`Invalid reserved balance on bucket ${bucket.id}`);
+  }
+  bucket.reservedCredits -= reservation.amount;
+  bucket.forfeitedCredits += reservation.amount;
+  reservation.status = 'FORFEITED';
+  reservation.updatedAt = nowIso;
+  assertBucketInvariants(bucket);
+
+  appendLedgerTx(transactions, {
+    bucket,
+    type: 'FORFEIT',
+    amount: reservation.amount,
+    bookingId,
+    actorId,
+    reason,
+    idempotencyKey: `forfeit:${bookingId}`,
+    nowIso,
+  });
+}
+
+export function adjustBucketCredits(params: {
+  bucket: CreditBucket;
+  delta: number;
+  actorId: string;
+  reason: string;
+  nowIso: string;
+  transactions: EntitlementTransaction[];
+}): void {
+  const { bucket, delta, actorId, reason, nowIso, transactions } = params;
+  if (bucket.model === 'UNLIMITED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Không thể điều chỉnh số lượt cho gói không giới hạn.',
+      overrideEn: 'Cannot adjust finite credits on an unlimited entitlement bucket.',
+    });
+  }
+  if (!reason.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập lý do điều chỉnh lượt tập.',
+      overrideEn: 'Adjustment reason is required.',
+    });
+  }
+  const current = bucket.availableCredits ?? 0;
+  if (current + delta < 0) {
+    throw new KinetiqBusinessError('INSUFFICIENT_CREDITS', undefined, {
+      overrideVi: 'Điều chỉnh khiến số lượt khả dụng bị âm.',
+      overrideEn: 'Adjustment would result in a negative credit balance.',
+    });
+  }
+  bucket.availableCredits = current + delta;
+  assertBucketInvariants(bucket);
+
+  appendLedgerTx(transactions, {
+    bucket,
+    type: 'ADJUST',
+    amount: delta,
+    actorId,
+    reason,
+    nowIso,
+  });
+}
+
+export function expireBucketCredits(params: {
+  bucket: CreditBucket;
+  actorId: string;
+  nowIso: string;
+  transactions: EntitlementTransaction[];
+}): void {
+  const { bucket, actorId, nowIso, transactions } = params;
+  if (bucket.model === 'UNLIMITED') return;
+  const remaining = bucket.availableCredits ?? 0;
+  if (remaining <= 0) return;
+
+  bucket.availableCredits = 0;
+  bucket.expiredCredits += remaining;
+  assertBucketInvariants(bucket);
+
+  appendLedgerTx(transactions, {
+    bucket,
+    type: 'EXPIRE',
+    amount: remaining,
+    actorId,
+    reason: 'Membership validity period expired',
+    idempotencyKey: `expire:${bucket.id}`,
+    nowIso,
+  });
+}
+
+export function reconcileBucketNetBalance(
+  bucket: CreditBucket,
+  transactions: EntitlementTransaction[],
+): { valid: boolean; ledgerAvailable: number | null; storedAvailable: number | null } {
+  if (bucket.model === 'UNLIMITED') {
+    return { valid: true, ledgerAvailable: null, storedAvailable: null };
+  }
+  const bucketTxs = transactions.filter((t) => t.bucketId === bucket.id);
+  let computed = 0;
+  for (const tx of bucketTxs) {
+    switch (tx.type) {
+      case 'ISSUE':
+      case 'RELEASE':
+        computed += tx.amount;
+        break;
+      case 'RESERVE':
+      case 'EXPIRE':
+        computed -= tx.amount;
+        break;
+      case 'ADJUST':
+        computed += tx.amount;
+        break;
+      case 'CONSUME':
+      case 'FORFEIT':
+        // Consumed and forfeited move from reserved -> consumed/forfeited, not available
+        break;
+    }
+  }
+  return {
+    valid: computed === bucket.availableCredits && computed >= 0,
+    ledgerAvailable: computed,
+    storedAvailable: bucket.availableCredits,
+  };
+}

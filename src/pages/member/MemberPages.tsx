@@ -1,0 +1,1721 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Bell,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  QrCode,
+  ShieldCheck,
+  UserCheck,
+  Volume2,
+} from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
+import { KinetiqBusinessError } from '../../domains/shared/errors';
+import {
+  addHoursIso,
+  formatDisplayDate,
+  formatDisplayDateTime,
+  formatDisplayTime,
+  formatVnd,
+  parseMs,
+} from '../../domains/shared/time';
+import { serviceGateway } from '../../mocks/handlers/serviceGateway';
+import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
+import { soundEngine } from '../../shared/audio/soundEngine';
+import { translateStatus } from '../../shared/i18n/translations';
+import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Input,
+  Pagination,
+  SearchField,
+  Select,
+  StatusBadge,
+  Surface,
+  useToastStore,
+} from '../../shared/ui/Primitives';
+import { SoundLocaleBar } from '../../shared/ui/SoundLocaleBar';
+
+function useMemberContext() {
+  const account = useCurrentAccount();
+  const { db } = useKinetiqStore();
+  const memberId = account?.memberId ?? 'mem_001';
+  const member = db.members.find((m) => m.id === memberId) ?? db.members[0];
+  return { account, member, memberId: member.id, db };
+}
+
+// ===========================================================================
+// 1. MEMBER HOME (/member)
+// ===========================================================================
+export const MemberHomePage: React.FC = () => {
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const { account, member, memberId, db } = useMemberContext();
+  const pushToast = useToastStore((s) => s.push);
+
+  const nowMs = parseMs(db.demoClockIso);
+  const myMemberships = db.memberships.filter((m) => m.memberId === memberId && m.status === 'ACTIVE');
+  const myBuckets = db.creditBuckets.filter((b) => b.memberId === memberId);
+
+  const upcomingBookings = db.bookings
+    .filter((b) => b.memberId === memberId && b.status === 'CONFIRMED')
+    .map((b) => ({ booking: b, session: db.sessions.find((s) => s.id === b.sessionId) }))
+    .filter((x) => x.session && parseMs(x.session.startTime) >= nowMs)
+    .sort((a, b) => parseMs(a.session!.startTime) - parseMs(b.session!.startTime));
+
+  const pendingOffers = db.waitlistOffers.filter(
+    (o) => o.memberId === memberId && o.status === 'PENDING' && parseMs(o.expiresAt) > nowMs,
+  );
+
+  const totalRemainingFinite = myBuckets
+    .filter((b) => b.model !== 'UNLIMITED' && myMemberships.some((ms) => ms.id === b.membershipId))
+    .reduce((sum, b) => sum + (b.availableCredits ?? 0), 0);
+  const hasUnlimited = myBuckets.some(
+    (b) => b.model === 'UNLIMITED' && myMemberships.some((ms) => ms.id === b.membershipId),
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <p className="font-mono-tabular text-xs text-[#686D76]">
+            {member.memberCode} · {translateStatus(member.status, locale)}
+          </p>
+          <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#17181C]">
+            {locale === 'vi' ? `Xin chào, ${member.fullName}` : `Welcome back, ${member.fullName}`}
+          </h1>
+          <LiveClockBadge locale={locale} compact />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={() => navigate('/member/check-in')}>
+            <QrCode className="w-4 h-4" />
+            <span>{locale === 'vi' ? 'Thẻ QR Check-in' : 'QR Pass'}</span>
+          </Button>
+          <Button variant="outline" onClick={() => navigate('/member/checkout')}>
+            <CreditCard className="w-4 h-4" />
+            <span>{locale === 'vi' ? 'Mua gói' : 'Checkout'}</span>
+          </Button>
+          <Button variant="solar" onClick={() => navigate('/member/explore')}>
+            <span>{locale === 'vi' ? 'Đặt lịch lớp mới' : 'Book a class'}</span>
+            <ArrowRight className="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Pending Waitlist Offers Alert */}
+      {pendingOffers.map((offer) => {
+        const ses = db.sessions.find((s) => s.id === offer.sessionId);
+        return (
+          <div
+            key={offer.id}
+            className="p-4 rounded-[14px] bg-[#FFF7D6] border border-[#F5B700] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div>
+              <p className="text-xs font-bold text-[#17181C]">
+                {locale === 'vi'
+                  ? `Có chỗ trống từ Danh sách chờ: ${ses?.titleVi}`
+                  : `Waitlist Offer Open: ${ses?.titleEn}`}
+              </p>
+              <p className="text-xs text-[#686D76]">
+                {locale === 'vi' ? 'Hạn xác nhận đến' : 'Expires at'}:{' '}
+                <span className="font-mono-tabular font-semibold text-[#17181C]">
+                  {formatDisplayDateTime(offer.expiresAt, locale)}
+                </span>
+              </p>
+            </div>
+            <Button
+              variant="carbon"
+              size="sm"
+              onClick={() => {
+                try {
+                  serviceGateway.acceptWaitlistOffer(account, offer.id);
+                  soundEngine.play('booking.confirmed');
+                  pushToast({
+                    kind: 'success',
+                    title: locale === 'vi' ? 'Đã xác nhận giữ chỗ thành công!' : 'Offer accepted!',
+                  });
+                } catch (err) {
+                  soundEngine.play('action.error');
+                  pushToast({
+                    kind: 'error',
+                    title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                  });
+                }
+              }}
+            >
+              {locale === 'vi' ? 'Xác nhận giữ chỗ ngay' : 'Accept Waitlist Spot'}
+            </Button>
+          </div>
+        );
+      })}
+
+      {/* 3 Core Consumer Summary Panels */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <Surface className="p-5 space-y-2">
+          <p className="text-xs font-medium text-[#686D76]">
+            {locale === 'vi' ? 'Gói hội viên đang hoạt động' : 'Active Memberships'}
+          </p>
+          <p className="font-mono-tabular text-3xl font-extrabold text-[#17181C]">
+            {myMemberships.length}
+          </p>
+          <p className="text-xs text-[#686D76]">
+            {hasUnlimited
+              ? locale === 'vi'
+                ? 'Bao gồm quyền Gym & Yoga không giới hạn'
+                : 'Includes Unlimited Open Gym & Yoga'
+              : locale === 'vi'
+                ? 'Xem chi tiết quyền lợi từng gói'
+                : 'View active plan terms'}
+          </p>
+          <Link to="/member/memberships" className="text-xs font-semibold text-[#17181C] underline inline-block pt-1">
+            {locale === 'vi' ? 'Quản lý gói tập' : 'Manage memberships'} →
+          </Link>
+        </Surface>
+
+        <Surface className="p-5 space-y-2">
+          <p className="text-xs font-medium text-[#686D76]">
+            {locale === 'vi' ? 'Lượt tập giới hạn khả dụng' : 'Finite Credits Available'}
+          </p>
+          <p className="font-mono-tabular text-3xl font-extrabold text-[#17181C]">
+            {totalRemainingFinite}
+          </p>
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi'
+              ? 'Áp dụng cho Pilates Reformer / PT 1-1'
+              : 'Valid across Pilates Reformer / PT buckets'}
+          </p>
+          <Link to="/member/memberships" className="text-xs font-semibold text-[#17181C] underline inline-block pt-1">
+            {locale === 'vi' ? 'Xem sổ cái CreditLedger' : 'Inspect CreditLedger'} →
+          </Link>
+        </Surface>
+
+        <Surface className="p-5 space-y-2">
+          <p className="text-xs font-medium text-[#686D76]">
+            {locale === 'vi' ? 'Buổi tập đã giữ chỗ sắp tới' : 'Upcoming Confirmed Bookings'}
+          </p>
+          <p className="font-mono-tabular text-3xl font-extrabold text-[#17181C]">
+            {upcomingBookings.length}
+          </p>
+          <p className="text-xs text-[#686D76]">
+            {upcomingBookings[0]?.session
+              ? `${formatDisplayDateTime(upcomingBookings[0].session.startTime, locale)} · ${
+                  locale === 'vi'
+                    ? upcomingBookings[0].session.titleVi
+                    : upcomingBookings[0].session.titleEn
+                }`
+              : locale === 'vi'
+                ? 'Chưa có lịch sắp tới'
+                : 'No upcoming reservation'}
+          </p>
+          <Link to="/member/bookings" className="text-xs font-semibold text-[#17181C] underline inline-block pt-1">
+            {locale === 'vi' ? 'Xem lịch của tôi' : 'View my schedule'} →
+          </Link>
+        </Surface>
+      </div>
+
+      {/* Upcoming Sessions Strip */}
+      <Surface className="p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display font-bold text-lg text-[#17181C]">
+            {locale === 'vi' ? 'Lịch tập sắp tới của bạn' : 'Your Upcoming Sessions'}
+          </h2>
+          <Link to="/member/explore" className="text-xs font-semibold text-[#17181C] hover:underline">
+            {locale === 'vi' ? 'Tìm thêm lớp' : 'Explore classes'} →
+          </Link>
+        </div>
+
+        {upcomingBookings.length === 0 ? (
+          <EmptyState
+            title={locale === 'vi' ? 'Bạn chưa đặt lớp tập nào sắp tới' : 'No upcoming booked sessions'}
+            action={
+              <Button variant="solar" size="sm" onClick={() => navigate('/member/explore')}>
+                {locale === 'vi' ? 'Khám phá lịch lớp' : 'Explore schedule'}
+              </Button>
+            }
+          />
+        ) : (
+          <div className="divide-y divide-[#E9EAEE]">
+            {upcomingBookings.slice(0, 5).map(({ booking, session }) => {
+              if (!session) return null;
+              const area = db.areas.find((a) => a.id === session.areaId);
+              return (
+                <div key={booking.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-[#17181C]">
+                      {locale === 'vi' ? session.titleVi : session.titleEn}
+                    </p>
+                    <p className="font-mono-tabular text-xs text-[#686D76]">
+                      {formatDisplayDateTime(session.startTime, locale)} ·{' '}
+                      {locale === 'vi' ? area?.nameVi : area?.nameEn}
+                      {booking.allocatedEquipmentId ? ` · ${booking.allocatedEquipmentId.toUpperCase()}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={booking.status} locale={locale} />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => navigate(`/member/classes/${session.id}`)}
+                    >
+                      {locale === 'vi' ? 'Chi tiết' : 'Details'}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Surface>
+    </div>
+  );
+};
+
+// ===========================================================================
+// 2. MEMBER EXPLORE (/member/explore)
+// ===========================================================================
+export const MemberExplorePage: React.FC = () => {
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const { account, memberId, db } = useMemberContext();
+  const [discFilter, setDiscFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const nowMs = parseMs(db.demoClockIso);
+  const sessions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return db.sessions
+      .filter((s) => {
+        if (
+          s.status !== 'PUBLISHED' ||
+          s.deliveryMode !== 'GROUP_CLASS' ||
+          parseMs(s.startTime) <= nowMs
+        ) {
+          return false;
+        }
+        if (discFilter !== 'ALL' && s.disciplineId !== discFilter) return false;
+        if (!q) return true;
+        const trainer = db.trainers.find((t) => t.id === s.trainerId);
+        return (
+          s.titleVi.toLowerCase().includes(q) ||
+          s.titleEn.toLowerCase().includes(q) ||
+          (trainer?.fullName.toLowerCase().includes(q) ?? false)
+        );
+      })
+      .sort((a, b) => parseMs(a.startTime) - parseMs(b.startTime));
+  }, [db.sessions, db.trainers, nowMs, discFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(sessions.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = sessions.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+            {locale === 'vi' ? 'Khám phá & Đặt lịch lớp nhóm' : 'Explore & Book Group Classes'}
+          </h1>
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi'
+              ? 'Kiểm tra quyền lợi gói tập và sức chứa máy Reformer thực tế trước khi giữ chỗ.'
+              : 'Live membership eligibility and machine capacity validated before reserving.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <SearchField
+            value={search}
+            onChange={(val) => {
+              setSearch(val);
+              setPage(1);
+            }}
+            placeholder={locale === 'vi' ? 'Tìm lớp hoặc HLV...' : 'Search class or coach...'}
+            className="w-56"
+          />
+          <Select
+            value={discFilter}
+            onChange={(e) => {
+              setDiscFilter(e.target.value);
+              setPage(1);
+            }}
+            className="sm:w-52"
+          >
+            <option value="ALL">{locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines'}</option>
+            {db.disciplines
+              .filter((d) => d.supportedModes.includes('GROUP_CLASS'))
+              .map((d) => (
+                <option key={d.id} value={d.id}>
+                  {locale === 'vi' ? d.nameVi : d.nameEn}
+                </option>
+              ))}
+          </Select>
+        </div>
+      </div>
+
+      {paged.length === 0 ? (
+        <EmptyState
+          title={locale === 'vi' ? 'Không tìm thấy buổi tập phù hợp' : 'No matching classes'}
+          description={locale === 'vi' ? 'Thử thay đổi bộ môn hoặc từ khóa tìm kiếm.' : 'Try adjusting discipline or search query.'}
+        />
+      ) : (
+        <Surface className="p-4 space-y-2">
+          <div className="divide-y divide-[#E9EAEE]">
+            {paged.map((ses) => {
+              const trainer = db.trainers.find((t) => t.id === ses.trainerId);
+              const area = db.areas.find((a) => a.id === ses.areaId);
+              const cap = computeEffectiveSessionCapacity(db, ses);
+              const evalRes = serviceGateway.checkBookingEligibility(account, memberId, ses.id);
+
+              return (
+                <div key={ses.id} className="py-4 first:pt-1 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                      {formatDisplayDate(ses.startTime, locale)} · {formatDisplayTime(ses.startTime)}–
+                      {formatDisplayTime(ses.endTime)} · {locale === 'vi' ? area?.nameVi : area?.nameEn}
+                    </p>
+                    <p className="text-base font-bold text-[#17181C]">
+                      {locale === 'vi' ? ses.titleVi : ses.titleEn}
+                    </p>
+                    <p className="text-xs text-[#686D76]">
+                      {locale === 'vi' ? 'HLV:' : 'Coach:'} {trainer?.fullName}
+                    </p>
+                    {!evalRes.eligible && evalRes.reasons[0] && (
+                      <p className="text-xs text-[#B42318]">
+                        {locale === 'vi' ? evalRes.reasons[0].messageVi : evalRes.reasons[0].messageEn}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between md:justify-end gap-4 shrink-0">
+                    <div className="text-right">
+                      <p className="font-mono-tabular text-sm font-bold text-[#17181C]">
+                        {cap.confirmedBookings}/{cap.effectiveCapacity}
+                      </p>
+                      <p className="text-[11px] text-[#686D76]">
+                        {cap.remainingSpots > 0
+                          ? locale === 'vi'
+                            ? `Còn ${cap.remainingSpots} chỗ`
+                            : `${cap.remainingSpots} open`
+                          : locale === 'vi'
+                            ? 'Đã đầy'
+                            : 'Full'}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={evalRes.eligible ? 'solar' : 'outline'}
+                      onClick={() => navigate(`/member/classes/${ses.id}`)}
+                    >
+                      {evalRes.eligible
+                        ? locale === 'vi'
+                          ? 'Xem & Đặt chỗ'
+                          : 'Review & Book'
+                        : locale === 'vi'
+                          ? 'Chi tiết'
+                          : 'Details'}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            totalItems={sessions.length}
+            pageSize={pageSize}
+            onPageSizeChange={(sz) => {
+              setPageSize(sz);
+              setPage(1);
+            }}
+          />
+        </Surface>
+      )}
+    </div>
+  );
+};
+
+// ===========================================================================
+// 3. MEMBER CLASS DETAIL & BOOKING (/member/classes/:id)
+// ===========================================================================
+export const MemberClassDetailPage: React.FC = () => {
+  const { id } = useParams();
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const { account, memberId, db } = useMemberContext();
+  const pushToast = useToastStore((s) => s.push);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const session = db.sessions.find((s) => s.id === id);
+  if (!session) {
+    return (
+      <EmptyState
+        title={locale === 'vi' ? 'Không tìm thấy buổi tập' : 'Session not found'}
+        action={<Button onClick={() => navigate('/member/explore')}>Back</Button>}
+      />
+    );
+  }
+
+  const trainer = db.trainers.find((t) => t.id === session.trainerId);
+  const area = db.areas.find((a) => a.id === session.areaId);
+  const cap = computeEffectiveSessionCapacity(db, session);
+  const evalRes = serviceGateway.checkBookingEligibility(account, memberId, session.id);
+  const cutoffIso = addHoursIso(session.startTime, -db.settings.cancellationDeadlineHours);
+
+  const myBooking = db.bookings.find(
+    (b) => b.memberId === memberId && b.sessionId === session.id && b.status === 'CONFIRMED',
+  );
+
+  const handleBook = () => {
+    setErrMsg(null);
+    try {
+      const bk = serviceGateway.createBooking(account, { memberId, sessionId: session.id });
+      soundEngine.play('booking.confirmed');
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? 'Đặt chỗ thành công!' : 'Reservation confirmed!',
+        detail: bk.allocatedEquipmentId ? `Station: ${bk.allocatedEquipmentId.toUpperCase()}` : undefined,
+      });
+    } catch (err) {
+      soundEngine.play('action.error');
+      setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+    }
+  };
+
+  const handleWaitlist = () => {
+    setErrMsg(null);
+    try {
+      const wl = serviceGateway.joinWaitlist(account, memberId, session.id);
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? `Đã vào hàng chờ (#${wl.position})` : `Joined Waitlist (#${wl.position})`,
+        detail: locale === 'vi' ? 'Không trừ lượt tập.' : 'Zero credits deducted.',
+      });
+    } catch (err) {
+      setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+    }
+  };
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <Link to="/member/explore" className="text-xs font-semibold text-[#686D76] hover:text-[#17181C]">
+        ← {locale === 'vi' ? 'Quay lại danh sách lớp' : 'Back to classes'}
+      </Link>
+
+      <Surface className="p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <p className="font-mono-tabular text-xs text-[#686D76]">
+              {formatDisplayDate(session.startTime, locale)} · {formatDisplayTime(session.startTime)}–
+              {formatDisplayTime(session.endTime)}
+            </p>
+            <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+              {locale === 'vi' ? session.titleVi : session.titleEn}
+            </h1>
+            <p className="text-sm text-[#686D76]">
+              {locale === 'vi' ? 'Khu vực:' : 'Zone:'} {locale === 'vi' ? area?.nameVi : area?.nameEn} · HLV:{' '}
+              {trainer?.fullName}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="font-mono-tabular text-2xl font-extrabold text-[#17181C]">
+              {cap.confirmedBookings}/{cap.effectiveCapacity}
+            </p>
+            <p className="text-xs text-[#686D76]">
+              {cap.operationalEquipmentCount !== null
+                ? locale === 'vi'
+                  ? `Theo ${cap.operationalEquipmentCount} máy đang vận hành`
+                  : `Capped by ${cap.operationalEquipmentCount} operational units`
+                : locale === 'vi'
+                  ? 'Sức chứa hiệu dụng'
+                  : 'Effective capacity'}
+            </p>
+          </div>
+        </div>
+
+        {/* Eligibility & Entitlement Preview */}
+        <div className="p-4 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-2 text-xs">
+          <p className="font-semibold text-[#17181C]">
+            {locale === 'vi' ? 'Xem trước quyền lợi & chính sách' : 'Entitlement & Policy Preview'}
+          </p>
+          {evalRes.selectedMembership && evalRes.selectedBucket ? (
+            <p className="text-[#17181C]">
+              {locale === 'vi' ? 'Sử dụng gói:' : 'Using membership:'}{' '}
+              <span className="font-semibold">
+                {locale === 'vi'
+                  ? evalRes.selectedMembership.planNameSnapshotVi
+                  : evalRes.selectedMembership.planNameSnapshotEn}
+              </span>{' '}
+              ·{' '}
+              {evalRes.selectedBucket.model === 'UNLIMITED'
+                ? locale === 'vi'
+                  ? 'Không giới hạn lượt'
+                  : 'Unlimited'
+                : `${evalRes.selectedBucket.availableCredits} ${
+                    locale === 'vi' ? 'lượt khả dụng (giữ 1 lượt khi đặt)' : 'credits left (reserves 1)'
+                  }`}
+            </p>
+          ) : (
+            <p className="text-[#B42318]">
+              {locale === 'vi'
+                ? 'Không tìm thấy gói hợp lệ cho buổi tập này.'
+                : 'No eligible membership bucket found.'}
+            </p>
+          )}
+          <p className="text-[#686D76]">
+            {locale === 'vi'
+              ? `Hạn chót hủy miễn phí (${db.settings.cancellationDeadlineHours}h trước giờ tập): `
+              : `Free cancellation cutoff (${db.settings.cancellationDeadlineHours}h prior): `}
+            <span className="font-mono-tabular text-[#17181C]">
+              {formatDisplayDateTime(cutoffIso, locale)}
+            </span>
+          </p>
+        </div>
+
+        {errMsg && <ErrorState message={errMsg} />}
+
+        {evalRes.reasons.length > 0 && !evalRes.eligible && (
+          <div className="p-3.5 rounded-[10px] bg-[#FFF7D6] border border-[#F5B700]/40 space-y-1 text-xs text-[#17181C]">
+            {evalRes.reasons.map((r, i) => (
+              <p key={i}>• {locale === 'vi' ? r.messageVi : r.messageEn}</p>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3 pt-2">
+          {myBooking ? (
+            <Button
+              variant="outline"
+              onClick={() => navigate('/member/bookings')}
+            >
+              <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
+              <span>{locale === 'vi' ? 'Bạn đã giữ chỗ lớp này · Quản lý' : 'Confirmed · Manage booking'}</span>
+            </Button>
+          ) : evalRes.eligible ? (
+            <Button variant="solar" onClick={handleBook}>
+              {locale === 'vi' ? 'Xác nhận đặt chỗ ngay' : 'Confirm Reservation'}
+            </Button>
+          ) : evalRes.canJoinWaitlist ? (
+            <Button variant="carbon" onClick={handleWaitlist}>
+              {locale === 'vi' ? 'Tham gia Danh sách chờ (0 trừ lượt)' : 'Join Waitlist (0 credits)'}
+            </Button>
+          ) : (
+            <Button variant="outline" onClick={() => navigate('/member/memberships')}>
+              {locale === 'vi' ? 'Mua hoặc gia hạn gói' : 'Purchase / Upgrade Plan'}
+            </Button>
+          )}
+        </div>
+      </Surface>
+    </div>
+  );
+};
+
+// ===========================================================================
+// 4. MEMBER BOOKINGS (/member/bookings)
+// ===========================================================================
+export const MemberBookingsPage: React.FC = () => {
+  const locale = useLocale();
+  const { account, memberId, db } = useMemberContext();
+  const pushToast = useToastStore((s) => s.push);
+  const [filter, setFilter] = useState<'UPCOMING' | 'HISTORY'>('UPCOMING');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+
+  const nowMs = parseMs(db.demoClockIso);
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return db.bookings
+      .filter((b) => b.memberId === memberId)
+      .map((b) => ({ booking: b, session: db.sessions.find((s) => s.id === b.sessionId) }))
+      .filter((x) => {
+        if (!x.session) return false;
+        const tabMatch =
+          filter === 'UPCOMING'
+            ? x.booking.status === 'CONFIRMED' && parseMs(x.session.startTime) >= nowMs
+            : x.booking.status !== 'CONFIRMED' || parseMs(x.session.startTime) < nowMs;
+        if (!tabMatch) return false;
+        if (!q) return true;
+        return (
+          x.session.titleVi.toLowerCase().includes(q) ||
+          x.session.titleEn.toLowerCase().includes(q) ||
+          x.booking.status.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => parseMs(b.session!.startTime) - parseMs(a.session!.startTime));
+  }, [db.bookings, db.sessions, memberId, filter, nowMs, search]);
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const handleCancel = (bookingId: string) => {
+    try {
+      const res = serviceGateway.cancelBooking(account, bookingId, 'Member self-cancel');
+      pushToast({
+        kind: res.policyApplied === 'TIMELY_RESTORED' ? 'success' : 'warning',
+        title:
+          res.policyApplied === 'TIMELY_RESTORED'
+            ? locale === 'vi'
+              ? 'Đã hủy đúng hạn & hoàn lượt tập'
+              : 'Timely cancel — credit restored'
+            : locale === 'vi'
+              ? 'Đã hủy trễ hạn — khấu trừ 1 lượt'
+              : 'Late cancel — credit forfeited',
+      });
+    } catch (err) {
+      pushToast({
+        kind: 'error',
+        title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? 'Lịch đặt chỗ của tôi' : 'My Bookings'}
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchField
+            value={search}
+            onChange={(val) => {
+              setSearch(val);
+              setPage(1);
+            }}
+            placeholder={locale === 'vi' ? 'Tìm lớp...' : 'Search session...'}
+            className="w-48"
+          />
+          <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
+            <button
+              type="button"
+              onClick={() => {
+                setFilter('UPCOMING');
+                setPage(1);
+              }}
+              className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                filter === 'UPCOMING' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+              }`}
+            >
+              {locale === 'vi' ? 'Sắp tới' : 'Upcoming'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFilter('HISTORY');
+                setPage(1);
+              }}
+              className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                filter === 'HISTORY' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+              }`}
+            >
+              {locale === 'vi' ? 'Lịch sử' : 'History'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {paged.length === 0 ? (
+        <EmptyState title={locale === 'vi' ? 'Không có đặt chỗ trong mục này' : 'No bookings in this tab'} />
+      ) : (
+        <Surface className="p-4 space-y-2">
+          <div className="divide-y divide-[#E9EAEE]">
+            {paged.map(({ booking, session }) => {
+              if (!session) return null;
+              const cutoffMs = parseMs(addHoursIso(session.startTime, -db.settings.cancellationDeadlineHours));
+              const willRestore = nowMs <= cutoffMs;
+              return (
+                <div key={booking.id} className="py-4 first:pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={booking.status} locale={locale} />
+                      <span className="font-mono-tabular text-[11px] text-[#686D76]">
+                        {formatDisplayDateTime(session.startTime, locale)}
+                      </span>
+                    </div>
+                    <p className="text-sm font-bold text-[#17181C]">
+                      {locale === 'vi' ? session.titleVi : session.titleEn}
+                    </p>
+                    {booking.allocatedEquipmentId && (
+                      <p className="font-mono-tabular text-xs text-[#686D76]">
+                        Station: {booking.allocatedEquipmentId.toUpperCase()}
+                      </p>
+                    )}
+                  </div>
+
+                  {booking.status === 'CONFIRMED' && parseMs(session.startTime) > nowMs && (
+                    <div className="flex flex-col sm:items-end gap-1">
+                      <Button size="sm" variant="outline" onClick={() => handleCancel(booking.id)}>
+                        {locale === 'vi' ? 'Hủy đặt chỗ' : 'Cancel booking'}
+                      </Button>
+                      <span className="text-[11px] text-[#686D76]">
+                        {willRestore
+                          ? locale === 'vi'
+                            ? 'Hủy lúc này sẽ được hoàn lượt'
+                            : 'Eligible for full credit restore'
+                          : locale === 'vi'
+                            ? 'Đã qua mốc 4h · Hủy sẽ trừ lượt'
+                            : 'Past 4h cutoff · Credit forfeits'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            totalItems={rows.length}
+            pageSize={pageSize}
+          />
+        </Surface>
+      )}
+    </div>
+  );
+};
+
+// ===========================================================================
+// 5. MEMBER WAITLIST (/member/waitlist)
+// ===========================================================================
+export const MemberWaitlistPage: React.FC = () => {
+  const locale = useLocale();
+  const { account, memberId, db } = useMemberContext();
+  const pushToast = useToastStore((s) => s.push);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
+
+  const entries = db.waitlistEntries.filter(
+    (w) => w.memberId === memberId && (statusFilter === 'ALL' || w.status === statusFilter),
+  );
+  const totalPages = Math.max(1, Math.ceil(entries.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = entries.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? 'Danh sách chờ (Waitlist)' : 'My Waitlist Entries'}
+        </h1>
+        <Select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+          className="w-44"
+        >
+          <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
+          <option value="WAITING">WAITING</option>
+          <option value="OFFERED">OFFERED</option>
+          <option value="CONVERTED">CONVERTED</option>
+          <option value="EXPIRED">EXPIRED</option>
+        </Select>
+      </div>
+
+      {paged.length === 0 ? (
+        <EmptyState
+          title={locale === 'vi' ? 'Bạn chưa tham gia danh sách chờ nào' : 'No matching waitlist entries'}
+          description={locale === 'vi' ? 'Khi lớp đầy, bạn có thể vào danh sách chờ mà không bị khấu trừ lượt tập.' : 'Join full sessions without credit deduction.'}
+        />
+      ) : (
+        <Surface className="p-4 space-y-2">
+          <div className="divide-y divide-[#E9EAEE]">
+            {paged.map((wl) => {
+              const ses = db.sessions.find((s) => s.id === wl.sessionId);
+              const offer = db.waitlistOffers.find(
+                (o) => o.waitlistEntryId === wl.id && o.status === 'PENDING',
+              );
+              return (
+                <div key={wl.id} className="py-4 first:pt-1 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={wl.status} locale={locale} />
+                      <span className="font-mono-tabular text-xs text-[#686D76]">
+                        #{wl.position}
+                      </span>
+                    </div>
+                    <p className="text-sm font-bold text-[#17181C]">
+                      {ses ? (locale === 'vi' ? ses.titleVi : ses.titleEn) : wl.sessionId}
+                    </p>
+                    {offer && (
+                      <p className="text-xs font-semibold text-[#A16207]">
+                        {locale === 'vi' ? 'Đang có đề nghị giữ chỗ đến:' : 'Offer valid until:'}{' '}
+                        <span className="font-mono-tabular">{formatDisplayDateTime(offer.expiresAt, locale)}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {offer && (
+                      <Button
+                        size="sm"
+                        variant="solar"
+                        onClick={() => {
+                          try {
+                            serviceGateway.acceptWaitlistOffer(account, offer.id);
+                            pushToast({
+                              kind: 'success',
+                              title: locale === 'vi' ? 'Đã xác nhận giữ chỗ!' : 'Spot confirmed!',
+                            });
+                          } catch (err) {
+                            pushToast({
+                              kind: 'error',
+                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                            });
+                          }
+                        }}
+                      >
+                        {locale === 'vi' ? 'Nhận chỗ ngay' : 'Accept Offer'}
+                      </Button>
+                    )}
+                    {(wl.status === 'WAITING' || wl.status === 'OFFERED') && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => serviceGateway.leaveWaitlist(account, wl.id)}
+                      >
+                        {locale === 'vi' ? 'Rời hàng chờ' : 'Leave'}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            totalItems={entries.length}
+            pageSize={pageSize}
+          />
+        </Surface>
+      )}
+    </div>
+  );
+};
+
+// ===========================================================================
+// 6. MEMBER PT APPOINTMENTS (/member/appointments)
+// ===========================================================================
+export const MemberAppointmentsPage: React.FC = () => {
+  const locale = useLocale();
+  const { account, memberId, db } = useMemberContext();
+  const pushToast = useToastStore((s) => s.push);
+
+  const ptServices = db.services.filter((s) => s.deliveryMode === 'APPOINTMENT');
+  const [serviceId, setServiceId] = useState(ptServices[0]?.id ?? 'srv_pt_60');
+  const selectedSrv = ptServices.find((s) => s.id === serviceId) ?? ptServices[0];
+
+  const eligibleTrainers = db.trainers.filter((t) =>
+    t.qualifiedDisciplineIds.includes(selectedSrv?.disciplineId ?? 'disc_pt'),
+  );
+  const [trainerId, setTrainerId] = useState(eligibleTrainers[0]?.id ?? 'trn_02');
+  const [dateStr, setDateStr] = useState('2026-12-16');
+  const [timeStr, setTimeStr] = useState('14:00');
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const myPtBookings = db.bookings
+    .filter((b) => b.memberId === memberId)
+    .map((b) => ({ booking: b, session: db.sessions.find((s) => s.id === b.sessionId) }))
+    .filter((x) => x.session?.deliveryMode === 'APPOINTMENT');
+
+  const handleBookPt = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg(null);
+    try {
+      const startTime = `${dateStr}T${timeStr}:00+07:00`;
+      serviceGateway.bookPersonalTrainingAppointment(account, {
+        memberId,
+        serviceId,
+        trainerId,
+        startTime,
+      });
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? 'Đặt lịch PT 1-1 thành công!' : '1-on-1 PT appointment booked!',
+      });
+    } catch (err) {
+      setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Đặt lịch Huấn luyện viên cá nhân (1-1 PT)' : '1-on-1 Personal Training'}
+      </h1>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <Surface className="lg:col-span-5 p-6 space-y-4">
+          <h2 className="font-display font-bold text-base text-[#17181C]">
+            {locale === 'vi' ? 'Đặt buổi tập 1-1 mới' : 'Schedule New 1-on-1 Session'}
+          </h2>
+          {errMsg && <ErrorState message={errMsg} />}
+          <form onSubmit={handleBookPt} className="space-y-3.5">
+            <Select
+              label={locale === 'vi' ? 'Dịch vụ 1-1' : 'PT Service'}
+              value={serviceId}
+              onChange={(e) => setServiceId(e.target.value)}
+            >
+              {ptServices.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {locale === 'vi' ? s.nameVi : s.nameEn}
+                </option>
+              ))}
+            </Select>
+            <Select
+              label={locale === 'vi' ? 'Huấn luyện viên' : 'Coach'}
+              value={trainerId}
+              onChange={(e) => setTrainerId(e.target.value)}
+            >
+              {eligibleTrainers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.fullName}
+                </option>
+              ))}
+            </Select>
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label={locale === 'vi' ? 'Ngày' : 'Date'}
+                type="date"
+                value={dateStr}
+                onChange={(e) => setDateStr(e.target.value)}
+              />
+              <Input
+                label={locale === 'vi' ? 'Giờ bắt đầu' : 'Start time'}
+                type="time"
+                value={timeStr}
+                onChange={(e) => setTimeStr(e.target.value)}
+              />
+            </div>
+            <Button type="submit" variant="solar" className="w-full">
+              {locale === 'vi' ? 'Xác nhận lịch hẹn 1-1' : 'Confirm Appointment'}
+            </Button>
+          </form>
+        </Surface>
+
+        <Surface className="lg:col-span-7 p-6 space-y-4">
+          <h2 className="font-display font-bold text-base text-[#17181C]">
+            {locale === 'vi' ? 'Lịch hẹn 1-1 của bạn' : 'Your Scheduled 1-on-1 Sessions'}
+          </h2>
+          {myPtBookings.length === 0 ? (
+            <EmptyState title={locale === 'vi' ? 'Chưa có lịch hẹn 1-1' : 'No PT appointments yet'} />
+          ) : (
+            <div className="divide-y divide-[#E9EAEE]">
+              {myPtBookings.map(({ booking, session }) => (
+                <div key={booking.id} className="py-3 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-[#17181C]">
+                      {session ? (locale === 'vi' ? session.titleVi : session.titleEn) : booking.id}
+                    </p>
+                    <p className="font-mono-tabular text-xs text-[#686D76]">
+                      {session ? formatDisplayDateTime(session.startTime, locale) : ''}
+                    </p>
+                  </div>
+                  <StatusBadge status={booking.status} locale={locale} />
+                </div>
+              ))}
+            </div>
+          )}
+        </Surface>
+      </div>
+    </div>
+  );
+};
+
+// ===========================================================================
+// 7 & 8. MEMBERSHIPS & BUCKET LEDGER (/member/memberships & :id)
+// ===========================================================================
+export const MemberMembershipsPage: React.FC = () => {
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const { memberId, db } = useMemberContext();
+  const [selectedPlanId, setSelectedPlanId] = useState(db.plans[2]?.id ?? db.plans[0]?.id ?? 'plan_pilates_8');
+
+  const myMemberships = db.memberships.filter((m) => m.memberId === memberId);
+  const selectedPlan = db.plans.find((p) => p.id === selectedPlanId) ?? db.plans[0];
+  const selectedPv = selectedPlan
+    ? selectedPlan.versions.find((v) => v.id === selectedPlan.currentVersionId) ?? selectedPlan.versions[0]
+    : undefined;
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Gói hội viên & Mua mới' : 'My Memberships & Purchase'}
+      </h1>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 space-y-4">
+          {myMemberships.length === 0 ? (
+            <EmptyState title={locale === 'vi' ? 'Bạn chưa có gói hội viên nào' : 'No memberships yet'} />
+          ) : (
+            myMemberships.map((ms) => {
+              const buckets = db.creditBuckets.filter((b) => b.membershipId === ms.id);
+              return (
+                <Surface key={ms.id} className="p-5 space-y-3">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={ms.status} locale={locale} />
+                        <span className="font-mono-tabular text-[11px] text-[#686D76]">
+                          {ms.planVersionId}
+                        </span>
+                      </div>
+                      <h2 className="font-display font-bold text-lg text-[#17181C] mt-1">
+                        {locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn}
+                      </h2>
+                      <p className="font-mono-tabular text-xs text-[#686D76]">
+                        {formatDisplayDate(ms.startsAt, locale)} → {formatDisplayDate(ms.endsAt, locale)}
+                      </p>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => navigate(`/member/memberships/${ms.id}`)}>
+                      {locale === 'vi' ? 'Sổ cái lượt' : 'Ledger'}
+                    </Button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#E9EAEE]">
+                    {buckets.map((b) => (
+                      <div key={b.id} className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8]">
+                        <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                          {b.model} · {b.disciplineIds.join(', ')}
+                        </p>
+                        <p className="font-mono-tabular text-lg font-bold text-[#17181C] mt-0.5">
+                          {b.model === 'UNLIMITED'
+                            ? locale === 'vi'
+                              ? 'Không giới hạn'
+                              : 'Unlimited'
+                            : `${b.availableCredits} / ${b.initialCredits}`}
+                        </p>
+                        {b.model !== 'UNLIMITED' && (
+                          <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                            Reserved: {b.reservedCredits} · Consumed: {b.consumedCredits}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </Surface>
+              );
+            })
+          )}
+        </div>
+
+        {/* Dedicated Checkout Launch Card */}
+        <Surface className="lg:col-span-5 p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <CreditCard className="w-4 h-4 text-[#17181C]" />
+            <h2 className="font-display font-bold text-base text-[#17181C]">
+              {locale === 'vi' ? 'Đăng ký gói tập mới' : 'Enroll in a New Plan'}
+            </h2>
+          </div>
+
+          <Select
+            label={locale === 'vi' ? 'Chọn gói muốn thanh toán' : 'Select Plan'}
+            value={selectedPlanId}
+            onChange={(e) => setSelectedPlanId(e.target.value)}
+          >
+            {db.plans.filter((p) => p.isActive).map((p) => {
+              const pv = p.versions.find((v) => v.id === p.currentVersionId) ?? p.versions[0];
+              return (
+                <option key={p.id} value={p.id}>
+                  {locale === 'vi' ? p.nameVi : p.nameEn} — {formatVnd(pv.priceVnd, locale)} (v{pv.versionNumber})
+                </option>
+              );
+            })}
+          </Select>
+
+          {selectedPv && (
+            <div className="p-4 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-2 text-xs">
+              <div className="flex items-baseline justify-between">
+                <span className="text-[#686D76]">{locale === 'vi' ? 'Tổng giá trị (đã gồm VAT)' : 'Total incl. VAT'}</span>
+                <span className="font-mono-tabular text-lg font-extrabold text-[#17181C]">
+                  {formatVnd(selectedPv.priceVnd, locale)}
+                </span>
+              </div>
+              <p className="text-[#686D76]">
+                {locale === 'vi' ? 'Thời hạn:' : 'Duration:'}{' '}
+                <strong className="text-[#17181C] font-mono-tabular">{selectedPv.durationDays} ngày</strong> ·{' '}
+                {locale === 'vi' ? 'Hạn hủy:' : 'Cutoff:'}{' '}
+                <strong className="text-[#17181C] font-mono-tabular">{selectedPv.policy.cancellationDeadlineHours}h</strong>
+              </p>
+              <div className="pt-1 space-y-1">
+                {selectedPv.entitlements.map((ent) => (
+                  <p key={ent.id} className="text-[#17181C]">
+                    • {locale === 'vi' ? ent.labelVi : ent.labelEn}
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <Button
+            variant="solar"
+            className="w-full"
+            onClick={() => {
+              soundEngine.play('checkout.open');
+              navigate(`/member/checkout?plan=${selectedPlanId}`);
+            }}
+          >
+            <span>{locale === 'vi' ? 'Mở Cổng Thanh Toán →' : 'Proceed to Checkout Gateway →'}</span>
+          </Button>
+          <p className="text-[11px] text-[#686D76]">
+            {locale === 'vi'
+              ? 'Hỗ trợ VietQR 24/7, Thẻ Visa/VNPAY + OTP và xác nhận biên lai tự động.'
+              : 'Supports VietQR bank transfer, Visa/VNPAY with 3DS OTP, and instant CreditBucket issuance.'}
+          </p>
+        </Surface>
+      </div>
+    </div>
+  );
+};
+
+export const MemberMembershipDetailPage: React.FC = () => {
+  const { id } = useParams();
+  const locale = useLocale();
+  const { db } = useMemberContext();
+
+  const ms = db.memberships.find((m) => m.id === id);
+  if (!ms) return <EmptyState title="Membership not found" />;
+
+  const buckets = db.creditBuckets.filter((b) => b.membershipId === ms.id);
+  const txs = db.entitlementTransactions.filter((t) => t.membershipId === ms.id);
+
+  return (
+    <div className="space-y-6">
+      <Link to="/member/memberships" className="text-xs font-semibold text-[#686D76] hover:text-[#17181C]">
+        ← {locale === 'vi' ? 'Quay lại danh sách gói' : 'Back to memberships'}
+      </Link>
+
+      <Surface className="p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <StatusBadge status={ms.status} locale={locale} />
+            <h1 className="font-display font-extrabold text-2xl text-[#17181C] mt-1">
+              {locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn}
+            </h1>
+            <p className="font-mono-tabular text-xs text-[#686D76]">
+              PlanVersion Snapshot: {ms.planVersionId} · Paid: {formatVnd(ms.pricePaidSnapshotVnd, locale)}
+            </p>
+          </div>
+          <div className="text-xs text-[#686D76] font-mono-tabular">
+            Cutoff: {ms.policySnapshot.cancellationDeadlineHours}h · Freeze max: {ms.policySnapshot.maxFreezeDays}d
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {buckets.map((b) => (
+            <div key={b.id} className="p-4 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-1">
+              <p className="font-mono-tabular text-xs font-bold text-[#17181C]">
+                Bucket {b.id} · {b.model}
+              </p>
+              <p className="font-mono-tabular text-xs text-[#686D76]">
+                {b.disciplineIds.join(', ')} ({b.deliveryModes.join(', ')})
+              </p>
+              {b.model === 'UNLIMITED' ? (
+                <p className="text-sm font-bold text-[#15803D]">UNLIMITED ACCESS</p>
+              ) : (
+                <p className="font-mono-tabular text-xs text-[#17181C]">
+                  Init: {b.initialCredits} | Avail: {b.availableCredits} | Res: {b.reservedCredits} | Con:{' '}
+                  {b.consumedCredits} | Forf: {b.forfeitedCredits} | Exp: {b.expiredCredits}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </Surface>
+
+      <Surface className="p-5 space-y-3">
+        <h2 className="font-display font-bold text-base text-[#17181C]">
+          {locale === 'vi' ? 'Sổ cái giao dịch lượt tập (Append-Only Ledger)' : 'Entitlement Transaction Ledger'}
+        </h2>
+        {txs.length === 0 ? (
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi' ? 'Chưa có biến động lượt.' : 'No ledger mutations recorded.'}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#E2E4E8] text-[#686D76]">
+                <tr>
+                  <th className="py-2 pr-3">Time</th>
+                  <th className="py-2 pr-3">Type</th>
+                  <th className="py-2 pr-3">Amount</th>
+                  <th className="py-2">Reason</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E9EAEE]">
+                {txs.map((tx) => (
+                  <tr key={tx.id}>
+                    <td className="py-2 pr-3 font-mono-tabular">{formatDisplayDateTime(tx.createdAt, locale)}</td>
+                    <td className="py-2 pr-3 font-mono-tabular font-bold">{tx.type}</td>
+                    <td className="py-2 pr-3 font-mono-tabular">{tx.amount}</td>
+                    <td className="py-2 text-[#686D76]">{tx.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Surface>
+    </div>
+  );
+};
+
+// ===========================================================================
+// 9. MEMBER PAYMENTS (/member/payments)
+// ===========================================================================
+export const MemberPaymentsPage: React.FC = () => {
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const { memberId, db } = useMemberContext();
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
+
+  const invoices = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return db.invoices
+      .filter((i) => {
+        if (i.memberId !== memberId) return false;
+        if (statusFilter !== 'ALL' && i.status !== statusFilter) return false;
+        if (!q) return true;
+        return (
+          i.invoiceNumber.toLowerCase().includes(q) ||
+          i.descriptionVi.toLowerCase().includes(q) ||
+          i.descriptionEn.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => parseMs(b.issuedAt) - parseMs(a.issuedAt));
+  }, [db.invoices, memberId, search, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(invoices.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = invoices.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? 'Hóa đơn & Lịch sử thanh toán' : 'Invoices & Payments'}
+        </h1>
+        <Button variant="solar" size="sm" onClick={() => navigate('/member/checkout')}>
+          {locale === 'vi' ? '+ Thanh toán gói mới' : '+ New Checkout'}
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <SearchField
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder={locale === 'vi' ? 'Tìm mã hóa đơn, tên gói...' : 'Search invoice #, plan...'}
+          className="w-60"
+        />
+        <Select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+          className="w-44"
+        >
+          <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
+          <option value="PAID">PAID</option>
+          <option value="FAILED">FAILED</option>
+          <option value="PARTIALLY_REFUNDED">PARTIALLY_REFUNDED</option>
+          <option value="REFUNDED">REFUNDED</option>
+        </Select>
+      </div>
+
+      {paged.length === 0 ? (
+        <EmptyState title={locale === 'vi' ? 'Không có hóa đơn phù hợp' : 'No matching invoices'} />
+      ) : (
+        <Surface className="p-4 space-y-2">
+          <div className="divide-y divide-[#E9EAEE]">
+            {paged.map((inv) => (
+              <div key={inv.id} className="py-4 first:pt-1 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-tabular text-xs font-bold text-[#17181C]">
+                      {inv.invoiceNumber}
+                    </span>
+                    <StatusBadge status={inv.status} locale={locale} />
+                  </div>
+                  <p className="text-sm font-medium text-[#17181C] mt-0.5">
+                    {locale === 'vi' ? inv.descriptionVi : inv.descriptionEn}
+                  </p>
+                  <p className="font-mono-tabular text-xs text-[#686D76]">
+                    {formatDisplayDateTime(inv.issuedAt, locale)}
+                  </p>
+                </div>
+                <div className="text-right font-mono-tabular">
+                  <p className="text-sm font-bold text-[#17181C]">{formatVnd(inv.amountVnd, locale)}</p>
+                  {inv.refundedAmountVnd > 0 && (
+                    <p className="text-xs text-[#B42318]">
+                      -{formatVnd(inv.refundedAmountVnd, locale)} refunded
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            totalItems={invoices.length}
+            pageSize={pageSize}
+          />
+        </Surface>
+      )}
+    </div>
+  );
+};
+
+// ===========================================================================
+// 10. MEMBER QR CHECK-IN PASS (/member/check-in)
+// ===========================================================================
+export const MemberCheckInPassPage: React.FC = () => {
+  const locale = useLocale();
+  const { member, memberId, db } = useMemberContext();
+
+  const activeVisit = db.visits.find((v) => v.memberId === memberId && v.status === 'IN_FACILITY');
+  const recentVisits = db.visits.filter((v) => v.memberId === memberId).slice(0, 6);
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Thẻ QR Check-in Hội viên' : 'Digital QR Membership Pass'}
+      </h1>
+
+      {/* Dark Carbon Contrast QR Pass */}
+      <div className="rounded-[20px] bg-[#17181C] text-white p-6 sm:p-8 border border-[#25272C] space-y-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="font-mono-tabular text-xs text-[#FFD43B]">KINETIQ ACCESS PASS</p>
+            <h2 className="font-display font-bold text-2xl mt-1">{member.fullName}</h2>
+            <p className="font-mono-tabular text-xs text-[#A6AAB3]">{member.memberCode}</p>
+          </div>
+          <span
+            className={`px-2.5 py-1 rounded text-xs font-mono-tabular font-bold ${
+              activeVisit ? 'bg-[#FFD43B] text-[#17181C]' : 'bg-[#25272C] text-white'
+            }`}
+          >
+            {activeVisit
+              ? locale === 'vi'
+                ? 'ĐANG TRONG TRUNG TÂM'
+                : 'IN FACILITY'
+              : locale === 'vi'
+                ? 'SẴN SÀNG CHECK-IN'
+                : 'READY'}
+          </span>
+        </div>
+
+        <div className="bg-white rounded-[14px] p-5 flex flex-col sm:flex-row items-center gap-6 text-[#17181C]">
+          {/* Clean Deterministic Geometric QR SVG */}
+          <svg viewBox="0 0 100 100" className="w-32 h-32 shrink-0" aria-label={member.qrToken}>
+            <rect width="100" height="100" fill="#FFFFFF" />
+            <rect x="6" y="6" width="24" height="24" fill="#17181C" />
+            <rect x="10" y="10" width="16" height="16" fill="#FFFFFF" />
+            <rect x="14" y="14" width="8" height="8" fill="#17181C" />
+            <rect x="70" y="6" width="24" height="24" fill="#17181C" />
+            <rect x="74" y="10" width="16" height="16" fill="#FFFFFF" />
+            <rect x="78" y="14" width="8" height="8" fill="#17181C" />
+            <rect x="6" y="70" width="24" height="24" fill="#17181C" />
+            <rect x="10" y="74" width="16" height="16" fill="#FFFFFF" />
+            <rect x="14" y="78" width="8" height="8" fill="#17181C" />
+            <rect x="38" y="10" width="8" height="8" fill="#17181C" />
+            <rect x="52" y="10" width="8" height="8" fill="#17181C" />
+            <rect x="42" y="24" width="16" height="8" fill="#17181C" />
+            <rect x="10" y="42" width="14" height="8" fill="#17181C" />
+            <rect x="34" y="38" width="12" height="12" fill="#FFD43B" />
+            <rect x="52" y="38" width="12" height="12" fill="#17181C" />
+            <rect x="72" y="42" width="18" height="8" fill="#17181C" />
+            <rect x="38" y="58" width="10" height="10" fill="#17181C" />
+            <rect x="56" y="58" width="12" height="12" fill="#17181C" />
+            <rect x="76" y="62" width="14" height="14" fill="#17181C" />
+            <rect x="40" y="76" width="24" height="12" fill="#17181C" />
+            <rect x="72" y="82" width="16" height="8" fill="#17181C" />
+          </svg>
+
+          <div className="space-y-1.5 text-center sm:text-left">
+            <p className="text-xs text-[#686D76]">
+              {locale === 'vi' ? 'Mã định danh quét tại quầy Lễ tân:' : 'Front-Desk Verification Token:'}
+            </p>
+            <p className="font-mono-tabular text-xl font-extrabold">{member.qrToken}</p>
+            <p className="text-xs text-[#686D76]">
+              {locale === 'vi'
+                ? 'Check-in mở cổng không tự động trừ lượt lớp nhóm.'
+                : 'Facility check-in verifies entry without deducting group class credits.'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <Surface className="p-5 space-y-3">
+        <h3 className="font-display font-bold text-sm text-[#17181C]">
+          {locale === 'vi' ? 'Lịch sử ra/vào gần đây' : 'Recent Facility Visits'}
+        </h3>
+        {recentVisits.length === 0 ? (
+          <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Chưa có lượt check-in.' : 'No visits yet.'}</p>
+        ) : (
+          <div className="divide-y divide-[#E9EAEE]">
+            {recentVisits.map((v) => (
+              <div key={v.id} className="py-2.5 flex items-center justify-between text-xs">
+                <span className="font-mono-tabular">{formatDisplayDateTime(v.checkedInAt, locale)}</span>
+                <StatusBadge status={v.status} locale={locale} />
+              </div>
+            ))}
+          </div>
+        )}
+      </Surface>
+    </div>
+  );
+};
+
+// ===========================================================================
+// 11, 12, 13. NOTIFICATIONS, PROFILE & SETTINGS
+// ===========================================================================
+export const MemberNotificationsPage: React.FC = () => {
+  const locale = useLocale();
+  const { account, db } = useMemberContext();
+  const [readFilter, setReadFilter] = useState<'ALL' | 'UNREAD'>('ALL');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+
+  const list = db.notifications.filter(
+    (n) =>
+      (n.recipientActorId === account?.id || n.recipientActorId === 'ALL') &&
+      (readFilter === 'ALL' || !n.isRead),
+  );
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = list.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  return (
+    <div className="max-w-3xl space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? 'Thông báo của bạn' : 'Notifications'}
+        </h1>
+        <div className="flex items-center gap-2">
+          <Select
+            value={readFilter}
+            onChange={(e) => {
+              setReadFilter(e.target.value as 'ALL' | 'UNREAD');
+              setPage(1);
+            }}
+            className="w-36"
+          >
+            <option value="ALL">{locale === 'vi' ? 'Tất cả' : 'All'}</option>
+            <option value="UNREAD">{locale === 'vi' ? 'Chưa đọc' : 'Unread'}</option>
+          </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => serviceGateway.markAllNotificationsRead(account?.id ?? 'ALL')}
+          >
+            {locale === 'vi' ? 'Đánh dấu đã đọc hết' : 'Mark all read'}
+          </Button>
+        </div>
+      </div>
+      <Surface className="p-4 space-y-2">
+        {paged.length === 0 ? (
+          <div className="p-6 text-sm text-[#686D76]">
+            {locale === 'vi' ? 'Chưa có thông báo mới.' : 'No notifications yet.'}
+          </div>
+        ) : (
+          <div className="divide-y divide-[#E9EAEE]">
+            {paged.map((n) => (
+              <div
+                key={n.id}
+                onClick={() => serviceGateway.markNotificationRead(n.id)}
+                className={`py-4 px-2 cursor-pointer rounded-[8px] ${!n.isRead ? 'bg-[#FFF7D6]/40' : ''}`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[#686D76]">
+                  <span>{n.category}</span>
+                  <span>{formatDisplayDateTime(n.createdAt, locale)}</span>
+                </div>
+                <p className="text-sm font-semibold text-[#17181C] mt-1">
+                  {locale === 'vi' ? n.titleVi : n.titleEn}
+                </p>
+                <p className="text-xs text-[#686D76] mt-0.5">
+                  {locale === 'vi' ? n.bodyVi : n.bodyEn}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+        <Pagination
+          page={safePage}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          totalItems={list.length}
+          pageSize={pageSize}
+        />
+      </Surface>
+    </div>
+  );
+};
+
+export const MemberProfilePage: React.FC = () => {
+  const locale = useLocale();
+  const { account, member } = useMemberContext();
+  const pushToast = useToastStore((s) => s.push);
+
+  const [phone, setPhone] = useState(member.phone);
+  const [address, setAddress] = useState(member.address);
+  const [emergencyContact, setEmergencyContact] = useState(member.emergencyContact);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    serviceGateway.updateMemberProfile(account, member.id, {
+      phone,
+      address,
+      emergencyContact,
+    });
+    pushToast({
+      kind: 'success',
+      title: locale === 'vi' ? 'Đã cập nhật hồ sơ hội viên' : 'Profile updated',
+    });
+  };
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Hồ sơ cá nhân' : 'Member Profile'}
+      </h1>
+      <Surface className="p-6 space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-[#E9EAEE]">
+          <div>
+            <p className="text-base font-bold text-[#17181C]">{member.fullName}</p>
+            <p className="font-mono-tabular text-xs text-[#686D76]">
+              {member.memberCode} · {member.email}
+            </p>
+          </div>
+          <StatusBadge status={member.status} locale={locale} />
+        </div>
+        <form onSubmit={handleSave} className="space-y-4">
+          <Input
+            label={locale === 'vi' ? 'Số điện thoại' : 'Phone'}
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+          />
+          <Input
+            label={locale === 'vi' ? 'Địa chỉ' : 'Address'}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+          />
+          <Input
+            label={locale === 'vi' ? 'Liên hệ khẩn cấp' : 'Emergency Contact'}
+            value={emergencyContact}
+            onChange={(e) => setEmergencyContact(e.target.value)}
+          />
+          <Button type="submit" variant="solar">
+            {locale === 'vi' ? 'Lưu thay đổi' : 'Save profile'}
+          </Button>
+        </form>
+      </Surface>
+      <div className="pt-2">
+        <Link to="/member/settings" className="text-xs font-semibold text-[#17181C] underline">
+          {locale === 'vi' ? 'Cài đặt ngôn ngữ & âm thanh' : 'Language & Sound Preferences'} →
+        </Link>
+      </div>
+    </div>
+  );
+};
+
+export const MemberSettingsPage: React.FC = () => {
+  const locale = useLocale();
+  const [vol, setVol] = useState(soundEngine.getPrefs().volume);
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Cài đặt trải nghiệm & Âm thanh' : 'Portal Preferences & Audio'}
+      </h1>
+      <Surface className="p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-[#17181C]">
+              {locale === 'vi' ? 'Ngôn ngữ & Âm thanh phản hồi' : 'Language & Tactile Sound'}
+            </p>
+            <p className="text-xs text-[#686D76]">
+              {locale === 'vi'
+                ? 'Chuyển đổi nhanh Tiếng Việt / English và âm thanh tác vụ Web Audio khuếch đại rõ nét.'
+                : 'Toggle Vietnamese / English copy and amplified Web Audio task cues.'}
+            </p>
+          </div>
+          <SoundLocaleBar />
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-[#E9EAEE]">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-medium text-[#17181C]">
+              {locale === 'vi' ? 'Âm lượng hiệu ứng' : 'Feedback Volume'}:{' '}
+              <span className="font-mono-tabular font-bold">{Math.round(vol * 100)}%</span>
+            </label>
+            <Button size="sm" variant="solar" onClick={() => soundEngine.playTestSequence()}>
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>{locale === 'vi' ? 'Phát chuỗi âm thanh mẫu' : 'Play Sound Test'}</span>
+            </Button>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={vol}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setVol(v);
+              soundEngine.setVolume(v);
+            }}
+            onMouseUp={() => soundEngine.play('action.success')}
+            onTouchEnd={() => soundEngine.play('action.success')}
+            className="w-full accent-[#17181C]"
+          />
+        </div>
+
+        <div className="pt-3 border-t border-[#E9EAEE] space-y-2">
+          <p className="text-xs font-semibold text-[#17181C]">
+            {locale === 'vi' ? 'Kiểm tra từng âm thanh nghiệp vụ:' : 'Preview Individual Operational Cues:'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ['ui.tap', 'Tap'],
+                ['booking.confirmed', 'Booking OK'],
+                ['checkout.open', 'Checkout'],
+                ['payment.success', 'Payment OK'],
+                ['scanner.valid', 'QR Valid'],
+                ['action.error', 'Alert / Error'],
+              ] as const
+            ).map(([cue, label]) => (
+              <Button key={cue} size="sm" variant="outline" silent onClick={() => soundEngine.play(cue)}>
+                {label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      </Surface>
+    </div>
+  );
+};

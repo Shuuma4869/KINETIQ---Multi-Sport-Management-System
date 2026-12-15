@@ -1,0 +1,125 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+
+  --background: #F7F8FA;
+  --surface: #FFFFFF;
+  --surface-secondary: #F0F1F3;
+  --surface-elevated: #FFFFFF;
+
+  --brand-primary: #FFD43B;
+  --brand-hover: #F5B700;
+  --brand-pressed: #E9AE00;
+  --brand-soft: #FFF7D6;
+  --brand-foreground: #17181C;
+
+  --text-primary: #17181C;
+  --text-secondary: #686D76;
+  --text-muted: #858A93;
+
+  --carbon: #17181C;
+  --graphite: #25272C;
+  --border: #E2E4E8;
+  --divider: #E9EAEE;
+
+  --success: #15803D;
+  --success-soft: #E8F5EB;
+
+  --warning: #A16207;
+  --warning-soft: #FFF4D5;
+
+  --danger: #B42318;
+  --danger-soft: #FDECE9;
+
+  --info: #526F9B;
+  --info-soft: #EDF2F8;
+
+  --disc-gym: #FFD43B;
+  --disc-gym-soft: #FFF7D6;
+  --disc-yoga: #9C85C2;
+  --disc-yoga-soft: #F1EBF9;
+  --disc-pilates: #8B7D96;
+  --disc-pilates-soft: #F2EEF5;
+  --disc-dance: #E98A70;
+  --disc-dance-soft: #FCECE7;
+  --disc-pt: #626670;
+  --disc-pt-soft: #EEF0F2;
+
+  --glass-background: rgba(255, 255, 255, 0.84);
+  --glass-border: rgba(226, 228, 232, 0.92);
+
+  --shadow-soft: 0 4px 16px rgba(23, 24, 28, 0.05);
+  --shadow-elevated: 0 12px 40px rgba(23, 24, 28, 0.09);
+
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-panel: 20px;
+
+  --font-display: 'Manrope', 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --font-body: 'Be Vietnam Pro', 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background-color: var(--background);
+    color: var(--text-primary);
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    font-family: var(--font-body);
+    background-color: var(--background);
+    color: var(--text-primary);
+    line-height: 1.55;
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.glass-surface {
+  background-color: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--border);
+}
+
+@supports (backdrop-filter: blur(16px)) {
+  .glass-surface {
+    background-color: var(--glass-background);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-color: var(--glass-border);
+  }
+}
+
+/* Keyboard accessibility focus ring */
+*:focus-visible {
+  outline: 2px solid #17181C;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

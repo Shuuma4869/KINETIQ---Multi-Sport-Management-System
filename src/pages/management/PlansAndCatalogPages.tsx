@@ -1,0 +1,615 @@
+import React, { useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { KinetiqBusinessError } from '../../domains/shared/errors';
+import { formatDisplayDate, formatVnd, parseMs } from '../../domains/shared/time';
+import { serviceGateway } from '../../mocks/handlers/serviceGateway';
+import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
+import { translateRole } from '../../shared/i18n/translations';
+import {
+  Button,
+  Input,
+  Pagination,
+  SearchField,
+  Select,
+  StatusBadge,
+  Surface,
+  useToastStore,
+} from '../../shared/ui/Primitives';
+import { TrainerAvatar } from '../../shared/ui/TrainerAvatar';
+
+// ===========================================================================
+// 1. PLANS LIST & VERSIONING DETAIL (DEMO-16)
+// ===========================================================================
+export const PlansListPage: React.FC = () => {
+  const locale = useLocale();
+  const { db } = useKinetiqStore();
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? 'Gói hội viên & Quản lý Phiên bản' : 'Membership Plans & Versioning'}
+        </h1>
+        <p className="text-xs text-[#686D76]">
+          {locale === 'vi'
+            ? 'Xuất bản phiên bản mới (PlanVersion) mà không làm biến đổi quyền lợi của hội viên đang sử dụng phiên bản cũ.'
+            : 'Publish immutable PlanVersions while existing active holders retain their original contract snapshot.'}
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {db.plans.map((p) => {
+          const cur = p.versions.find((v) => v.id === p.currentVersionId) ?? p.versions[0];
+          const activeHolders = db.memberships.filter(
+            (ms) => ms.planId === p.id && ms.status === 'ACTIVE',
+          ).length;
+          return (
+            <Surface key={p.id} className="p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-mono-tabular text-[#686D76]">
+                  <span>{p.code}</span>
+                  <span>v{cur.versionNumber}</span>
+                </div>
+                <h2 className="font-display font-bold text-lg text-[#17181C]">
+                  {locale === 'vi' ? p.nameVi : p.nameEn}
+                </h2>
+                <p className="font-mono-tabular text-xl font-extrabold text-[#17181C]">
+                  {formatVnd(cur.priceVnd, locale)}
+                </p>
+                <p className="text-xs text-[#686D76]">
+                  {cur.durationDays} {locale === 'vi' ? 'ngày' : 'days'} · {activeHolders}{' '}
+                  {locale === 'vi' ? 'hội viên đang giữ' : 'active holders'}
+                </p>
+              </div>
+              <Link
+                to={`/management/plans/${p.id}`}
+                className="text-xs font-semibold text-[#17181C] underline"
+              >
+                {locale === 'vi' ? 'Quản lý phiên bản & chính sách' : 'Manage Versions & Policy'} →
+              </Link>
+            </Surface>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export const PlanDetailPage: React.FC = () => {
+  const { id } = useParams();
+  const locale = useLocale();
+  const account = useCurrentAccount();
+  const { db } = useKinetiqStore();
+  const pushToast = useToastStore((s) => s.push);
+
+  const plan = db.plans.find((p) => p.id === id) ?? db.plans[0];
+  const currentVer = plan.versions.find((v) => v.id === plan.currentVersionId) ?? plan.versions[0];
+
+  const [priceVnd, setPriceVnd] = useState(String(currentVer.priceVnd));
+  const [durationDays, setDurationDays] = useState(String(currentVer.durationDays));
+  const [firstCredits, setFirstCredits] = useState(
+    String(currentVer.entitlements[0]?.totalCredits ?? 9),
+  );
+  const [changeNote, setChangeNote] = useState('Cập nhật quyền lợi gói tập');
+
+  const handlePublishVersion = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const nextEnts = currentVer.entitlements.map((ent, idx) =>
+        idx === 0 && ent.totalCredits !== null
+          ? {
+              ...ent,
+              id: `${ent.id}_v${plan.versions.length + 1}`,
+              totalCredits: Number(firstCredits),
+              labelVi: `${firstCredits} lượt ${plan.nameVi}`,
+              labelEn: `${firstCredits} credits ${plan.nameEn}`,
+            }
+          : ent,
+      );
+      const pv = serviceGateway.publishNewPlanVersion(account, plan.id, {
+        priceVnd: Number(priceVnd),
+        durationDays: Number(durationDays),
+        entitlements: nextEnts,
+        changeNote,
+      });
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? `Đã phát hành phiên bản v${pv.versionNumber}` : `Published v${pv.versionNumber}`,
+        detail:
+          locale === 'vi'
+            ? 'Các gói v cũ đã bán vẫn giữ nguyên quyền lợi gốc.'
+            : 'Existing memberships retain original version terms.',
+      });
+    } catch (err) {
+      pushToast({ kind: 'error', title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err) });
+    }
+  };
+
+  const holdersByVersion = plan.versions.map((v) => ({
+    version: v,
+    count: db.memberships.filter((ms) => ms.planVersionId === v.id).length,
+  }));
+
+  return (
+    <div className="space-y-6">
+      <Link to="/management/plans" className="text-xs font-semibold text-[#686D76] hover:text-[#17181C]">
+        ← {locale === 'vi' ? 'Danh sách gói hội viên' : 'Membership plans'}
+      </Link>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <Surface className="lg:col-span-6 p-6 space-y-4">
+          <h1 className="font-display font-extrabold text-xl text-[#17181C]">
+            {locale === 'vi' ? plan.nameVi : plan.nameEn} · {plan.code}
+          </h1>
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi'
+              ? 'Phát hành phiên bản mới (bất biến) — hội viên mua trước đó vẫn giữ nguyên số buổi đã ký.'
+              : 'Publishing a new immutable version never retro-edits previously purchased memberships.'}
+          </p>
+
+          <form onSubmit={handlePublishVersion} className="space-y-3.5">
+            <Input
+              label={locale === 'vi' ? 'Giá mới (VND)' : 'New Price (VND)'}
+              type="number"
+              value={priceVnd}
+              onChange={(e) => setPriceVnd(e.target.value)}
+            />
+            <Input
+              label={locale === 'vi' ? 'Thời hạn (ngày)' : 'Duration (days)'}
+              type="number"
+              value={durationDays}
+              onChange={(e) => setDurationDays(e.target.value)}
+            />
+            {currentVer.entitlements[0]?.totalCredits !== null && (
+              <Input
+                label={locale === 'vi' ? 'Số lượt tập chính' : 'Primary Credit Allocation'}
+                type="number"
+                value={firstCredits}
+                onChange={(e) => setFirstCredits(e.target.value)}
+              />
+            )}
+            <Input
+              label={locale === 'vi' ? 'Ghi chú thay đổi phiên bản' : 'Version Change Note'}
+              value={changeNote}
+              onChange={(e) => setChangeNote(e.target.value)}
+              required
+            />
+            <Button type="submit" variant="solar" className="w-full">
+              {locale === 'vi' ? 'Phát hành PlanVersion mới' : 'Publish New PlanVersion'}
+            </Button>
+          </form>
+        </Surface>
+
+        <Surface className="lg:col-span-6 p-6 space-y-4">
+          <h2 className="font-display font-bold text-base text-[#17181C]">
+            {locale === 'vi' ? 'Lịch sử phiên bản & Số hội viên đang giữ' : 'Version History & Active Snapshots'}
+          </h2>
+          <div className="space-y-3">
+            {holdersByVersion.map(({ version, count }) => (
+              <div
+                key={version.id}
+                className={`p-4 rounded-[12px] border ${
+                  version.isCurrent ? 'bg-[#FFFDF5] border-[#FFD43B]' : 'bg-[#F7F8FA] border-[#E2E4E8]'
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono-tabular font-bold">
+                    v{version.versionNumber} {version.isCurrent ? '(CURRENT)' : '(LEGACY SNAPSHOT)'}
+                  </span>
+                  <span className="font-mono-tabular font-semibold">{count} memberships</span>
+                </div>
+                <p className="font-mono-tabular text-sm font-bold text-[#17181C] mt-1">
+                  {formatVnd(version.priceVnd, locale)} · {version.durationDays}d
+                </p>
+                <ul className="text-xs text-[#686D76] mt-1">
+                  {version.entitlements.map((e) => (
+                    <li key={e.id}>• {locale === 'vi' ? e.labelVi : e.labelEn}</li>
+                  ))}
+                </ul>
+                {version.changeNote && (
+                  <p className="text-[11px] text-[#686D76] mt-1 italic">{version.changeNote}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </Surface>
+      </div>
+    </div>
+  );
+};
+
+// ===========================================================================
+// 2. MEMBERSHIPS LIST, DISCIPLINES, SERVICES, TRAINERS, STAFF
+// ===========================================================================
+export const MembershipsListPage: React.FC = () => {
+  const locale = useLocale();
+  const { db } = useKinetiqStore();
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return db.memberships
+      .filter((ms) => {
+        if (statusFilter !== 'ALL' && ms.status !== statusFilter) return false;
+        if (!q) return true;
+        const member = db.members.find((m) => m.id === ms.memberId);
+        return (
+          (member?.fullName.toLowerCase().includes(q) ?? false) ||
+          (member?.memberCode.toLowerCase().includes(q) ?? false) ||
+          ms.planNameSnapshotVi.toLowerCase().includes(q) ||
+          ms.planNameSnapshotEn.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => parseMs(b.startsAt) - parseMs(a.startsAt));
+  }, [db.memberships, db.members, statusFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi'
+            ? `Danh sách Thẻ hội viên (${db.memberships.length})`
+            : `Memberships Registry (${db.memberships.length})`}
+        </h1>
+        <div className="flex flex-wrap gap-2">
+          <SearchField
+            value={search}
+            onChange={(val) => {
+              setSearch(val);
+              setPage(1);
+            }}
+            placeholder={locale === 'vi' ? 'Tìm hội viên, mã KNTQ, gói...' : 'Search member, code, plan...'}
+            className="w-60"
+          />
+          <Select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            className="w-44"
+          >
+            <option value="ALL">ALL</option>
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="FROZEN">FROZEN</option>
+            <option value="EXPIRED">EXPIRED</option>
+            <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
+          </Select>
+        </div>
+      </div>
+
+      <Surface className="overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
+              <tr>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Hội viên' : 'Member'}</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Gói & Phiên bản' : 'Plan Snapshot'}</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Thời hạn' : 'Window'}</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Trạng thái' : 'Status'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E9EAEE]">
+              {paged.map((ms) => {
+                const member = db.members.find((m) => m.id === ms.memberId);
+                return (
+                  <tr key={ms.id}>
+                    <td className="py-3 px-4 font-semibold">
+                      <Link to={`/management/members/${ms.memberId}`} className="hover:underline">
+                        {member?.fullName ?? ms.memberId}
+                      </Link>
+                      <div className="font-mono-tabular text-[11px] text-[#686D76]">{member?.memberCode}</div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div>{locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn}</div>
+                      <div className="font-mono-tabular text-[11px] text-[#686D76]">{ms.planVersionId}</div>
+                    </td>
+                    <td className="py-3 px-4 font-mono-tabular">
+                      {formatDisplayDate(ms.startsAt, locale)} → {formatDisplayDate(ms.endsAt, locale)}
+                    </td>
+                    <td className="py-3 px-4">
+                      <StatusBadge status={ms.status} locale={locale} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="p-4 border-t border-[#E9EAEE]">
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            totalItems={rows.length}
+            pageSize={pageSize}
+            onPageSizeChange={(sz) => {
+              setPageSize(sz);
+              setPage(1);
+            }}
+          />
+        </div>
+      </Surface>
+    </div>
+  );
+};
+
+export const DisciplinesAdminPage: React.FC = () => {
+  const locale = useLocale();
+  const { db } = useKinetiqStore();
+  return (
+    <div className="space-y-5">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Danh mục 5 Bộ môn' : 'Disciplines Catalog'}
+      </h1>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {db.disciplines.map((d) => (
+          <Surface key={d.id} className="p-5 space-y-2">
+            <div className="flex items-center justify-between text-xs font-mono-tabular text-[#686D76]">
+              <span>{d.slug}</span>
+              <span>{d.supportedModes.join(' · ')}</span>
+            </div>
+            <h2 className="font-display font-bold text-lg text-[#17181C]">
+              {locale === 'vi' ? d.nameVi : d.nameEn}
+            </h2>
+            <p className="text-xs text-[#686D76]">{locale === 'vi' ? d.descriptionVi : d.descriptionEn}</p>
+          </Surface>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export const ServicesAdminPage: React.FC = () => {
+  const locale = useLocale();
+  const { db } = useKinetiqStore();
+  return (
+    <div className="space-y-5">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Danh mục Dịch vụ & Định mức thời gian' : 'Service Offerings'}
+      </h1>
+      <Surface className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
+            <tr>
+              <th className="py-3 px-4">Code</th>
+              <th className="py-3 px-4">{locale === 'vi' ? 'Tên dịch vụ' : 'Service'}</th>
+              <th className="py-3 px-4">Mode</th>
+              <th className="py-3 px-4">Duration / Buffer</th>
+              <th className="py-3 px-4">Default Cap</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E9EAEE]">
+            {db.services.map((s) => (
+              <tr key={s.id}>
+                <td className="py-3 px-4 font-mono-tabular font-bold">{s.code}</td>
+                <td className="py-3 px-4 font-semibold">{locale === 'vi' ? s.nameVi : s.nameEn}</td>
+                <td className="py-3 px-4"><StatusBadge status={s.deliveryMode} locale={locale} /></td>
+                <td className="py-3 px-4 font-mono-tabular">{s.durationMinutes}m (+{s.cleaningBufferMinutes}m)</td>
+                <td className="py-3 px-4 font-mono-tabular">{s.defaultCapacity}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Surface>
+    </div>
+  );
+};
+
+export const TrainersAdminPage: React.FC = () => {
+  const locale = useLocale();
+  const { db } = useKinetiqStore();
+  const [search, setSearch] = useState('');
+  const [discFilter, setDiscFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const pageSize = 9;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return db.trainers.filter((t) => {
+      if (discFilter !== 'ALL' && !t.qualifiedDisciplineIds.includes(discFilter)) return false;
+      if (!q) return true;
+      return (
+        t.fullName.toLowerCase().includes(q) ||
+        t.email.toLowerCase().includes(q) ||
+        t.certifications.some((c) => c.toLowerCase().includes(q))
+      );
+    });
+  }, [db.trainers, search, discFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? `Huấn luyện viên (${db.trainers.length})` : `Trainers (${db.trainers.length})`}
+        </h1>
+        <div className="flex flex-wrap gap-2">
+          <SearchField
+            value={search}
+            onChange={(val) => {
+              setSearch(val);
+              setPage(1);
+            }}
+            placeholder={locale === 'vi' ? 'Tìm HLV, chứng chỉ...' : 'Search coach, cert...'}
+            className="w-56"
+          />
+          <Select
+            value={discFilter}
+            onChange={(e) => {
+              setDiscFilter(e.target.value);
+              setPage(1);
+            }}
+            className="w-44"
+          >
+            <option value="ALL">{locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines'}</option>
+            {db.disciplines.map((d) => (
+              <option key={d.id} value={d.id}>
+                {locale === 'vi' ? d.nameVi : d.nameEn}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {paged.map((t) => (
+          <Surface key={t.id} className="p-4 flex items-start gap-3">
+            <TrainerAvatar fullName={t.fullName} avatarCode={t.avatarCode} />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-[#17181C] truncate">{t.fullName}</p>
+              <p className="font-mono-tabular text-[11px] text-[#686D76]">{t.email}</p>
+              <p className="text-[11px] text-[#17181C] mt-1">{t.certifications.join(', ')}</p>
+            </div>
+          </Surface>
+        ))}
+      </div>
+      <Pagination
+        page={safePage}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        totalItems={filtered.length}
+        pageSize={pageSize}
+      />
+    </div>
+  );
+};
+
+export const StaffAdminPage: React.FC = () => {
+  const locale = useLocale();
+  const account = useCurrentAccount();
+  const { db } = useKinetiqStore();
+  const pushToast = useToastStore((s) => s.push);
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return db.staff.filter((st) => {
+      const acc = db.accounts.find((a) => a.id === st.accountId);
+      const effectiveRole = acc?.role ?? st.role;
+      if (roleFilter !== 'ALL' && effectiveRole !== roleFilter) return false;
+      if (!q) return true;
+      return (
+        st.fullName.toLowerCase().includes(q) ||
+        st.email.toLowerCase().includes(q) ||
+        st.departmentVi.toLowerCase().includes(q)
+      );
+    });
+  }, [db.staff, db.accounts, search, roleFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? 'Nhân sự & Phân quyền tài khoản' : 'Staff & Role Access'}
+        </h1>
+        <div className="flex flex-wrap gap-2">
+          <SearchField
+            value={search}
+            onChange={(val) => {
+              setSearch(val);
+              setPage(1);
+            }}
+            placeholder={locale === 'vi' ? 'Tìm nhân sự, email...' : 'Search staff, email...'}
+            className="w-56"
+          />
+          <Select
+            value={roleFilter}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
+            className="w-44"
+          >
+            <option value="ALL">{locale === 'vi' ? 'Tất cả vai trò' : 'All roles'}</option>
+            <option value="RECEPTIONIST">RECEPTIONIST</option>
+            <option value="TRAINER">TRAINER</option>
+            <option value="ACCOUNTANT">ACCOUNTANT</option>
+            <option value="MANAGER">MANAGER</option>
+            <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
+          </Select>
+        </div>
+      </div>
+
+      <Surface className="overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
+              <tr>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Họ tên' : 'Name'}</th>
+                <th className="py-3 px-4">Email</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Phòng ban' : 'Department'}</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Vai trò RBAC' : 'RBAC Role'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E9EAEE]">
+              {paged.map((st) => {
+                const acc = db.accounts.find((a) => a.id === st.accountId);
+                return (
+                  <tr key={st.id}>
+                    <td className="py-3 px-4 font-semibold">{st.fullName}</td>
+                    <td className="py-3 px-4 font-mono-tabular text-[#686D76]">{st.email}</td>
+                    <td className="py-3 px-4">{locale === 'vi' ? st.departmentVi : st.departmentEn}</td>
+                    <td className="py-3 px-4">
+                      {account?.role === 'SYSTEM_ADMIN' && acc ? (
+                        <select
+                          value={acc.role}
+                          onChange={(e) => {
+                            try {
+                              serviceGateway.updateAccountRole(account, acc.id, e.target.value as any);
+                              pushToast({ kind: 'success', title: 'Updated RBAC role' });
+                            } catch (err) {
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
+                          className="h-8 px-2 rounded border border-[#E2E4E8] bg-white text-xs"
+                        >
+                          <option value="RECEPTIONIST">RECEPTIONIST</option>
+                          <option value="TRAINER">TRAINER</option>
+                          <option value="ACCOUNTANT">ACCOUNTANT</option>
+                          <option value="MANAGER">MANAGER</option>
+                          <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
+                        </select>
+                      ) : (
+                        <span>{translateRole(st.role, locale)}</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="p-4 border-t border-[#E9EAEE]">
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            totalItems={filtered.length}
+            pageSize={pageSize}
+          />
+        </div>
+      </Surface>
+    </div>
+  );
+};

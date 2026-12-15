@@ -1,0 +1,527 @@
+import React, { useMemo, useState } from 'react';
+import { QrCode, Users } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { KinetiqBusinessError } from '../../domains/shared/errors';
+import { formatDisplayDateTime, parseMs } from '../../domains/shared/time';
+import { CheckoutGatewayPanel } from '../../features/checkout/CheckoutGatewayPanel';
+import { serviceGateway } from '../../mocks/handlers/serviceGateway';
+import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
+import { soundEngine } from '../../shared/audio/soundEngine';
+import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Input,
+  Pagination,
+  SearchField,
+  Select,
+  StatusBadge,
+  Surface,
+  useToastStore,
+} from '../../shared/ui/Primitives';
+
+export const ReceptionHomePage: React.FC = () => {
+  const locale = useLocale();
+  const { db } = useKinetiqStore();
+  const inFacility = db.visits.filter((v) => v.status === 'IN_FACILITY');
+  const openLeads = db.leads.filter((l) => l.status === 'NEW' || l.status === 'CONTACTED');
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? 'Bàn Lễ tân Nhanh — Front Desk' : 'Reception Front Desk'}
+        </h1>
+        <LiveClockBadge locale={locale} compact />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Link to="/reception/check-in">
+          <Surface className="p-5 hover:border-[#17181C] transition-colors">
+            <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Đang trong trung tâm' : 'In Facility Now'}</p>
+            <p className="font-mono-tabular text-3xl font-extrabold mt-1">{inFacility.length}</p>
+            <p className="text-xs font-semibold text-[#17181C] underline mt-2">
+              {locale === 'vi' ? 'Mở máy quét QR Check-in →' : 'Open QR Check-in →'}
+            </p>
+          </Surface>
+        </Link>
+        <Link to="/reception/leads">
+          <Surface className="p-5 hover:border-[#17181C] transition-colors">
+            <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Khách tập thử cần liên hệ' : 'Trial Leads'}</p>
+            <p className="font-mono-tabular text-3xl font-extrabold mt-1">{openLeads.length}</p>
+            <p className="text-xs font-semibold text-[#17181C] underline mt-2">
+              {locale === 'vi' ? 'Xử lý Lead & Chuyển đổi →' : 'Manage Leads →'}
+            </p>
+          </Surface>
+        </Link>
+        <Link to="/reception/sales">
+          <Surface className="p-5 hover:border-[#17181C] transition-colors">
+            <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Bán gói & Thu ngân POS' : 'Membership POS'}</p>
+            <p className="font-mono-tabular text-3xl font-extrabold mt-1">{db.plans.filter((p) => p.isActive).length}</p>
+            <p className="text-xs font-semibold text-[#17181C] underline mt-2">
+              {locale === 'vi' ? 'Mở Cổng Thu Ngân POS →' : 'Open POS Checkout →'}
+            </p>
+          </Surface>
+        </Link>
+      </div>
+    </div>
+  );
+};
+
+export const ReceptionCheckInPage: React.FC = () => {
+  const locale = useLocale();
+  const account = useCurrentAccount();
+  const { db } = useKinetiqStore();
+  const pushToast = useToastStore((s) => s.push);
+
+  const [codeInput, setCodeInput] = useState('QR-KNTQ-0001');
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [visitSearch, setVisitSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
+
+  const activeVisits = useMemo(() => {
+    const q = visitSearch.trim().toLowerCase();
+    return db.visits
+      .filter((v) => v.status === 'IN_FACILITY')
+      .filter((v) => {
+        if (!q) return true;
+        const m = db.members.find((mem) => mem.id === v.memberId);
+        return (
+          (m?.fullName.toLowerCase().includes(q) ?? false) ||
+          (m?.memberCode.toLowerCase().includes(q) ?? false) ||
+          v.memberId.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => parseMs(b.checkedInAt) - parseMs(a.checkedInAt));
+  }, [db.visits, db.members, visitSearch]);
+
+  const totalPages = Math.max(1, Math.ceil(activeVisits.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedVisits = activeVisits.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const handleCheckIn = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg(null);
+    try {
+      const visit = serviceGateway.checkInMember(account, {
+        memberIdOrQr: codeInput,
+        method: codeInput.toUpperCase().startsWith('QR-') ? 'QR_SCAN' : 'MANUAL_CODE',
+      });
+      const member = db.members.find((m) => m.id === visit.memberId);
+      soundEngine.play('scanner.valid');
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? `Check-in hợp lệ: ${member?.fullName}` : `Checked in: ${member?.fullName}`,
+        detail: locale === 'vi' ? '0 lượt lớp nhóm bị trừ.' : '0 class credits deducted.',
+      });
+    } catch (err) {
+      soundEngine.play('scanner.invalid');
+      const msg = err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err);
+      setErrMsg(msg);
+      pushToast({ kind: 'error', title: msg });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Check-in Cổng & Quét QR (DEMO-12)' : 'QR & Manual Facility Check-In'}
+      </h1>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <Surface className="lg:col-span-5 p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <QrCode className="w-5 h-5 text-[#17181C]" />
+            <h2 className="font-bold text-base text-[#17181C]">
+              {locale === 'vi' ? 'Quét mã QR hoặc Nhập mã KNTQ' : 'Scan QR or Enter Member Code'}
+            </h2>
+          </div>
+
+          {errMsg && <ErrorState message={errMsg} />}
+
+          <form onSubmit={handleCheckIn} className="space-y-3">
+            <Input
+              label={locale === 'vi' ? 'Mã QR / Mã KNTQ / Số điện thoại' : 'QR Token / Member Code / Phone'}
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value)}
+              placeholder="QR-KNTQ-0001"
+              required
+            />
+            <Button type="submit" variant="solar" className="w-full">
+              {locale === 'vi' ? 'Xác nhận Check-in vào trung tâm' : 'Validate & Check In'}
+            </Button>
+          </form>
+
+          <div className="pt-3 border-t border-[#E9EAEE] space-y-1.5">
+            <p className="text-[11px] font-semibold text-[#686D76]">
+              {locale === 'vi' ? 'Mã thử nhanh:' : 'Quick Test Tokens:'}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {['QR-KNTQ-0001', 'QR-KNTQ-0002', 'QR-KNTQ-0003', 'QR-KNTQ-0004'].map((tok) => (
+                <button
+                  key={tok}
+                  type="button"
+                  onClick={() => setCodeInput(tok)}
+                  className="px-2 py-1 rounded bg-[#F0F1F3] font-mono-tabular text-[11px] hover:bg-[#FFD43B] cursor-pointer"
+                >
+                  {tok}
+                </button>
+              ))}
+            </div>
+          </div>
+        </Surface>
+
+        <Surface className="lg:col-span-7 p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold text-sm text-[#17181C]">
+              {locale === 'vi'
+                ? `Đang hiện diện trong trung tâm (${activeVisits.length})`
+                : `Active In-Facility Visits (${activeVisits.length})`}
+            </h2>
+            <SearchField
+              value={visitSearch}
+              onChange={(val) => {
+                setVisitSearch(val);
+                setPage(1);
+              }}
+              placeholder={locale === 'vi' ? 'Lọc hội viên...' : 'Filter active visits...'}
+              className="w-48"
+            />
+          </div>
+
+          {pagedVisits.length === 0 ? (
+            <EmptyState title={locale === 'vi' ? 'Không có lượt check-in phù hợp' : 'No active visits match'} />
+          ) : (
+            <>
+              <div className="divide-y divide-[#E9EAEE]">
+                {pagedVisits.map((v) => {
+                  const m = db.members.find((mem) => mem.id === v.memberId);
+                  return (
+                    <div key={v.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <Link
+                          to={`/reception/members/${v.memberId}`}
+                          className="font-semibold text-[#17181C] hover:underline"
+                        >
+                          {m?.fullName ?? v.memberId}{' '}
+                          <span className="font-mono-tabular text-[#686D76]">({m?.memberCode})</span>
+                        </Link>
+                        <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                          In: {formatDisplayDateTime(v.checkedInAt, locale)} · {v.method}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          serviceGateway.checkOutMember(account, v.id);
+                          pushToast({ kind: 'info', title: `${m?.memberCode} Checked Out` });
+                        }}
+                      >
+                        Check-out
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+              <Pagination
+                page={safePage}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                totalItems={activeVisits.length}
+                pageSize={pageSize}
+              />
+            </>
+          )}
+        </Surface>
+      </div>
+    </div>
+  );
+};
+
+export const ReceptionMembersPage: React.FC = () => {
+  const locale = useLocale();
+  const { db } = useKinetiqStore();
+  const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+
+  const matches = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    return db.members.filter((m) => {
+      if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
+      if (!query) return true;
+      return (
+        m.fullName.toLowerCase().includes(query) ||
+        m.memberCode.toLowerCase().includes(query) ||
+        m.phone.includes(query) ||
+        m.qrToken.toLowerCase().includes(query)
+      );
+    });
+  }, [db.members, q, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = matches.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  return (
+    <div className="space-y-5">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Tra cứu nhanh Hội viên' : 'Front-Desk Member Lookup'}
+      </h1>
+      <div className="flex flex-wrap gap-2">
+        <SearchField
+          value={q}
+          onChange={(val) => {
+            setQ(val);
+            setPage(1);
+          }}
+          placeholder={locale === 'vi' ? 'Tên, mã KNTQ, SĐT, QR...' : 'Name, KNTQ code, phone, QR...'}
+          className="w-72"
+        />
+        <Select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+          className="w-44"
+        >
+          <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
+          <option value="ACTIVE">ACTIVE</option>
+          <option value="FROZEN">FROZEN</option>
+          <option value="SUSPENDED">SUSPENDED</option>
+        </Select>
+      </div>
+
+      {paged.length === 0 ? (
+        <EmptyState title={locale === 'vi' ? 'Không tìm thấy hội viên nào' : 'No members match query'} />
+      ) : (
+        <Surface className="p-4 space-y-2">
+          <div className="divide-y divide-[#E9EAEE]">
+            {paged.map((m) => (
+              <Link
+                key={m.id}
+                to={`/reception/members/${m.id}`}
+                className="py-3.5 px-2 flex items-center justify-between text-xs hover:bg-[#F7F8FA] rounded-[8px]"
+              >
+                <div>
+                  <p className="font-bold text-[#17181C]">{m.fullName}</p>
+                  <p className="font-mono-tabular text-[#686D76]">
+                    {m.memberCode} · {m.phone} · {m.qrToken}
+                  </p>
+                </div>
+                <StatusBadge status={m.status} locale={locale} />
+              </Link>
+            ))}
+          </div>
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            totalItems={matches.length}
+            pageSize={pageSize}
+            onPageSizeChange={(sz) => {
+              setPageSize(sz);
+              setPage(1);
+            }}
+          />
+        </Surface>
+      )}
+    </div>
+  );
+};
+
+// Shared searchable member selector across all 600+ seeded members
+const SearchableMemberPicker: React.FC<{
+  selectedMemberId: string;
+  onSelect: (id: string) => void;
+}> = ({ selectedMemberId, onSelect }) => {
+  const locale = useLocale();
+  const { db } = useKinetiqStore();
+  const [query, setQuery] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = db.members.filter(
+      (m) =>
+        !q ||
+        m.fullName.toLowerCase().includes(q) ||
+        m.memberCode.toLowerCase().includes(q) ||
+        m.phone.includes(q),
+    );
+    return list;
+  }, [db.members, query]);
+
+  const selected = db.members.find((m) => m.id === selectedMemberId);
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-medium text-[#17181C] flex items-center gap-1.5">
+          <Users className="w-3.5 h-3.5" />
+          <span>{locale === 'vi' ? 'Tìm hội viên (600+ hồ sơ)' : 'Search Member (600+ records)'}</span>
+        </span>
+        {selected && (
+          <span className="font-mono-tabular font-semibold text-[#15803D]">
+            {selected.memberCode} · {selected.fullName}
+          </span>
+        )}
+      </div>
+
+      <SearchField
+        value={query}
+        onChange={setQuery}
+        placeholder={locale === 'vi' ? 'Nhập mã KNTQ, tên hoặc SĐT...' : 'Search KNTQ code, name, or phone...'}
+      />
+
+      <Select
+        value={selectedMemberId}
+        onChange={(e) => onSelect(e.target.value)}
+        aria-label="Member selection"
+      >
+        {filtered.slice(0, 80).map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.memberCode} — {m.fullName} ({m.phone})
+          </option>
+        ))}
+      </Select>
+      {filtered.length > 80 && (
+        <p className="text-[11px] text-[#686D76]">
+          {locale === 'vi'
+            ? `Đang hiển thị 80/${filtered.length} kết quả khớp — gõ thêm từ khóa để thu hẹp.`
+            : `Showing top 80 of ${filtered.length} matches — refine search to narrow down.`}
+        </p>
+      )}
+    </div>
+  );
+};
+
+export const ReceptionSalesPage: React.FC = () => {
+  const locale = useLocale();
+  const [memberId, setMemberId] = useState('mem_001');
+  const [customStartDate, setCustomStartDate] = useState('');
+
+  const startsAtIso = customStartDate ? `${customStartDate}T00:00:00+07:00` : undefined;
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? 'Bán gói Hội viên & Thu ngân Quầy (POS)' : 'Counter Membership Sales & POS'}
+        </h1>
+        <p className="text-xs text-[#686D76]">
+          {locale === 'vi'
+            ? 'Chọn hội viên bất kỳ, kiểm tra tóm tắt VAT & chính sách, sau đó thu tiền mặt / VietQR / Thẻ tại cổng POS.'
+            : 'Select any member, verify VAT & policy snapshot, and collect Cash POS, VietQR, or Card payment.'}
+        </p>
+      </div>
+
+      <Surface className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+        <div className="lg:col-span-8">
+          <SearchableMemberPicker selectedMemberId={memberId} onSelect={setMemberId} />
+        </div>
+        <div className="lg:col-span-4">
+          <Input
+            label={locale === 'vi' ? 'Ngày bắt đầu hiệu lực (tùy chọn — DEMO-02)' : 'Effective Start Date (Optional)'}
+            type="date"
+            value={customStartDate}
+            onChange={(e) => setCustomStartDate(e.target.value)}
+          />
+        </div>
+      </Surface>
+
+      <CheckoutGatewayPanel
+        memberId={memberId}
+        startsAt={startsAtIso}
+        posMode
+        initialPlanId="plan_pilates_8"
+      />
+    </div>
+  );
+};
+
+export const ReceptionBookingsPage: React.FC = () => {
+  const locale = useLocale();
+  const account = useCurrentAccount();
+  const { db } = useKinetiqStore();
+  const pushToast = useToastStore((s) => s.push);
+
+  const [memberId, setMemberId] = useState('mem_001');
+  const [sessionSearch, setSessionSearch] = useState('');
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const upcoming = useMemo(() => {
+    const q = sessionSearch.trim().toLowerCase();
+    return db.sessions
+      .filter(
+        (s) =>
+          s.status === 'PUBLISHED' &&
+          s.deliveryMode === 'GROUP_CLASS' &&
+          parseMs(s.startTime) > parseMs(db.demoClockIso) &&
+          (!q || s.titleVi.toLowerCase().includes(q) || s.titleEn.toLowerCase().includes(q)),
+      )
+      .sort((a, b) => parseMs(a.startTime) - parseMs(b.startTime));
+  }, [db.sessions, db.demoClockIso, sessionSearch]);
+
+  const [sessionId, setSessionId] = useState(upcoming[0]?.id ?? 'ses_pilates_demo04');
+
+  const resolvedSessionId = upcoming.some((s) => s.id === sessionId)
+    ? sessionId
+    : upcoming[0]?.id ?? '';
+
+  return (
+    <div className="max-w-2xl space-y-5">
+      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        {locale === 'vi' ? 'Đặt hộ lịch tập cho Hội viên' : 'Assisted Member Booking'}
+      </h1>
+      <Surface className="p-6 space-y-4">
+        {errMsg && <ErrorState message={errMsg} />}
+        <SearchableMemberPicker selectedMemberId={memberId} onSelect={setMemberId} />
+
+        <div className="space-y-2 pt-2 border-t border-[#E9EAEE]">
+          <SearchField
+            value={sessionSearch}
+            onChange={setSessionSearch}
+            placeholder={locale === 'vi' ? 'Lọc buổi tập theo tên...' : 'Filter classes by name...'}
+          />
+          <Select
+            label={locale === 'vi' ? `Buổi tập (${upcoming.length} khả dụng)` : `Session (${upcoming.length} upcoming)`}
+            value={resolvedSessionId}
+            onChange={(e) => setSessionId(e.target.value)}
+          >
+            {upcoming.slice(0, 60).map((s) => (
+              <option key={s.id} value={s.id}>
+                {formatDisplayDateTime(s.startTime, locale)} — {locale === 'vi' ? s.titleVi : s.titleEn}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <Button
+          variant="solar"
+          className="w-full"
+          disabled={!resolvedSessionId}
+          onClick={() => {
+            setErrMsg(null);
+            try {
+              serviceGateway.createBooking(account, { memberId, sessionId: resolvedSessionId });
+              soundEngine.play('booking.confirmed');
+              pushToast({
+                kind: 'success',
+                title: locale === 'vi' ? 'Đã đặt chỗ hộ hội viên' : 'Assisted booking confirmed',
+              });
+            } catch (err) {
+              soundEngine.play('action.error');
+              setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+            }
+          }}
+        >
+          {locale === 'vi' ? 'Đặt chỗ ngay' : 'Reserve Spot'}
+        </Button>
+      </Surface>
+    </div>
+  );
+};

@@ -1,0 +1,877 @@
+# KINETIQ — CONDITIONAL APPROVAL AND IMPLEMENTATION PLAN REVISION
+
+## 1. Approval Decision
+
+I conditionally approve the current KINETIQ — Solar Velocity Edition Implementation Plan.
+
+The general direction is correct, and I approve the following foundational decisions:
+
+- Vietnamese-first bilingual VI/EN experience.
+- Full deterministic demonstration scale.
+- Frontend-first and microservices-ready architecture.
+- Six typed simulated service gateways.
+- Central authoritative domain store.
+- Immutable membership plan versions.
+- Entitlement transaction ledger.
+- Multi-resource scheduling.
+- Equipment-aware Pilates capacity.
+- Waitlist management.
+- Configurable demonstration business clock.
+- Interactive Three.js and synchronized SVG 2D facility viewer.
+- Original KINETIQ visual assets.
+- Solar Yellow, white, neutral gray and carbon visual identity.
+- Motion and centralized sound feedback.
+- Complete public website and role-specific workspaces.
+
+However, the current implementation plan is not sufficiently detailed for unconditional approval.
+
+Before implementation, incorporate all revisions below into the plan. Preserve the original master specification as the authoritative project scope. Do not treat the shorter implementation plan as permission to remove previously required functionality.
+
+---
+
+## 2. Product Quality Directive
+
+KINETIQ must be developed as a complete professional fitness management product, not a small demonstration consisting of a landing page, a dashboard and a few disconnected CRUD screens.
+
+Although this is an academic frontend demonstration, the workflows, user experiences, business rules, screen completeness and shared data must closely represent the future real application.
+
+The public website, authentication, member portal, management, reception, trainer, finance and administration workspaces must all receive meaningful design and implementation attention.
+
+Do not focus most of the development effort on the first few visible pages.
+
+Do not prioritize visual decoration over domain correctness.
+
+Do not implement fake buttons, placeholder routes, decorative-only filters, hard-coded business metrics or disconnected per-page datasets.
+
+---
+
+## 3. Expanded Visual Research and Art Direction
+
+Continue researching design beyond fitness management software.
+
+Use the following cross-industry references:
+
+- Technogym: premium athletic identity, yellow-white-carbon composition and equipment presentation.
+- On Running: Swiss editorial layouts, typography and athletic photography.
+- Nike: visual energy, movement and brand storytelling.
+- Apple: high-quality product presentation, section transitions, visual hierarchy and selective dark contrast.
+- Bang & Olufsen: architectural composition, premium materials and visual sophistication.
+- Airbnb: service discovery, filters, detail pages and booking experiences.
+- Linear: operational workspaces, information hierarchy and list-detail patterns.
+- Vercel Geist: component consistency, restrained neutral colors and precise typography.
+- Stripe: financial dashboards, transaction detail and data presentation.
+- Shopify Polaris: practical administration workflows, forms, tables and filtering.
+- Notion Calendar: scheduling interaction and event organization.
+- Autodesk Tandem, Robin and Envoy: spatial asset management.
+- ARVESSA: cinematic architectural presentation, premium glassmorphism, spatial storytelling and layered experiences.
+- Awwwards and other professional design galleries: original editorial composition and contemporary visual interaction.
+
+Use these products as design references, not as templates to copy.
+
+Create an original KINETIQ identity.
+
+If a reference cannot be accessed, state the limitation rather than fabricating research.
+
+---
+
+## 4. Final Color and Visual Identity Requirements
+
+Keep the approved Solar Velocity identity.
+
+Primary visual tokens:
+
+- White: #FFFFFF
+- Cloud: #F7F8FA
+- Silver: #E9EAEE
+- Carbon: #17181C
+- Graphite: #25272C
+- Solar Yellow: #FFD43B
+- Golden Amber: #F5B700
+- Solar Tint: #FFF7D6
+- Secondary Text: #686D76
+
+The product must remain predominantly bright, neutral and sophisticated.
+
+Do not use blue as a dominant design color.
+
+Do not return to the previous sage green, forest green, olive, beige, champagne or cream wellness identity.
+
+Do not replace excessive blue with excessive yellow.
+
+Yellow is a selective brand accent, not a universal component background.
+
+Use:
+
+- Yellow for flagship CTAs and selected brand details.
+- Carbon for alternative strong actions and selective contrast.
+- White or outline treatments for secondary actions.
+- Neutral gray for structural elements.
+- Restrained semantic colors for business statuses.
+- Controlled categorical colors for disciplines.
+
+All bright yellow interactive controls must use dark readable text.
+
+Distinguish warning states from brand-yellow actions using explicit labels, icons and appropriate tonal differences.
+
+Dark surfaces should remain localized to selected editorial sections, image overlays, premium membership cards, footer and spatial control elements.
+
+Management sidebars, schedules, data tables, forms, financial screens and ordinary content surfaces must remain light.
+
+Do not enforce an identical visual composition on every page.
+
+Public pages should be expressive and editorial.
+
+Operational pages should be clean, precise and efficient.
+
+---
+
+## 5. Complete Landing Page Specification
+
+Expand the landing page into a flagship professional website with a deliberate visual narrative.
+
+Required sections:
+
+01. Premium responsive navigation.
+
+02. Large-scale athletic editorial hero.
+
+03. Brand introduction.
+
+04. Interactive discipline discovery.
+
+05. Training experience and service delivery formats.
+
+06. Upcoming classes connected to actual shared demo data.
+
+07. Facility and architectural showcase.
+
+08. Equipment and training technology showcase.
+
+09. Trainer showcase.
+
+10. Membership plan comparison.
+
+11. Member onboarding journey.
+
+12. Community and illustrative member experiences.
+
+13. FAQ.
+
+14. Functional trial registration.
+
+15. Complete footer and policy navigation.
+
+Do not design the entire page as a repetitive grid of rounded cards.
+
+Use a combination of:
+
+- Full-width editorial photography.
+- Asymmetric composition.
+- Large athletic typography.
+- Split-screen storytelling.
+- Controlled horizontal exploration.
+- Cinematic contrast.
+- Purposeful whitespace.
+- Subtle motion.
+- Refined glass overlays.
+
+Every public CTA must lead to a real working page or business action.
+
+Every class, trainer, membership price and availability displayed on the public website must use the same authoritative data as the internal management system.
+
+Do not use disconnected marketing data.
+
+---
+
+## 6. Original Asset Library
+
+The proposed six custom images are a reasonable starting point, but they are insufficient for the complete application.
+
+Expand the asset strategy toward:
+
+- Three distinct brand campaign and hero images.
+- Approximately ten discipline and service images.
+- Six architectural and facility images.
+- Five equipment images.
+- Distinct trainer portraits for the eighteen fictional trainers.
+- Additional member experience imagery.
+
+This is an asset coverage target rather than a requirement to generate every image before implementing business workflows.
+
+Prioritize visual coherence, image relevance and technical quality.
+
+Do not repeatedly reuse one image across multiple prominent sections.
+
+Ensure:
+
+- Realistic athletic poses.
+- Plausible fitness equipment.
+- Correct Pilates reformer structures.
+- Consistent lighting.
+- Natural skin tones.
+- Original KINETIQ branding.
+- Appropriate cropping.
+- Responsive image sizes.
+- Meaningful alternative text.
+- Reliable asset loading.
+
+Use original generated assets or appropriately licensed assets.
+
+Do not fabricate real trainer biographies, testimonials or endorsements.
+
+All fictional people and demonstration content must remain clearly identifiable as fictional where appropriate.
+
+Create an asset manifest and provide resilient local fallbacks.
+
+Do not make the runnable project dependent on inaccessible external image URLs.
+
+---
+
+## 7. Route Inventory and Screen-Level Specification
+
+Before implementation, create a complete route inventory covering all routes from the original master prompt.
+
+For every route, specify:
+
+- Screen purpose.
+- Authorized roles.
+- Required data.
+- Main UI components.
+- Primary actions.
+- Secondary actions.
+- Business validation.
+- Loading state.
+- Empty state.
+- Error state.
+- Permission state.
+- Mobile behavior.
+- Acceptance criteria.
+
+At minimum, fully cover:
+
+### Public Website
+
+Landing, About, Discipline Discovery, Discipline Detail, Timetable, Class Discovery, Trainer Directory, Trainer Detail, Membership Pricing, Facility, Trial Registration, Contact, FAQ and Policies.
+
+### Authentication
+
+Login, Registration, Forgot Password, Logout, Session Handling and Unauthorized Access.
+
+### Member Portal
+
+Member Homepage, Explore, Class Details, My Bookings, Waitlist, Personal Training Appointments, Memberships, Membership Details, Payments, QR Pass, Notifications, Profile and Preferences.
+
+### Management
+
+Operations Dashboard, Task Center, Members, Member Detail, CRM Leads, Membership Plans, Plan Versions, Membership Management, Disciplines, Services, Scheduling, Session Detail, Booking Management, Waitlist Management, Trainer Management, Staff Management, Facility, Rooms, Equipment, Maintenance, Attendance, Finance, Reports, Notifications, Audit and Settings.
+
+### Reception
+
+Reception Dashboard, Member Search, Registration, Lead Reception, Membership Sales, Check-in, Check-out, Class Arrival and Assisted Booking.
+
+### Trainer
+
+Trainer Dashboard, Schedule, Assigned Classes, Attendance, Personal Training Appointments, Availability, Session Notes and Equipment Issue Reporting.
+
+### Finance
+
+Finance Dashboard, Invoices, Payments, Refunds, Transaction Details, Reconciliation and Reports.
+
+### Administration
+
+Account Management, Roles, Permissions, System Settings and Audit Logs.
+
+Reusable components and shared feature implementations are encouraged.
+
+However, every advertised destination must be functional.
+
+Do not create placeholder pages merely to satisfy a route count.
+
+---
+
+## 8. Distinct Workspace Layouts
+
+Do not use one generic dashboard layout for all user roles.
+
+Design each workspace around the actual user's job.
+
+Management:
+
+Use a light enterprise workspace with compact KPIs, operational tasks, schedules, alerts, tables and analytical views.
+
+Reception:
+
+Use a fast split-pane interface with search, selected member, entitlement inspection and immediate reception actions.
+
+Trainer:
+
+Use a mobile/tablet-first experience focused on today's schedule, roster, attendance and appointments.
+
+Finance:
+
+Use a precise Stripe-inspired transaction and reporting workspace.
+
+Member:
+
+Use a premium consumer experience with discovery, personalized information, upcoming bookings and clear membership rights.
+
+Administration:
+
+Use a functional account and permission management interface.
+
+Do not insert oversized marketing banners inside operational dashboards.
+
+---
+
+## 9. Business Scope Completeness
+
+Preserve the existing domain design and explicitly implement the following workflows, which require more detail than the current implementation plan provides:
+
+- Personal Training appointment discovery and booking based on trainer availability.
+- Trainer qualifications and availability management.
+- Recurring class scheduling.
+- Editing one session versus future occurrences of a schedule series.
+- Session cancellation.
+- Trainer substitution.
+- Room changes.
+- Session rescheduling with affected-member conflict checks.
+- Center operating hours and closure periods.
+- Trial scheduling and trial completion.
+- Membership renewal.
+- Scheduled membership activation.
+- Membership freeze and resume.
+- Handling existing bookings affected by a freeze.
+- Configurable cancellation policies.
+- Waitlist offer acceptance and expiry.
+- Full maintenance impact resolution.
+- Equipment reassignment.
+- Trainer and staff management.
+- Resource inventory management.
+- Invoice and payment lifecycle.
+- Refund eligibility and approval.
+- Notification read/unread state.
+- Audit history.
+- Report filtering and data export.
+
+Do not expand into unrelated nutrition AI, medical advice, IoT infrastructure or social networking.
+
+Complete the core fitness management domain first.
+
+---
+
+## 10. Domain Model Corrections
+
+Do not treat Personal Training as a mutually exclusive discipline.
+
+Preserve the distinction between:
+
+- Discipline.
+- ServiceOffering.
+- DeliveryMode.
+- ScheduleSeries.
+- Session.
+- Appointment.
+
+Support OPEN_ACCESS, GROUP_CLASS and APPOINTMENT service modes.
+
+Add or explicitly model:
+
+- ScheduleSeries.
+- ResourceAllocation with start and end timestamps.
+- WaitlistOffer.
+- BookingHold.
+- TrainerAvailability.
+- FacilityClosure.
+- ZoneAccess.
+- AttendanceRecord.
+- MaintenanceImpactCase.
+- MembershipPolicyVersion.
+- RefundApproval where required.
+
+Maintain separate technical and allocation states for equipment.
+
+Equipment availability must be calculated for the requested time interval rather than inferred exclusively from its current global status.
+
+For Pilates Reformer, calculate effective session capacity using eligible equipment allocated or available to the session across its required time interval.
+
+When equipment maintenance reduces effective capacity below existing confirmed bookings, block new bookings and create an actionable impact-resolution workflow.
+
+Never silently cancel customers or leave invalid bookings without explanation.
+
+---
+
+## 11. Entitlement Ledger Correction
+
+The current plan uses the term Double-Entry Entitlement Ledger.
+
+Unless actual balanced debit-credit postings and corresponding accounting invariants are implemented, use the more precise term:
+
+Append-only Entitlement Transaction Ledger.
+
+Support:
+
+ISSUE, RESERVE, RELEASE, CONSUME, FORFEIT, ADJUST and EXPIRE.
+
+Maintain explicit available, reserved, consumed, forfeited and expired balances.
+
+Define and verify reconciliation invariants for each transaction type.
+
+Never allow negative entitlement balances.
+
+Never consume or release the same reservation multiple times.
+
+Never modify purchased membership rights when the current plan version changes.
+
+Do not directly mutate credit balances from UI components.
+
+---
+
+## 12. Booking Consistency and Exceptional Scenarios
+
+Validate all booking operations against:
+
+- Account status.
+- Membership validity at session time.
+- Discipline and service eligibility.
+- Required available credits.
+- Booking window.
+- Session state.
+- Member schedule conflicts.
+- Duplicate booking.
+- Existing waitlist state.
+- Room availability.
+- Trainer availability.
+- Equipment availability.
+- Active seat and equipment holds.
+
+Implement an atomic simulated domain operation or rollback mechanism so that failed bookings do not leave partially reserved resources or entitlement credits.
+
+For unlimited entitlements, do not create artificial finite credit balances.
+
+Separate waitlist entries from temporary offers.
+
+Joining a waitlist must not deduct credits.
+
+An active offer must temporarily reserve the appropriate capacity.
+
+Revalidate eligibility before acceptance.
+
+Expired offers must release capacity and evaluate the next eligible person.
+
+Distinguish:
+
+- Timely member cancellation.
+- Late member cancellation.
+- Center-initiated cancellation.
+- No-show.
+- Excused absence.
+
+Apply the configured policy consistently.
+
+Do not conflate restored training credits with monetary refunds.
+
+Do not claim actual distributed transaction guarantees from a browser-only simulator.
+
+---
+
+## 13. Time and Demonstration Clock
+
+Use one consistent business time model.
+
+Use Asia/Ho_Chi_Minh as the business timezone.
+
+Represent time consistently in storage and API contracts.
+
+Evaluate booking deadlines, membership validity, session start/end times, waitlist expiry and attendance windows against the DemoClock.
+
+When the demo clock advances, process relevant time-based transitions deterministically.
+
+Do not repeatedly apply expiry or forfeiture actions.
+
+Define safe behavior for backwards clock changes.
+
+Prefer explicit scenario reset or state restoration when demonstrating earlier business times.
+
+Do not allow ordinary users to alter the business clock.
+
+Keep clock and scenario controls in a clearly labeled demo-only administration tool.
+
+---
+
+## 14. Authentication and Authorization
+
+Implement authorization at the simulated service boundary, not only in navigation visibility.
+
+Every protected operation must validate the current actor, role and appropriate object ownership or assignment.
+
+Examples:
+
+- Members cannot read or modify other members' private records.
+- Trainers cannot modify unassigned class attendance.
+- Receptionists cannot change membership pricing without authorization.
+- Finance staff cannot modify scheduling without authorization.
+- Members cannot grant themselves credits.
+- Public users cannot access internal workspaces.
+
+Keep role-switching shortcuts separate from realistic user authentication.
+
+Provide clearly labeled demo credentials.
+
+Do not imply production-grade authentication security.
+
+---
+
+## 15. Bilingual Experience
+
+Keep Vietnamese as the default language.
+
+Implement the global VI/EN language switcher comprehensively.
+
+Translate:
+
+- Navigation.
+- Forms.
+- Buttons.
+- Validation.
+- Business errors.
+- Notifications.
+- Status names.
+- Dialogs.
+- Empty states.
+- Dashboard labels.
+- Marketing content.
+
+Do not translate technical enum values in storage or API contracts.
+
+Render human-readable translated labels in the UI.
+
+Persist the language preference.
+
+Use appropriate localized date, time and VND currency formatting.
+
+Do not allow the interface to become a mixture of untranslated Vietnamese and English labels.
+
+---
+
+## 16. Facility and 3D Scope
+
+Approve the dual Three.js and SVG 2D facility engine.
+
+However, 3D rendering sophistication is explicitly lower priority than the completeness of the rest of the product.
+
+Implement a lightweight, attractive architectural model.
+
+Required behavior:
+
+- Orbit, zoom and pan.
+- Camera reset.
+- Room selection.
+- Equipment selection.
+- Occupancy information.
+- Maintenance overlays.
+- Resource inspector.
+- Synchronized business state.
+- Fully functional 2D fallback.
+
+Use stable resource identifiers.
+
+Use the same equipment records in the spatial viewer, scheduling engine and maintenance workspace.
+
+Ensure geometry, materials, listeners and WebGL resources are disposed of correctly.
+
+Lazy-load the 3D module.
+
+Do not block core application rendering while loading 3D assets.
+
+Do not invest excessive time in photorealistic models, expensive shaders or cinematic rendering before finishing the essential product.
+
+---
+
+## 17. Motion and Sound Refinement
+
+Preserve the existing centralized SoundEngine and motion specification.
+
+Every intentional primary action should provide appropriate tactile feedback when sounds are enabled.
+
+Use separate success, error, warning and check-in cues.
+
+Do not play sounds for hover, scrolling or decorative interactions.
+
+Provide mute, volume and motion preferences.
+
+Persist preferences.
+
+Honor reduced-motion settings.
+
+Use premium but restrained micro-interactions.
+
+Do not use excessive parallax or animation in operational workflows.
+
+Animations must never block critical business tasks.
+
+---
+
+## 18. Data Architecture and Persistence
+
+Preserve one authoritative normalized demonstration state.
+
+Define explicit domain repository interfaces and typed API contracts.
+
+Prevent UI components from bypassing the application service layer.
+
+Use one chosen primary persistence adapter with a defined schema version.
+
+Provide a controlled fallback if the primary persistence mechanism is unavailable.
+
+Do not maintain independent unsynchronized copies of the same authoritative state in IndexedDB and localStorage.
+
+Implement:
+
+- Deterministic seeding.
+- Schema versioning.
+- State validation.
+- Migration or controlled reset for incompatible snapshots.
+- Corrupted-data recovery.
+- Explicit reset confirmation.
+- Persistence verification after browser refresh.
+
+Document the limitations of single-browser simulation and cross-tab concurrency.
+
+---
+
+## 19. Technology and Source Code Requirements
+
+Confirm the actual frontend stack in the revised plan.
+
+Use compatible versions of React, TypeScript, Vite, routing, component primitives, forms, state management, charting, animation and Three.js.
+
+Define:
+
+- Project directory structure.
+- Domain modules.
+- Shared components.
+- API contracts.
+- Mock adapters.
+- Localization files.
+- Design tokens.
+- Asset management.
+- Tests.
+- Documentation.
+
+Avoid a single massive application file.
+
+Avoid direct dependencies between unrelated domain modules.
+
+Use strict TypeScript checks.
+
+Ensure the project can be exported and run independently outside Google AI Studio.
+
+Provide standard commands:
+
+npm install
+
+npm run dev
+
+npm run build
+
+npm run typecheck
+
+npm run test
+
+Do not require Gemini API credentials or external backend services for the demonstration.
+
+---
+
+## 20. Reporting and Dashboard Integrity
+
+All operational and financial metrics must be derived from actual shared demonstration records.
+
+Define formulas for:
+
+- Active members.
+- Current facility occupancy.
+- Confirmed bookings.
+- Class effective capacity.
+- Fill rate.
+- Attendance rate.
+- No-show rate.
+- Gross collected payments.
+- Refunds.
+- Net collected payments.
+- Outstanding invoices.
+- Equipment availability.
+- Membership expirations.
+
+Distinguish current physical occupancy from future booking reservations.
+
+Distinguish successful payment collections from invoice totals.
+
+Do not hard-code KPI numbers.
+
+Do not generate random chart data unrelated to domain records.
+
+Provide meaningful filters, date ranges and drill-down navigation.
+
+---
+
+## 21. Testing and Evidence
+
+Expand the existing Vitest plan into a complete verification strategy.
+
+Include:
+
+1. Domain unit tests.
+2. Cross-module integration tests.
+3. End-to-end browser tests where supported.
+4. Route completeness audit.
+5. Interaction audit.
+6. Authorization tests.
+7. Persistence tests.
+8. Localization tests.
+9. Responsive layout verification.
+10. Production build verification.
+
+Test the complete visitor-to-member-to-attendance journey.
+
+Test all eighteen approved demonstration scenarios.
+
+Review public pages and all role-specific workspaces.
+
+Check screen widths of approximately:
+
+360px, 768px, 1024px, 1440px and 1920px.
+
+Where browser tooling is available, capture screenshots of key screens.
+
+Verify that every visible functional action works.
+
+Do not manufacture test results.
+
+Provide honest evidence of actual executed tests.
+
+If browser automation is unavailable, provide a reproducible manual verification checklist and clearly mark those tests as unexecuted.
+
+---
+
+## 22. Academic Analysis and Design Deliverables
+
+Because this is a Software Analysis and Design university project, preserve the academic depth.
+
+Provide documentation for:
+
+- Project context.
+- Stakeholder analysis.
+- Pain points.
+- AS-IS and TO-BE workflows.
+- Functional requirements.
+- Non-functional requirements.
+- Business rules.
+- Use case diagrams and specifications.
+- Domain model.
+- Class diagrams.
+- Sequence diagrams.
+- State machine diagrams.
+- Conceptual ERD.
+- Service boundaries.
+- Frontend component architecture.
+- Target microservices architecture.
+- API contracts.
+- Design patterns.
+- Requirement traceability matrix.
+- Test cases.
+- Demo scenario guide.
+- Known limitations.
+
+Clearly distinguish the implemented frontend simulator from the future production microservices architecture.
+
+Saga, Transactional Outbox, RabbitMQ integration and database-per-service are target backend designs, not completed distributed infrastructure in this frontend phase.
+
+---
+
+## 23. Implementation Roadmap and Quality Gates
+
+Update the implementation plan with explicit sequential stages.
+
+Stage 1: Domain Foundation and Technical Architecture.
+
+Stage 2: Design System, Assets, Localization and Application Shell.
+
+Stage 3: Complete Public Website.
+
+Stage 4: Authentication and Member Portal.
+
+Stage 5: Management, Members, CRM and Memberships.
+
+Stage 6: Scheduling, Appointments, Bookings, Waitlists and Resources.
+
+Stage 7: Reception, Check-in and Trainer Attendance.
+
+Stage 8: Finance, Reports, Notifications and Administration.
+
+Stage 9: Lightweight Spatial Facility Experience.
+
+Stage 10: Responsive Refinement, Motion, Sound, Testing and Documentation.
+
+Each stage must have:
+
+- Explicit implementation scope.
+- Required functional outcomes.
+- Acceptance criteria.
+- Verification steps.
+
+Do not start advanced 3D visual polishing while essential routes and business operations remain incomplete.
+
+Prioritize in this order:
+
+1. Business correctness.
+2. Complete user journeys.
+3. Functional screen completeness.
+4. Premium visual design.
+5. Maintainable frontend architecture.
+6. Accessibility and responsive behavior.
+7. Testing and documentation.
+8. Advanced 3D sophistication.
+
+---
+
+## 24. Final Execution Authorization
+
+You are authorized to implement the project after incorporating these revisions.
+
+Do not request another approval merely to reconfirm already approved foundational decisions.
+
+Only request clarification if a genuinely blocking requirement remains unresolved.
+
+Update the existing implementation plan first, then begin actual implementation.
+
+Do not respond only with another high-level proposal.
+
+Do not stop after building the landing page, dashboard or initial application shell.
+
+Preserve the working project throughout development.
+
+Do not silently reduce the approved scope.
+
+If execution limits prevent complete implementation, preserve the current working state and maintain an explicit remaining-work checklist.
+
+The final deliverable must include a complete exportable source project, installation instructions, demo accounts, demonstration scenarios, architecture documentation and an honest implementation status report.
+
+FINAL DIRECTIVE:
+
+KINETIQ must become a complete, bright, premium and realistically functional fitness management product.
+
+White and neutral gray dominate.
+
+Solar Yellow provides distinctive athletic branding.
+
+Carbon creates selective contrast.
+
+Blue must not dominate.
+
+3D is useful but secondary.
+
+Business operations must be consistent across the entire customer journey.
+
+The result must be suitable for a serious university Software Analysis and Design presentation.
+
+Revise the implementation plan according to all requirements above and proceed with implementation.

@@ -1,0 +1,728 @@
+export type Locale = 'vi' | 'en';
+
+export type Role =
+  | 'PUBLIC'
+  | 'MEMBER'
+  | 'RECEPTIONIST'
+  | 'TRAINER'
+  | 'ACCOUNTANT'
+  | 'MANAGER'
+  | 'SYSTEM_ADMIN';
+
+export type DeliveryMode = 'OPEN_ACCESS' | 'GROUP_CLASS' | 'APPOINTMENT';
+
+export type AccountStatus = 'ACTIVE' | 'SUSPENDED' | 'INACTIVE';
+
+export type LeadStatus =
+  | 'NEW'
+  | 'CONTACTED'
+  | 'TRIAL_SCHEDULED'
+  | 'TRIAL_COMPLETED'
+  | 'CONVERTED'
+  | 'NOT_INTERESTED'
+  | 'CLOSED'
+  | 'CANCELLED';
+
+export type MembershipStatus =
+  | 'PENDING_PAYMENT'
+  | 'SCHEDULED'
+  | 'ACTIVE'
+  | 'FROZEN'
+  | 'EXPIRED'
+  | 'TERMINATED'
+  | 'CANCELLED';
+
+export type EntitlementModel = 'UNLIMITED' | 'FIXED_CREDITS' | 'SHARED_CREDITS';
+
+export type LedgerTxType =
+  | 'ISSUE'
+  | 'RESERVE'
+  | 'RELEASE'
+  | 'CONSUME'
+  | 'FORFEIT'
+  | 'ADJUST'
+  | 'EXPIRE';
+
+export type SessionStatus = 'DRAFT' | 'PUBLISHED' | 'CANCELLED' | 'COMPLETED';
+
+export type BookingStatus =
+  | 'CONFIRMED'
+  | 'CANCELLED_TIMELY'
+  | 'CANCELLED_LATE'
+  | 'CANCELLED_BY_CENTER'
+  | 'ATTENDED'
+  | 'NO_SHOW'
+  | 'EXCUSED_ABSENCE';
+
+export type WaitlistStatus =
+  | 'WAITING'
+  | 'OFFERED'
+  | 'ACCEPTED'
+  | 'EXPIRED'
+  | 'LEFT'
+  | 'CANCELLED';
+
+export type EquipmentTechnicalStatus =
+  | 'OPERATIONAL'
+  | 'OUT_OF_SERVICE'
+  | 'UNDER_MAINTENANCE'
+  | 'RETIRED';
+
+export type EquipmentAllocationStatus = 'AVAILABLE' | 'HELD' | 'RESERVED' | 'IN_USE';
+
+export type PaymentMethod =
+  | 'CASH'
+  | 'BANK_TRANSFER'
+  | 'ONLINE_DEMO_SUCCESS'
+  | 'ONLINE_DEMO_FAIL';
+
+export type PaymentStatus =
+  | 'PENDING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'REFUNDED'
+  | 'PARTIALLY_REFUNDED';
+
+export type InvoiceStatus = 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED' | 'PARTIALLY_REFUNDED';
+
+export type AttendanceStatus =
+  | 'PENDING'
+  | 'ARRIVED'
+  | 'PRESENT'
+  | 'ABSENT'
+  | 'EXCUSED_ABSENCE'
+  | 'NO_SHOW';
+
+export type BusinessErrorCode =
+  | 'MEMBERSHIP_EXPIRED'
+  | 'MEMBERSHIP_FROZEN'
+  | 'DISCIPLINE_NOT_ALLOWED'
+  | 'INSUFFICIENT_CREDITS'
+  | 'MEMBER_SCHEDULE_CONFLICT'
+  | 'TRAINER_UNAVAILABLE'
+  | 'RESOURCE_UNAVAILABLE'
+  | 'SESSION_FULL'
+  | 'DUPLICATE_BOOKING'
+  | 'OFFER_EXPIRED'
+  | 'DUPLICATE_CHECK_IN'
+  | 'PAYMENT_FAILED'
+  | 'REFUND_NOT_ALLOWED'
+  | 'PERMISSION_DENIED'
+  | 'STALE_VERSION'
+  | 'VALIDATION_ERROR'
+  | 'ATTENDANCE_WINDOW_CLOSED'
+  | 'DUPLICATE_CONTACT'
+  | 'NOT_FOUND';
+
+export interface Discipline {
+  id: string;
+  slug: string;
+  nameVi: string;
+  nameEn: string;
+  taglineVi: string;
+  taglineEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  colorHex: string;
+  softColorHex: string;
+  supportedModes: DeliveryMode[];
+  requiresSpecificEquipmentType?: string;
+  defaultDifficulty: 'BEGINNER' | 'INTERMEDIATE' | 'ALL_LEVELS' | 'ADVANCED';
+  isActive: boolean;
+  assetKey: string;
+}
+
+export interface ServiceOffering {
+  id: string;
+  disciplineId: string;
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  deliveryMode: DeliveryMode;
+  durationMinutes: number;
+  cleaningBufferMinutes: number;
+  defaultCapacity: number;
+  creditCost: number;
+  requiresEquipmentType?: string;
+  difficulty: 'BEGINNER' | 'INTERMEDIATE' | 'ALL_LEVELS' | 'ADVANCED';
+  isActive: boolean;
+}
+
+export interface TrainingArea {
+  id: string;
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  areaSqm: number;
+  capacity: number;
+  exclusiveForGroupClass: boolean;
+  supportedDisciplineIds: string[];
+  floorBounds: { x: number; y: number; w: number; h: number };
+  spatial3D: { x: number; z: number; w: number; d: number; color: string };
+  descriptionVi: string;
+  descriptionEn: string;
+  assetKey: string;
+}
+
+export interface EquipmentItem {
+  id: string;
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  equipmentType: string;
+  areaId: string;
+  technicalStatus: EquipmentTechnicalStatus;
+  allocationStatus: EquipmentAllocationStatus;
+  serialNumber: string;
+  lastServicedAt: string;
+  notes?: string;
+  spatialPos: { x: number; y: number; z: number; rotY?: number };
+}
+
+export interface ResourceAllocation {
+  id: string;
+  resourceKind: 'ROOM' | 'EQUIPMENT' | 'TRAINER';
+  resourceId: string;
+  sessionId?: string;
+  bookingId?: string;
+  holdId?: string;
+  startTime: string;
+  endTime: string;
+  bufferEndTime: string;
+  status: 'HELD' | 'RESERVED' | 'RELEASED';
+}
+
+export interface MaintenanceWorkOrder {
+  id: string;
+  equipmentId: string;
+  reportedByStaffId: string;
+  titleVi: string;
+  titleEn: string;
+  description: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
+  createdAt: string;
+  resolvedAt?: string;
+  estimatedCompletionAt?: string;
+}
+
+export interface MaintenanceImpactCase {
+  id: string;
+  workOrderId: string;
+  equipmentId: string;
+  sessionId: string;
+  impactedBookingIds: string[];
+  previousEffectiveCapacity: number;
+  newEffectiveCapacity: number;
+  autoReassignedCount: number;
+  resolutionStatus: 'PENDING_MANAGER_DECISION' | 'REASSIGNED' | 'PARTIAL_CANCELLED' | 'RESOLVED';
+  resolutionNotes?: string;
+  createdAt: string;
+  resolvedByStaffId?: string;
+  resolvedAt?: string;
+}
+
+export interface FacilityClosure {
+  id: string;
+  titleVi: string;
+  titleEn: string;
+  areaId?: string;
+  startTime: string;
+  endTime: string;
+  reason: string;
+}
+
+export interface TrainerAvailability {
+  id: string;
+  trainerId: string;
+  dayOfWeek: number; // 0 = Sun .. 6 = Sat
+  startHour: string; // "07:00"
+  endHour: string; // "20:00"
+  isAvailableForPT: boolean;
+}
+
+export interface TrainerProfile {
+  id: string;
+  staffId: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  bioVi: string;
+  bioEn: string;
+  yearsExperience: number;
+  qualifiedDisciplineIds: string[];
+  certifications: string[];
+  specialtiesVi: string[];
+  specialtiesEn: string[];
+  avatarCode: string;
+  ratingDemo: number;
+  isFeatured: boolean;
+}
+
+export interface StaffMember {
+  id: string;
+  accountId: string;
+  fullName: string;
+  role: Exclude<Role, 'PUBLIC' | 'MEMBER'>;
+  email: string;
+  phone: string;
+  departmentVi: string;
+  departmentEn: string;
+  status: AccountStatus;
+  joinedAt: string;
+}
+
+export interface UserAccount {
+  id: string;
+  email: string;
+  passwordDemo: string;
+  role: Role;
+  displayName: string;
+  memberId?: string;
+  staffId?: string;
+  trainerId?: string;
+  status: AccountStatus;
+}
+
+export interface MemberNote {
+  id: string;
+  authorStaffId: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface Member {
+  id: string;
+  memberCode: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  gender: 'F' | 'M' | 'OTHER';
+  dateOfBirth: string;
+  address: string;
+  status: AccountStatus;
+  joinedAt: string;
+  qrToken: string;
+  emergencyContact: string;
+  preferredDisciplineIds: string[];
+  leadOriginId?: string;
+  notes: MemberNote[];
+  version: number;
+}
+
+export interface LeadActivity {
+  id: string;
+  actorId: string;
+  note: string;
+  fromStatus?: LeadStatus;
+  toStatus: LeadStatus;
+  createdAt: string;
+}
+
+export interface Lead {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  interestedDisciplineId: string;
+  preferredTimeSlot: string;
+  message?: string;
+  consentAccepted: boolean;
+  status: LeadStatus;
+  source: 'WEBSITE_TRIAL' | 'WALK_IN' | 'PHONE' | 'REFERRAL';
+  trialSessionId?: string;
+  convertedMemberId?: string;
+  assignedStaffId?: string;
+  createdAt: string;
+  updatedAt: string;
+  activities: LeadActivity[];
+}
+
+export interface PlanEntitlement {
+  id: string;
+  model: EntitlementModel;
+  disciplineIds: string[];
+  deliveryModes: DeliveryMode[];
+  totalCredits: number | null; // null when UNLIMITED
+  labelVi: string;
+  labelEn: string;
+}
+
+export interface MembershipPolicyVersion {
+  id: string;
+  cancellationDeadlineHours: number;
+  lateCancelForfeitsCredit: boolean;
+  noShowForfeitsCredit: boolean;
+  waitlistOfferDurationMinutes: number;
+  allowFreeze: boolean;
+  maxFreezeDays: number;
+  bookingAdvanceDays: number;
+}
+
+export interface PlanVersion {
+  id: string;
+  planId: string;
+  versionNumber: number;
+  priceVnd: number;
+  durationDays: number;
+  entitlements: PlanEntitlement[];
+  policy: MembershipPolicyVersion;
+  effectiveFrom: string;
+  isCurrent: boolean;
+  changeNote?: string;
+}
+
+export interface MembershipPlan {
+  id: string;
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  summaryVi: string;
+  summaryEn: string;
+  badgeText?: string;
+  isFeatured: boolean;
+  isActive: boolean;
+  currentVersionId: string;
+  versions: PlanVersion[];
+}
+
+export interface Membership {
+  id: string;
+  memberId: string;
+  planId: string;
+  planVersionId: string;
+  planNameSnapshotVi: string;
+  planNameSnapshotEn: string;
+  pricePaidSnapshotVnd: number;
+  policySnapshot: MembershipPolicyVersion;
+  status: MembershipStatus;
+  purchasedAt: string;
+  startsAt: string;
+  endsAt: string;
+  frozenAt?: string;
+  freezeDaysAccumulated: number;
+  orderId: string;
+  version: number;
+}
+
+export interface CreditBucket {
+  id: string;
+  membershipId: string;
+  memberId: string;
+  entitlementId: string;
+  model: EntitlementModel;
+  disciplineIds: string[];
+  deliveryModes: DeliveryMode[];
+  initialCredits: number | null;
+  availableCredits: number | null;
+  reservedCredits: number;
+  consumedCredits: number;
+  forfeitedCredits: number;
+  expiredCredits: number;
+  validFrom: string;
+  validUntil: string;
+}
+
+export interface CreditReservation {
+  id: string;
+  bucketId: string;
+  bookingId: string;
+  memberId: string;
+  amount: number;
+  status: 'RESERVED' | 'CONSUMED' | 'RELEASED' | 'FORFEITED';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EntitlementTransaction {
+  id: string;
+  bucketId: string;
+  membershipId: string;
+  memberId: string;
+  type: LedgerTxType;
+  amount: number;
+  bookingId?: string;
+  actorId: string;
+  reason: string;
+  idempotencyKey?: string;
+  createdAt: string;
+}
+
+export interface FreezeRequest {
+  id: string;
+  membershipId: string;
+  memberId: string;
+  requestedByActorId: string;
+  reason: string;
+  startsAt: string;
+  resumedAt?: string;
+  affectedBookingIds: string[];
+  status: 'ACTIVE_FREEZE' | 'RESUMED';
+}
+
+export interface ScheduleSeries {
+  id: string;
+  serviceId: string;
+  disciplineId: string;
+  areaId: string;
+  trainerId: string;
+  weekdays: number[];
+  startTimeLocal: string; // "18:00"
+  durationMinutes: number;
+  effectiveFrom: string;
+  effectiveUntil: string;
+  configuredCapacity: number;
+  status: 'ACTIVE' | 'PAUSED';
+}
+
+export interface ClassSession {
+  id: string;
+  seriesId?: string;
+  serviceId: string;
+  disciplineId: string;
+  deliveryMode: DeliveryMode;
+  areaId: string;
+  trainerId: string;
+  titleVi: string;
+  titleEn: string;
+  startTime: string;
+  endTime: string;
+  cleaningBufferMinutes: number;
+  configuredCapacity: number;
+  allocatedEquipmentIds: string[];
+  status: SessionStatus;
+  isTrialEligible: boolean;
+  notes?: string;
+  version: number;
+}
+
+export interface Booking {
+  id: string;
+  memberId: string;
+  sessionId: string;
+  membershipId: string;
+  bucketId: string;
+  creditReservationId?: string;
+  allocatedEquipmentId?: string;
+  status: BookingStatus;
+  bookedByActorId: string;
+  bookedAt: string;
+  cancelledAt?: string;
+  cancellationReason?: string;
+  attendanceStatus: AttendanceStatus;
+  attendanceMarkedAt?: string;
+  attendanceMarkedByStaffId?: string;
+  version: number;
+}
+
+export interface BookingHold {
+  id: string;
+  sessionId: string;
+  memberId: string;
+  allocatedEquipmentId?: string;
+  expiresAt: string;
+  status: 'ACTIVE' | 'CONVERTED' | 'EXPIRED' | 'RELEASED';
+}
+
+export interface WaitlistEntry {
+  id: string;
+  sessionId: string;
+  memberId: string;
+  membershipId: string;
+  joinedAt: string;
+  position: number;
+  status: WaitlistStatus;
+}
+
+export interface WaitlistOffer {
+  id: string;
+  waitlistEntryId: string;
+  sessionId: string;
+  memberId: string;
+  holdId: string;
+  offeredAt: string;
+  expiresAt: string;
+  status: 'PENDING' | 'ACCEPTED' | 'EXPIRED' | 'CANCELLED';
+}
+
+export interface FacilityVisit {
+  id: string;
+  memberId: string;
+  checkedInAt: string;
+  checkedOutAt?: string;
+  checkedInByStaffId: string;
+  method: 'QR_SCAN' | 'MANUAL_CODE' | 'RECEPTION_SEARCH';
+  membershipIdUsed: string;
+  status: 'IN_FACILITY' | 'CHECKED_OUT';
+}
+
+export interface ZoneAccess {
+  id: string;
+  visitId: string;
+  memberId: string;
+  areaId: string;
+  bookingId?: string;
+  enteredAt: string;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  bookingId: string;
+  sessionId: string;
+  memberId: string;
+  trainerStaffId: string;
+  status: AttendanceStatus;
+  markedAt: string;
+  note?: string;
+}
+
+export interface Order {
+  id: string;
+  memberId: string;
+  planId: string;
+  planVersionId: string;
+  amountVnd: number;
+  status: 'OPEN' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  createdByActorId: string;
+  createdAt: string;
+}
+
+export interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  orderId: string;
+  memberId: string;
+  amountVnd: number;
+  collectedAmountVnd: number;
+  refundedAmountVnd: number;
+  status: InvoiceStatus;
+  issuedAt: string;
+  dueAt: string;
+  descriptionVi: string;
+  descriptionEn: string;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  invoiceId: string;
+  orderId: string;
+  memberId: string;
+  method: PaymentMethod;
+  amountVnd: number;
+  status: PaymentStatus;
+  idempotencyKey?: string;
+  failureReason?: string;
+  processedByActorId: string;
+  createdAt: string;
+}
+
+export interface RefundApproval {
+  id: string;
+  refundId: string;
+  approvedByStaffId: string;
+  reason: string;
+  approvedAt: string;
+}
+
+export interface RefundTransaction {
+  id: string;
+  paymentId: string;
+  invoiceId: string;
+  memberId: string;
+  amountVnd: number;
+  reason: string;
+  requestedByActorId: string;
+  approvalId: string;
+  createdAt: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  recipientActorId: string;
+  category:
+    | 'BOOKING'
+    | 'WAITLIST'
+    | 'MEMBERSHIP'
+    | 'BILLING'
+    | 'SCHEDULE'
+    | 'MAINTENANCE'
+    | 'SYSTEM';
+  titleVi: string;
+  titleEn: string;
+  bodyVi: string;
+  bodyEn: string;
+  linkTo: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  actorRole: Role;
+  action: string;
+  entityType: string;
+  entityId: string;
+  previousState?: string;
+  newState?: string;
+  reason?: string;
+  timestamp: string;
+}
+
+export interface CenterSettings {
+  centerName: string;
+  addressVi: string;
+  addressEn: string;
+  timezone: 'Asia/Ho_Chi_Minh';
+  openHour: string;
+  closeHour: string;
+  cancellationDeadlineHours: number;
+  waitlistOfferDurationMinutes: number;
+  attendanceOpenBeforeMinutes: number;
+  noShowFinalizeAfterMinutes: number;
+  cleaningBufferDefaultMinutes: number;
+}
+
+export interface KinetiqDatabaseState {
+  schemaVersion: number;
+  demoClockIso: string; // Authoritative Asia/Ho_Chi_Minh ISO timestamp
+  activeScenarioId: string | null;
+  settings: CenterSettings;
+  accounts: UserAccount[];
+  staff: StaffMember[];
+  trainers: TrainerProfile[];
+  trainerAvailabilities: TrainerAvailability[];
+  disciplines: Discipline[];
+  services: ServiceOffering[];
+  areas: TrainingArea[];
+  equipment: EquipmentItem[];
+  resourceAllocations: ResourceAllocation[];
+  maintenanceOrders: MaintenanceWorkOrder[];
+  maintenanceImpactCases: MaintenanceImpactCase[];
+  closures: FacilityClosure[];
+  plans: MembershipPlan[];
+  members: Member[];
+  leads: Lead[];
+  memberships: Membership[];
+  creditBuckets: CreditBucket[];
+  creditReservations: CreditReservation[];
+  entitlementTransactions: EntitlementTransaction[];
+  freezeRequests: FreezeRequest[];
+  scheduleSeries: ScheduleSeries[];
+  sessions: ClassSession[];
+  bookings: Booking[];
+  bookingHolds: BookingHold[];
+  waitlistEntries: WaitlistEntry[];
+  waitlistOffers: WaitlistOffer[];
+  visits: FacilityVisit[];
+  zoneAccesses: ZoneAccess[];
+  attendanceRecords: AttendanceRecord[];
+  orders: Order[];
+  invoices: Invoice[];
+  payments: PaymentTransaction[];
+  refundApprovals: RefundApproval[];
+  refunds: RefundTransaction[];
+  notifications: NotificationItem[];
+  auditLogs: AuditLogEntry[];
+}
