@@ -547,7 +547,7 @@ export const ToastHost: React.FC = () => {
 
   return (
     <div
-      className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+      className="fixed bottom-20 md:bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
       aria-live="polite"
     >
       {items.map((t) => {

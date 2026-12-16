@@ -1,13 +1,23 @@
 {
-  "name": "react-example",
+  "name": "kinetiq-multi-sport-management-system",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.9.0-demo",
+  "description": "Nền tảng quản lý trung tâm thể thao đa bộ môn, định hướng kiến trúc Microservices, tích hợp quản lý hội viên, gói tập, đặt lịch, điều phối huấn luyện viên, tài nguyên, tài chính và không gian 3D tương tác với trải nghiệm người dùng hiện đại.",
+  "author": {
+    "name": "Nguyen Trong Tuan",
+    "url": "https://github.com/Shuuma4869"
+  },
   "type": "module",
+  "packageManager": "npm@11.11.0",
+  "engines": {
+    "node": ">=22.12.0",
+    "npm": ">=10.0.0"
+  },
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
-    "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "preview": "vite preview --port=4173 --host=0.0.0.0",
+    "clean": "node -e \"for (const p of ['dist', 'server.js']) require('fs').rmSync(p, { recursive: true, force: true })\"",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
@@ -23,6 +33,7 @@
     "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "react-is": "^19.0.0",
     "react-router-dom": "^7.18.7",
     "recharts": "^3.11.3",
     "three": "^0.187.0",
@@ -36,7 +47,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

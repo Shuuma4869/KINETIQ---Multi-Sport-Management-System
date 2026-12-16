@@ -19,7 +19,6 @@ import {
   Tabs,
   useToastStore,
 } from '../../shared/ui/Primitives';
-import { SoundLocaleBar } from '../../shared/ui/SoundLocaleBar';
 import { getHomeRouteForRole } from '../auth/AuthPages';
 
 function getAccountIdForRole(role: Role): string {
@@ -198,20 +197,17 @@ export const AdminAndDemoControlPage: React.FC = () => {
 
       {/* 24 Executable Demo Scenarios with Filter + Pagination */}
       <Surface className="p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display font-bold text-base text-[#17181C]">
-              {locale === 'vi'
-                ? `Trình chạy ${DEMO_SCENARIOS.length} Kịch bản Kiểm chứng Nghiệp vụ (DEMO-01..DEMO-24)`
-                : `${DEMO_SCENARIOS.length} Executable Verification Scenarios`}
-            </h2>
-            <p className="text-xs text-[#686D76]">
-              {locale === 'vi'
-                ? 'Hỗ trợ tự động chuyển sang đúng vai trò được phân quyền khi mở trang kiểm chứng.'
-                : 'Includes automatic role-matched switch when inspecting protected routes.'}
-            </p>
-          </div>
-          <SoundLocaleBar />
+        <div>
+          <h2 className="font-display font-bold text-base text-[#17181C]">
+            {locale === 'vi'
+              ? `Trình chạy ${DEMO_SCENARIOS.length} Kịch bản Kiểm chứng Nghiệp vụ (DEMO-01..DEMO-24)`
+              : `${DEMO_SCENARIOS.length} Executable Verification Scenarios`}
+          </h2>
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi'
+              ? 'Hỗ trợ tự động chuyển sang đúng vai trò được phân quyền khi mở trang kiểm chứng.'
+              : 'Includes automatic role-matched switch when inspecting protected routes.'}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -377,7 +373,7 @@ export const AdminAndDemoControlPage: React.FC = () => {
         <div className="space-y-4">
           <p className="text-xs text-[#686D76]">
             {locale === 'vi'
-              ? 'Toàn bộ thay đổi cục bộ trong IndexedDB/localStorage sẽ được đặt lại về bộ dữ liệu chuẩn ban đầu (600 hội viên, 372 buổi tập, 8 gói hội viên, REF-08 bảo trì).'
+              ? `Toàn bộ thay đổi cục bộ trong IndexedDB/localStorage sẽ được đặt lại về bộ dữ liệu chuẩn ban đầu (${db.members.length} hội viên, ${db.sessions.length} buổi tập, ${db.plans.length} gói hội viên, REF-08 bảo trì).`
               : 'All local persisted mutations will be wiped and restored to deterministic seed state.'}
           </p>
           <div className="flex justify-end gap-2">

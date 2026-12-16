@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Box, Calendar, MapPin, Wrench } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
@@ -7,7 +7,10 @@ import { EquipmentItem, TrainingArea } from '../../domains/shared/types';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { Button, StatusBadge, Surface } from '../../shared/ui/Primitives';
 import { FloorPlan2D } from './FloorPlan2D';
-import { ThreeFacilityScene } from './ThreeFacilityScene';
+
+const ThreeFacilityScene = lazy(() =>
+  import('./ThreeFacilityScene').then((m) => ({ default: m.ThreeFacilityScene })),
+);
 
 interface FacilitySpatialViewerProps {
   managementMode?: boolean;
@@ -115,16 +118,24 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-8">
           {viewMode === '3D' ? (
-            <ThreeFacilityScene
-              selectedAreaId={selectedArea.id}
-              selectedEquipmentId={selectedEquipmentId}
-              onSelectArea={handleSelectArea}
-              onSelectEquipment={handleSelectEquipment}
-              showHeatmap={showHeatmap}
-              onToggleHeatmap={() => setShowHeatmap((v) => !v)}
-              onFallbackTo2D={() => setViewMode('2D')}
-              locale={locale}
-            />
+            <Suspense
+              fallback={
+                <div className="h-[460px] rounded-[16px] bg-[#17181C] border border-[#25272C] flex items-center justify-center text-xs text-[#9EA3AE]">
+                  {locale === 'vi' ? 'Đang tải không gian 3D Three.js...' : 'Loading Three.js 3D viewer...'}
+                </div>
+              }
+            >
+              <ThreeFacilityScene
+                selectedAreaId={selectedArea.id}
+                selectedEquipmentId={selectedEquipmentId}
+                onSelectArea={handleSelectArea}
+                onSelectEquipment={handleSelectEquipment}
+                showHeatmap={showHeatmap}
+                onToggleHeatmap={() => setShowHeatmap((v) => !v)}
+                onFallbackTo2D={() => setViewMode('2D')}
+                locale={locale}
+              />
+            </Suspense>
           ) : (
             <FloorPlan2D
               selectedAreaId={selectedArea.id}

@@ -114,6 +114,24 @@ export const AboutPage: React.FC = () => {
                 <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Huấn luyện viên' : 'Certified coaches'}</p>
               </div>
             </div>
+            <div className="pt-4 border-t border-[#E2E4E8] flex flex-wrap items-center justify-between gap-3 text-sm">
+              <div>
+                <p className="text-xs uppercase tracking-[0.14em] text-[#686D76] font-semibold">
+                  {locale === 'vi' ? 'Tác giả & Phát triển · Author & Developer' : 'Project Author & Developer'}
+                </p>
+                <p className="font-semibold text-[#17181C] mt-0.5">
+                  Nguyen Trong Tuan (Nguyễn Trọng Tuấn)
+                </p>
+              </div>
+              <a
+                href="https://github.com/Shuuma4869"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#17181C] text-[#FFD43B] hover:bg-[#25272C] transition-colors"
+              >
+                github.com/Shuuma4869
+              </a>
+            </div>
           </div>
         </div>
       </div>

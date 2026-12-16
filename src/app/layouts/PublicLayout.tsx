@@ -258,7 +258,18 @@ export const PublicLayout: React.FC = () => {
 
         <div className="border-t border-[#25272C]">
           <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#858A93]">
-            <span>© 2026 KINETIQ Solar Velocity Edition · {copy.demoNotice}</span>
+            <span>
+              © 2026 KINETIQ Solar Velocity Edition · {locale === 'vi' ? 'Tác giả' : 'Author'}:{' '}
+              <a
+                href="https://github.com/Shuuma4869"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#FFD43B] hover:underline"
+              >
+                Nguyen Trong Tuan
+              </a>{' '}
+              · {copy.demoNotice}
+            </span>
             <LiveClockBadge locale={locale} dark />
           </div>
         </div>

@@ -513,6 +513,7 @@ export interface Booking {
   attendanceStatus: AttendanceStatus;
   attendanceMarkedAt?: string;
   attendanceMarkedByStaffId?: string;
+  idempotencyKey?: string;
   version: number;
 }
 
@@ -543,7 +544,7 @@ export interface WaitlistOffer {
   holdId: string;
   offeredAt: string;
   expiresAt: string;
-  status: 'PENDING' | 'ACCEPTED' | 'EXPIRED' | 'CANCELLED';
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'CANCELLED';
 }
 
 export interface FacilityVisit {
@@ -634,6 +635,7 @@ export interface RefundTransaction {
   reason: string;
   requestedByActorId: string;
   approvalId: string;
+  idempotencyKey?: string;
   createdAt: string;
 }
 

@@ -75,6 +75,7 @@ export const ReceptionCheckInPage: React.FC = () => {
   const pushToast = useToastStore((s) => s.push);
 
   const [codeInput, setCodeInput] = useState('QR-KNTQ-0001');
+  const [bookingIdToArrive, setBookingIdToArrive] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [visitSearch, setVisitSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -100,6 +101,33 @@ export const ReceptionCheckInPage: React.FC = () => {
   const safePage = Math.min(page, totalPages);
   const pagedVisits = activeVisits.slice((safePage - 1) * pageSize, safePage * pageSize);
 
+  const matchedMember = useMemo(() => {
+    const key = codeInput.trim().toLowerCase();
+    if (!key) return undefined;
+    return db.members.find(
+      (m) =>
+        m.id.toLowerCase() === key ||
+        m.memberCode.toLowerCase() === key ||
+        m.qrToken.toLowerCase() === key ||
+        m.phone === codeInput.trim(),
+    );
+  }, [db.members, codeInput]);
+
+  const upcomingArrivalBookings = useMemo(() => {
+    if (!matchedMember) return [];
+    const nowMs = parseMs(db.demoClockIso);
+    return db.bookings
+      .filter((b) => b.memberId === matchedMember.id && b.status === 'CONFIRMED')
+      .map((b) => ({ booking: b, session: db.sessions.find((s) => s.id === b.sessionId) }))
+      .filter(
+        (x) =>
+          x.session &&
+          x.session.status === 'PUBLISHED' &&
+          nowMs >= parseMs(x.session.startTime) - 60 * 60_000 &&
+          nowMs <= parseMs(x.session.endTime),
+      );
+  }, [db.bookings, db.sessions, db.demoClockIso, matchedMember]);
+
   const handleCheckIn = (e: React.FormEvent) => {
     e.preventDefault();
     setErrMsg(null);
@@ -107,8 +135,10 @@ export const ReceptionCheckInPage: React.FC = () => {
       const visit = serviceGateway.checkInMember(account, {
         memberIdOrQr: codeInput,
         method: codeInput.toUpperCase().startsWith('QR-') ? 'QR_SCAN' : 'MANUAL_CODE',
+        bookingIdToArrive: bookingIdToArrive || undefined,
       });
       const member = db.members.find((m) => m.id === visit.memberId);
+      setBookingIdToArrive('');
       soundEngine.play('scanner.valid');
       pushToast({
         kind: 'success',
@@ -144,10 +174,27 @@ export const ReceptionCheckInPage: React.FC = () => {
             <Input
               label={locale === 'vi' ? 'Mã QR / Mã KNTQ / Số điện thoại' : 'QR Token / Member Code / Phone'}
               value={codeInput}
-              onChange={(e) => setCodeInput(e.target.value)}
+              onChange={(e) => {
+                setCodeInput(e.target.value);
+                setBookingIdToArrive('');
+              }}
               placeholder="QR-KNTQ-0001"
               required
             />
+            {upcomingArrivalBookings.length > 0 && (
+              <Select
+                label={locale === 'vi' ? 'Ghi nhận đến lớp (tùy chọn — không trừ lượt)' : 'Mark Class Arrival (Optional)'}
+                value={bookingIdToArrive}
+                onChange={(e) => setBookingIdToArrive(e.target.value)}
+              >
+                <option value="">{locale === 'vi' ? 'Chỉ vào cửa / tập Gym' : 'Facility Entry Only'}</option>
+                {upcomingArrivalBookings.map(({ booking, session }) => (
+                  <option key={booking.id} value={booking.id}>
+                    {locale === 'vi' ? session!.titleVi : session!.titleEn} ({formatDisplayDateTime(session!.startTime, locale)})
+                  </option>
+                ))}
+              </Select>
+            )}
             <Button type="submit" variant="solar" className="w-full">
               {locale === 'vi' ? 'Xác nhận Check-in vào trung tâm' : 'Validate & Check In'}
             </Button>
@@ -215,8 +262,15 @@ export const ReceptionCheckInPage: React.FC = () => {
                         size="sm"
                         variant="outline"
                         onClick={() => {
-                          serviceGateway.checkOutMember(account, v.id);
-                          pushToast({ kind: 'info', title: `${m?.memberCode} Checked Out` });
+                          try {
+                            serviceGateway.checkOutMember(account, v.id);
+                            pushToast({ kind: 'info', title: `${m?.memberCode} Checked Out` });
+                          } catch (err) {
+                            pushToast({
+                              kind: 'error',
+                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                            });
+                          }
                         }}
                       >
                         Check-out

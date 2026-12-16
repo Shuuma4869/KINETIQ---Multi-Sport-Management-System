@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Link, Route, Routes } from 'react-router-dom';
 import { useLocale } from '../../shared/api/clientStore';
 import { Button, Surface } from '../../shared/ui/Primitives';
@@ -8,99 +8,118 @@ import { WorkspaceLayout } from '../layouts/WorkspaceLayout';
 import { ProtectedRoute } from './RouteGuards';
 
 import { HomePage } from '../../pages/public/HomePage';
-import {
-  AboutPage,
-  ContactPage,
-  DisciplineDetailPage,
-  DisciplinesPage,
-  FaqPage,
-  PlansPage,
-  PoliciesPage,
-  PublicFacilityPage,
-  TimetablePage,
-  TrainerDetailPage,
-  TrainersPage,
-  TrialPage,
-} from '../../pages/public/PublicPages';
 
-import {
-  ForgotPasswordPage,
-  LoginPage,
-  RegisterPage,
-  UnauthorizedPage,
-} from '../../pages/auth/AuthPages';
+function lazyNamed<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  T extends Record<string, any>,
+  K extends keyof T,
+>(loader: () => Promise<T>, exportName: K) {
+  return lazy(async () => {
+    const mod = await loader();
+    return { default: mod[exportName] as React.ComponentType };
+  });
+}
 
-import { CheckoutPage } from '../../pages/member/CheckoutPage';
-import {
-  MemberAppointmentsPage,
-  MemberBookingsPage,
-  MemberCheckInPassPage,
-  MemberClassDetailPage,
-  MemberExplorePage,
-  MemberHomePage,
-  MemberMembershipDetailPage,
-  MemberMembershipsPage,
-  MemberNotificationsPage,
-  MemberPaymentsPage,
-  MemberProfilePage,
-  MemberSettingsPage,
-  MemberWaitlistPage,
-} from '../../pages/member/MemberPages';
+const loadPublicPages = () => import('../../pages/public/PublicPages');
+const AboutPage = lazyNamed(loadPublicPages, 'AboutPage');
+const ContactPage = lazyNamed(loadPublicPages, 'ContactPage');
+const DisciplineDetailPage = lazyNamed(loadPublicPages, 'DisciplineDetailPage');
+const DisciplinesPage = lazyNamed(loadPublicPages, 'DisciplinesPage');
+const FaqPage = lazyNamed(loadPublicPages, 'FaqPage');
+const PlansPage = lazyNamed(loadPublicPages, 'PlansPage');
+const PoliciesPage = lazyNamed(loadPublicPages, 'PoliciesPage');
+const PublicFacilityPage = lazyNamed(loadPublicPages, 'PublicFacilityPage');
+const TimetablePage = lazyNamed(loadPublicPages, 'TimetablePage');
+const TrainerDetailPage = lazyNamed(loadPublicPages, 'TrainerDetailPage');
+const TrainersPage = lazyNamed(loadPublicPages, 'TrainersPage');
+const TrialPage = lazyNamed(loadPublicPages, 'TrialPage');
 
-import { ManagementDashboardPage, TasksCenterPage } from '../../pages/management/ManagementDashboard';
-import {
-  LeadsCrmPage,
-  MemberDetailPage,
-  MembersListPage,
-} from '../../pages/management/MembersAndCrmPages';
-import {
-  DisciplinesAdminPage,
-  MembershipsListPage,
-  PlanDetailPage,
-  PlansListPage,
-  ServicesAdminPage,
-  StaffAdminPage,
-  TrainersAdminPage,
-} from '../../pages/management/PlansAndCatalogPages';
-import {
-  AttendanceManagementPage,
-  BookingsManagementPage,
-  EquipmentManagementPage,
-  MaintenanceImpactPage,
-  ManagementFacilityPage,
-  RoomsManagementPage,
-  ScheduleCalendarPage,
-  SessionDetailPage,
-  WaitlistManagementPage,
-} from '../../pages/management/OperationsPages';
+const loadAuthPages = () => import('../../pages/auth/AuthPages');
+const ForgotPasswordPage = lazyNamed(loadAuthPages, 'ForgotPasswordPage');
+const LoginPage = lazyNamed(loadAuthPages, 'LoginPage');
+const RegisterPage = lazyNamed(loadAuthPages, 'RegisterPage');
+const UnauthorizedPage = lazyNamed(loadAuthPages, 'UnauthorizedPage');
 
-import {
-  ReceptionBookingsPage,
-  ReceptionCheckInPage,
-  ReceptionHomePage,
-  ReceptionMembersPage,
-  ReceptionSalesPage,
-} from '../../pages/reception/ReceptionPages';
+const CheckoutPage = lazyNamed(() => import('../../pages/member/CheckoutPage'), 'CheckoutPage');
+const loadMemberPages = () => import('../../pages/member/MemberPages');
+const MemberAppointmentsPage = lazyNamed(loadMemberPages, 'MemberAppointmentsPage');
+const MemberBookingsPage = lazyNamed(loadMemberPages, 'MemberBookingsPage');
+const MemberCheckInPassPage = lazyNamed(loadMemberPages, 'MemberCheckInPassPage');
+const MemberClassDetailPage = lazyNamed(loadMemberPages, 'MemberClassDetailPage');
+const MemberExplorePage = lazyNamed(loadMemberPages, 'MemberExplorePage');
+const MemberHomePage = lazyNamed(loadMemberPages, 'MemberHomePage');
+const MemberMembershipDetailPage = lazyNamed(loadMemberPages, 'MemberMembershipDetailPage');
+const MemberMembershipsPage = lazyNamed(loadMemberPages, 'MemberMembershipsPage');
+const MemberNotificationsPage = lazyNamed(loadMemberPages, 'MemberNotificationsPage');
+const MemberPaymentsPage = lazyNamed(loadMemberPages, 'MemberPaymentsPage');
+const MemberProfilePage = lazyNamed(loadMemberPages, 'MemberProfilePage');
+const MemberSettingsPage = lazyNamed(loadMemberPages, 'MemberSettingsPage');
+const MemberWaitlistPage = lazyNamed(loadMemberPages, 'MemberWaitlistPage');
 
-import {
-  TrainerAppointmentsPage,
-  TrainerClassAttendancePage,
-  TrainerDashboardPage,
-  TrainerProfileIssuePage,
-  TrainerSchedulePage,
-} from '../../pages/trainer/TrainerPages';
+const loadMgmtDashboard = () => import('../../pages/management/ManagementDashboard');
+const ManagementDashboardPage = lazyNamed(loadMgmtDashboard, 'ManagementDashboardPage');
+const TasksCenterPage = lazyNamed(loadMgmtDashboard, 'TasksCenterPage');
 
-import {
-  FinanceDashboardPage,
-  InvoicesPage,
-  ManagementAuditPage,
-  ManagementNotificationsPage,
-  PaymentsCollectionPage,
-  RefundManagementPage,
-  ReportsExportPage,
-} from '../../pages/finance/FinancePages';
+const loadMembersCrm = () => import('../../pages/management/MembersAndCrmPages');
+const LeadsCrmPage = lazyNamed(loadMembersCrm, 'LeadsCrmPage');
+const MemberDetailPage = lazyNamed(loadMembersCrm, 'MemberDetailPage');
+const MembersListPage = lazyNamed(loadMembersCrm, 'MembersListPage');
 
-import { AdminAndDemoControlPage } from '../../pages/admin/AdminPages';
+const loadPlansCatalog = () => import('../../pages/management/PlansAndCatalogPages');
+const DisciplinesAdminPage = lazyNamed(loadPlansCatalog, 'DisciplinesAdminPage');
+const MembershipsListPage = lazyNamed(loadPlansCatalog, 'MembershipsListPage');
+const PlanDetailPage = lazyNamed(loadPlansCatalog, 'PlanDetailPage');
+const PlansListPage = lazyNamed(loadPlansCatalog, 'PlansListPage');
+const ServicesAdminPage = lazyNamed(loadPlansCatalog, 'ServicesAdminPage');
+const StaffAdminPage = lazyNamed(loadPlansCatalog, 'StaffAdminPage');
+const TrainersAdminPage = lazyNamed(loadPlansCatalog, 'TrainersAdminPage');
+
+const loadOperations = () => import('../../pages/management/OperationsPages');
+const AttendanceManagementPage = lazyNamed(loadOperations, 'AttendanceManagementPage');
+const BookingsManagementPage = lazyNamed(loadOperations, 'BookingsManagementPage');
+const EquipmentManagementPage = lazyNamed(loadOperations, 'EquipmentManagementPage');
+const MaintenanceImpactPage = lazyNamed(loadOperations, 'MaintenanceImpactPage');
+const ManagementFacilityPage = lazyNamed(loadOperations, 'ManagementFacilityPage');
+const RoomsManagementPage = lazyNamed(loadOperations, 'RoomsManagementPage');
+const ScheduleCalendarPage = lazyNamed(loadOperations, 'ScheduleCalendarPage');
+const SessionDetailPage = lazyNamed(loadOperations, 'SessionDetailPage');
+const WaitlistManagementPage = lazyNamed(loadOperations, 'WaitlistManagementPage');
+
+const loadReception = () => import('../../pages/reception/ReceptionPages');
+const ReceptionBookingsPage = lazyNamed(loadReception, 'ReceptionBookingsPage');
+const ReceptionCheckInPage = lazyNamed(loadReception, 'ReceptionCheckInPage');
+const ReceptionHomePage = lazyNamed(loadReception, 'ReceptionHomePage');
+const ReceptionMembersPage = lazyNamed(loadReception, 'ReceptionMembersPage');
+const ReceptionSalesPage = lazyNamed(loadReception, 'ReceptionSalesPage');
+
+const loadTrainer = () => import('../../pages/trainer/TrainerPages');
+const TrainerAppointmentsPage = lazyNamed(loadTrainer, 'TrainerAppointmentsPage');
+const TrainerClassAttendancePage = lazyNamed(loadTrainer, 'TrainerClassAttendancePage');
+const TrainerDashboardPage = lazyNamed(loadTrainer, 'TrainerDashboardPage');
+const TrainerProfileIssuePage = lazyNamed(loadTrainer, 'TrainerProfileIssuePage');
+const TrainerSchedulePage = lazyNamed(loadTrainer, 'TrainerSchedulePage');
+
+const loadFinance = () => import('../../pages/finance/FinancePages');
+const FinanceDashboardPage = lazyNamed(loadFinance, 'FinanceDashboardPage');
+const InvoicesPage = lazyNamed(loadFinance, 'InvoicesPage');
+const ManagementAuditPage = lazyNamed(loadFinance, 'ManagementAuditPage');
+const ManagementNotificationsPage = lazyNamed(loadFinance, 'ManagementNotificationsPage');
+const PaymentsCollectionPage = lazyNamed(loadFinance, 'PaymentsCollectionPage');
+const RefundManagementPage = lazyNamed(loadFinance, 'RefundManagementPage');
+const ReportsExportPage = lazyNamed(loadFinance, 'ReportsExportPage');
+
+const AdminAndDemoControlPage = lazyNamed(() => import('../../pages/admin/AdminPages'), 'AdminAndDemoControlPage');
+
+const RouteFallback: React.FC = () => {
+  const locale = useLocale();
+  return (
+    <div className="min-h-[50vh] flex items-center justify-center p-6">
+      <div className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E4E8] text-xs font-medium text-[#686D76]">
+        {locale === 'vi' ? 'Đang tải phân hệ...' : 'Loading workspace...'}
+      </div>
+    </div>
+  );
+};
 
 const NotFoundPage: React.FC = () => {
   const locale = useLocale();
@@ -121,7 +140,8 @@ const NotFoundPage: React.FC = () => {
 
 export const AppRouter: React.FC = () => {
   return (
-    <Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
       {/* PUBLIC WEBSITE */}
       <Route element={<PublicLayout />}>
         <Route path="/" element={<HomePage />} />
@@ -275,5 +295,6 @@ export const AppRouter: React.FC = () => {
       {/* 404 FALLBACK */}
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </Suspense>
   );
 };

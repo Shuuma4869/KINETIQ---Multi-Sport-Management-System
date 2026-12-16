@@ -460,14 +460,26 @@ export const TrainerProfileIssuePage: React.FC = () => {
           <Button
             variant="carbon"
             onClick={() => {
-              serviceGateway.setEquipmentMaintenance(
-                account,
-                eqId,
-                'UNDER_MAINTENANCE',
-                `Báo hỏng từ HLV: ${eqId}`,
-                desc,
-              );
-              pushToast({ kind: 'warning', title: 'Reported equipment issue to Management' });
+              try {
+                serviceGateway.setEquipmentMaintenance(
+                  account,
+                  eqId,
+                  'UNDER_MAINTENANCE',
+                  `Báo hỏng từ HLV: ${eqId}`,
+                  desc,
+                );
+                soundEngine.play('action.warning');
+                pushToast({
+                  kind: 'warning',
+                  title: locale === 'vi' ? 'Đã gửi phiếu báo hỏng thiết bị cho Quản lý' : 'Reported equipment issue to Management',
+                });
+              } catch (err) {
+                soundEngine.play('action.error');
+                pushToast({
+                  kind: 'error',
+                  title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                });
+              }
             }}
           >
             {locale === 'vi' ? 'Gửi báo cáo bảo trì' : 'Submit Issue Report'}
