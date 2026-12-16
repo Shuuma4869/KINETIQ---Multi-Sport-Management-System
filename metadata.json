@@ -1,6 +1,12 @@
 {
   "name": "KINETIQ — Solar Velocity Edition",
-  "description": "Multi-Sport Fitness Center Management System (Solar Velocity Edition) — Web-based microservices-ready platform for Gym, Yoga, Pilates, Shuffle Dance & Personal Training.",
+  "version": "0.9.0-demo",
+  "status": "READY FOR OWNER UAT — ACTIVE FRONTEND DEVELOPMENT",
+  "author": {
+    "name": "Nguyen Trong Tuan",
+    "url": "https://github.com/Shuuma4869"
+  },
+  "description": "Nền tảng quản lý trung tâm thể thao đa bộ môn, định hướng kiến trúc Microservices (Solar Velocity Edition) — Web-based microservices-ready platform for Gym, Yoga, Pilates, Shuffle Dance & Personal Training.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
