@@ -77,6 +77,11 @@ export const ReceptionCheckInPage: React.FC = () => {
   const [codeInput, setCodeInput] = useState('QR-KNTQ-0001');
   const [bookingIdToArrive, setBookingIdToArrive] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [arrivalBanner, setArrivalBanner] = useState<{
+    status: 'ARRIVED' | 'REJECTED';
+    text: string;
+  } | null>(null);
+  const [zoneSelections, setZoneSelections] = useState<Record<string, string>>({});
   const [visitSearch, setVisitSearch] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 8;
@@ -131,6 +136,7 @@ export const ReceptionCheckInPage: React.FC = () => {
   const handleCheckIn = (e: React.FormEvent) => {
     e.preventDefault();
     setErrMsg(null);
+    setArrivalBanner(null);
     try {
       const visit = serviceGateway.checkInMember(account, {
         memberIdOrQr: codeInput,
@@ -139,11 +145,26 @@ export const ReceptionCheckInPage: React.FC = () => {
       });
       const member = db.members.find((m) => m.id === visit.memberId);
       setBookingIdToArrive('');
-      soundEngine.play('scanner.valid');
+      soundEngine.play(visit.classArrivalResult?.status === 'REJECTED' ? 'action.warning' : 'scanner.valid');
+      if (visit.classArrivalResult) {
+        setArrivalBanner({
+          status: visit.classArrivalResult.status,
+          text:
+            locale === 'vi'
+              ? visit.classArrivalResult.messageVi
+              : visit.classArrivalResult.messageEn,
+        });
+      }
       pushToast({
-        kind: 'success',
-        title: locale === 'vi' ? `Check-in hợp lệ: ${member?.fullName}` : `Checked in: ${member?.fullName}`,
-        detail: locale === 'vi' ? '0 lượt lớp nhóm bị trừ.' : '0 class credits deducted.',
+        kind: visit.classArrivalResult?.status === 'REJECTED' ? 'warning' : 'success',
+        title: locale === 'vi' ? `Check-in vào cổng hợp lệ: ${member?.fullName}` : `Facility entry valid: ${member?.fullName}`,
+        detail: visit.classArrivalResult
+          ? locale === 'vi'
+            ? visit.classArrivalResult.messageVi
+            : visit.classArrivalResult.messageEn
+          : locale === 'vi'
+            ? '0 lượt lớp nhóm bị trừ.'
+            : '0 class credits deducted.',
       });
     } catch (err) {
       soundEngine.play('scanner.invalid');
@@ -155,8 +176,8 @@ export const ReceptionCheckInPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-        {locale === 'vi' ? 'Check-in Cổng & Quét QR (DEMO-12)' : 'QR & Manual Facility Check-In'}
+      <h1 className="kinetiq-page-title font-display font-extrabold text-[#17181C]">
+        {locale === 'vi' ? 'Check-in Cổng & Phân khu Tập luyện (DEMO-12)' : 'QR & Facility Zone Access Control'}
       </h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -169,6 +190,17 @@ export const ReceptionCheckInPage: React.FC = () => {
           </div>
 
           {errMsg && <ErrorState message={errMsg} />}
+          {arrivalBanner && (
+            <div
+              className={`p-3 rounded-[10px] border text-xs font-medium ${
+                arrivalBanner.status === 'ARRIVED'
+                  ? 'bg-[#E8F5EB] border-[#15803D]/30 text-[#15803D]'
+                  : 'bg-[#FFF7D6] border-[#F5B700]/45 text-[#92400E]'
+              }`}
+            >
+              {arrivalBanner.text}
+            </div>
+          )}
 
           <form onSubmit={handleCheckIn} className="space-y-3">
             <Input
@@ -244,37 +276,118 @@ export const ReceptionCheckInPage: React.FC = () => {
               <div className="divide-y divide-[#E9EAEE]">
                 {pagedVisits.map((v) => {
                   const m = db.members.find((mem) => mem.id === v.memberId);
+                  const activeZones = db.zoneAccesses.filter(
+                    (z) => z.visitId === v.id && z.status !== 'EXITED',
+                  );
+                  const chosenAreaId = zoneSelections[v.id] ?? db.areas[0]?.id ?? 'area_gym';
                   return (
-                    <div key={v.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                      <div>
-                        <Link
-                          to={`/reception/members/${v.memberId}`}
-                          className="font-semibold text-[#17181C] hover:underline"
+                    <div key={v.id} className="py-3.5 space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <Link
+                            to={`/reception/members/${v.memberId}`}
+                            className="font-semibold text-[#17181C] hover:underline"
+                          >
+                            {m?.fullName ?? v.memberId}{' '}
+                            <span className="font-mono-tabular text-[#686D76]">({m?.memberCode})</span>
+                          </Link>
+                          <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                            In: {formatDisplayDateTime(v.checkedInAt, locale)} · {v.method}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            try {
+                              serviceGateway.checkOutMember(account, v.id);
+                              pushToast({ kind: 'info', title: `${m?.memberCode} Checked Out` });
+                            } catch (err) {
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
                         >
-                          {m?.fullName ?? v.memberId}{' '}
-                          <span className="font-mono-tabular text-[#686D76]">({m?.memberCode})</span>
-                        </Link>
-                        <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                          In: {formatDisplayDateTime(v.checkedInAt, locale)} · {v.method}
-                        </p>
+                          Check-out
+                        </Button>
                       </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          try {
-                            serviceGateway.checkOutMember(account, v.id);
-                            pushToast({ kind: 'info', title: `${m?.memberCode} Checked Out` });
-                          } catch (err) {
-                            pushToast({
-                              kind: 'error',
-                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
-                            });
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <select
+                          aria-label="Zone selection"
+                          value={chosenAreaId}
+                          onChange={(e) =>
+                            setZoneSelections((prev) => ({ ...prev, [v.id]: e.target.value }))
                           }
-                        }}
-                      >
-                        Check-out
-                      </Button>
+                          className="h-8 px-2 rounded-[8px] border border-[#D8DBE2] bg-white text-[11px]"
+                        >
+                          {db.areas.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {locale === 'vi' ? a.nameVi : a.nameEn}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          size="sm"
+                          variant="carbon"
+                          onClick={() => {
+                            try {
+                              const za = serviceGateway.enterZone(account, {
+                                visitId: v.id,
+                                areaId: chosenAreaId,
+                              });
+                              soundEngine.play('scanner.valid');
+                              const area = db.areas.find((a) => a.id === za.areaId);
+                              pushToast({
+                                kind: 'success',
+                                title:
+                                  locale === 'vi'
+                                    ? `Đã mở quyền vào khu: ${area?.nameVi ?? za.areaId}`
+                                    : `Zone granted: ${area?.nameEn ?? za.areaId}`,
+                              });
+                            } catch (err) {
+                              soundEngine.play('scanner.invalid');
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Vào khu' : 'Enter Zone'}
+                        </Button>
+
+                        {activeZones.map((za) => {
+                          const area = db.areas.find((a) => a.id === za.areaId);
+                          return (
+                            <span
+                              key={za.id}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FFF7D6] border border-[#F5B700]/40 text-[11px] font-medium text-[#17181C]"
+                            >
+                              <span>{locale === 'vi' ? area?.nameVi ?? za.areaId : area?.nameEn ?? za.areaId}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  try {
+                                    serviceGateway.exitZone(account, za.id);
+                                    pushToast({ kind: 'info', title: locale === 'vi' ? 'Đã rời khu vực' : 'Exited zone' });
+                                  } catch (err) {
+                                    pushToast({
+                                      kind: 'error',
+                                      title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                                    });
+                                  }
+                                }}
+                                className="font-bold text-[#B42318] hover:underline cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
                     </div>
                   );
                 })}

@@ -343,23 +343,44 @@ export const MembershipsListPage: React.FC = () => {
 
 export const DisciplinesAdminPage: React.FC = () => {
   const locale = useLocale();
+  const account = useCurrentAccount();
   const { db } = useKinetiqStore();
+  const pushToast = useToastStore((s) => s.push);
   return (
     <div className="space-y-5">
-      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+      <h1 className="kinetiq-page-title font-display font-extrabold text-[#17181C]">
         {locale === 'vi' ? 'Danh mục 5 Bộ môn' : 'Disciplines Catalog'}
       </h1>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {db.disciplines.map((d) => (
           <Surface key={d.id} className="p-5 space-y-2">
             <div className="flex items-center justify-between text-xs font-mono-tabular text-[#686D76]">
-              <span>{d.slug}</span>
-              <span>{d.supportedModes.join(' · ')}</span>
+              <span>{d.slug} · {d.supportedModes.join(' · ')}</span>
+              <StatusBadge status={d.isActive ? 'ACTIVE' : 'INACTIVE'} locale={locale} />
             </div>
             <h2 className="font-display font-bold text-lg text-[#17181C]">
               {locale === 'vi' ? d.nameVi : d.nameEn}
             </h2>
             <p className="text-xs text-[#686D76]">{locale === 'vi' ? d.descriptionVi : d.descriptionEn}</p>
+            <div className="pt-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  try {
+                    serviceGateway.updateDiscipline(account, d.id, { isActive: !d.isActive });
+                    pushToast({ kind: 'success', title: `${d.slug}: ${!d.isActive ? 'ACTIVE' : 'INACTIVE'}` });
+                  } catch (err) {
+                    pushToast({
+                      kind: 'error',
+                      title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                    });
+                  }
+                }}
+              >
+                {d.isActive ? (locale === 'vi' ? 'Tạm ngưng bộ môn' : 'Deactivate') : (locale === 'vi' ? 'Kích hoạt lại' : 'Activate')}
+              </Button>
+            </div>
           </Surface>
         ))}
       </div>
@@ -369,10 +390,12 @@ export const DisciplinesAdminPage: React.FC = () => {
 
 export const ServicesAdminPage: React.FC = () => {
   const locale = useLocale();
+  const account = useCurrentAccount();
   const { db } = useKinetiqStore();
+  const pushToast = useToastStore((s) => s.push);
   return (
     <div className="space-y-5">
-      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+      <h1 className="kinetiq-page-title font-display font-extrabold text-[#17181C]">
         {locale === 'vi' ? 'Danh mục Dịch vụ & Định mức thời gian' : 'Service Offerings'}
       </h1>
       <Surface className="overflow-x-auto">
@@ -384,6 +407,7 @@ export const ServicesAdminPage: React.FC = () => {
               <th className="py-3 px-4">Mode</th>
               <th className="py-3 px-4">Duration / Buffer</th>
               <th className="py-3 px-4">Default Cap</th>
+              <th className="py-3 px-4">{locale === 'vi' ? 'Trạng thái' : 'Status'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E9EAEE]">
@@ -394,6 +418,25 @@ export const ServicesAdminPage: React.FC = () => {
                 <td className="py-3 px-4"><StatusBadge status={s.deliveryMode} locale={locale} /></td>
                 <td className="py-3 px-4 font-mono-tabular">{s.durationMinutes}m (+{s.cleaningBufferMinutes}m)</td>
                 <td className="py-3 px-4 font-mono-tabular">{s.defaultCapacity}</td>
+                <td className="py-3 px-4">
+                  <Button
+                    size="sm"
+                    variant={s.isActive ? 'outline' : 'carbon'}
+                    onClick={() => {
+                      try {
+                        serviceGateway.updateServiceOffering(account, s.id, { isActive: !s.isActive });
+                        pushToast({ kind: 'success', title: `${s.code}: ${!s.isActive ? 'ACTIVE' : 'INACTIVE'}` });
+                      } catch (err) {
+                        pushToast({
+                          kind: 'error',
+                          title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                        });
+                      }
+                    }}
+                  >
+                    {s.isActive ? 'ACTIVE' : 'INACTIVE'}
+                  </Button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -569,27 +612,48 @@ export const StaffAdminPage: React.FC = () => {
                     <td className="py-3 px-4">{locale === 'vi' ? st.departmentVi : st.departmentEn}</td>
                     <td className="py-3 px-4">
                       {account?.role === 'SYSTEM_ADMIN' && acc ? (
-                        <select
-                          value={acc.role}
-                          onChange={(e) => {
-                            try {
-                              serviceGateway.updateAccountRole(account, acc.id, e.target.value as any);
-                              pushToast({ kind: 'success', title: 'Updated RBAC role' });
-                            } catch (err) {
-                              pushToast({
-                                kind: 'error',
-                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
-                              });
-                            }
-                          }}
-                          className="h-8 px-2 rounded border border-[#E2E4E8] bg-white text-xs"
-                        >
-                          <option value="RECEPTIONIST">RECEPTIONIST</option>
-                          <option value="TRAINER">TRAINER</option>
-                          <option value="ACCOUNTANT">ACCOUNTANT</option>
-                          <option value="MANAGER">MANAGER</option>
-                          <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
-                        </select>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={acc.role}
+                            onChange={(e) => {
+                              try {
+                                serviceGateway.updateAccountRole(account, acc.id, e.target.value as any);
+                                pushToast({ kind: 'success', title: 'Updated RBAC role' });
+                              } catch (err) {
+                                pushToast({
+                                  kind: 'error',
+                                  title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                                });
+                              }
+                            }}
+                            className="h-8 px-2 rounded border border-[#E2E4E8] bg-white text-xs"
+                          >
+                            <option value="RECEPTIONIST">RECEPTIONIST</option>
+                            <option value="TRAINER">TRAINER</option>
+                            <option value="ACCOUNTANT">ACCOUNTANT</option>
+                            <option value="MANAGER">MANAGER</option>
+                            <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
+                          </select>
+                          <Button
+                            size="sm"
+                            variant={acc.status === 'ACTIVE' ? 'outline' : 'danger'}
+                            disabled={acc.id === account.id}
+                            onClick={() => {
+                              try {
+                                const nextSt = acc.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                                serviceGateway.updateAccountStatus(account, acc.id, nextSt);
+                                pushToast({ kind: 'success', title: `${acc.email}: ${nextSt}` });
+                              } catch (err) {
+                                pushToast({
+                                  kind: 'error',
+                                  title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                                });
+                              }
+                            }}
+                          >
+                            {acc.status}
+                          </Button>
+                        </div>
                       ) : (
                         <span>{translateRole(st.role, locale)}</span>
                       )}

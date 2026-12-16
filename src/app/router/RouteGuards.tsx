@@ -10,7 +10,7 @@ export const ProtectedRoute: React.FC<{
   const account = useCurrentAccount();
   const location = useLocation();
 
-  if (!account) {
+  if (!account || account.status !== 'ACTIVE') {
     return (
       <Navigate
         to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`}

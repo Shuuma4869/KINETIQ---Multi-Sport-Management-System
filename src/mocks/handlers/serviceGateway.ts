@@ -1,4 +1,7 @@
-import { evaluateBookingEligibility } from '../../domains/bookings/specifications';
+import {
+  evaluateBookingEligibility,
+  evaluateFacilityAccessEligibility,
+} from '../../domains/bookings/specifications';
 import {
   adjustBucketCredits,
   appendLedgerTx,
@@ -36,7 +39,9 @@ import {
   BookingHold,
   ClassSession,
   CreditBucket,
+  Discipline,
   EquipmentTechnicalStatus,
+  FacilityClosure,
   FacilityVisit,
   FreezeRequest,
   Invoice,
@@ -47,6 +52,7 @@ import {
   MaintenanceWorkOrder,
   Member,
   Membership,
+  MembershipPolicyVersion,
   NotificationItem,
   Order,
   PaymentMethod,
@@ -56,12 +62,25 @@ import {
   RefundTransaction,
   Role,
   ScheduleSeries,
+  ServiceOffering,
   UserAccount,
   WaitlistEntry,
   WaitlistOffer,
+  ZoneAccess,
 } from '../../domains/shared/types';
 import { createSeedDatabase } from '../fixtures/seedData';
 import { saveAuthoritativeState } from '../persistence/storage';
+
+const ALLOWED_LEAD_TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
+  NEW: ['CONTACTED', 'TRIAL_SCHEDULED', 'CONVERTED', 'NOT_INTERESTED', 'CLOSED', 'CANCELLED'],
+  CONTACTED: ['TRIAL_SCHEDULED', 'TRIAL_COMPLETED', 'CONVERTED', 'NOT_INTERESTED', 'CLOSED', 'CANCELLED'],
+  TRIAL_SCHEDULED: ['CONTACTED', 'TRIAL_COMPLETED', 'CONVERTED', 'NOT_INTERESTED', 'CLOSED', 'CANCELLED'],
+  TRIAL_COMPLETED: ['CONVERTED', 'NOT_INTERESTED', 'CLOSED', 'CANCELLED'],
+  CONVERTED: [],
+  NOT_INTERESTED: ['CONTACTED', 'TRIAL_SCHEDULED', 'CLOSED'],
+  CLOSED: [],
+  CANCELLED: [],
+};
 
 function uid(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
@@ -305,6 +324,26 @@ export class KinetiqServiceGateway {
     if (!lead) throw new KinetiqBusinessError('NOT_FOUND');
 
     const prev = lead.status;
+    if (prev !== nextStatus && !ALLOWED_LEAD_TRANSITIONS[prev].includes(nextStatus)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: `Không thể chuyển trạng thái Lead từ ${prev} sang ${nextStatus}.`,
+        overrideEn: `Invalid lead status transition from ${prev} to ${nextStatus}.`,
+      });
+    }
+    if (nextStatus === 'TRIAL_SCHEDULED' && trialSessionId) {
+      const ses = draft.sessions.find((s) => s.id === trialSessionId && s.status === 'PUBLISHED');
+      if (!ses) {
+        throw new KinetiqBusinessError('NOT_FOUND', undefined, {
+          overrideVi: 'Không tìm thấy buổi tập thử hợp lệ.',
+          overrideEn: 'Selected trial session is unavailable.',
+        });
+      }
+      const cap = computeEffectiveSessionCapacity(draft, ses);
+      if (cap.remainingSpots <= 0) {
+        throw new KinetiqBusinessError('SESSION_FULL');
+      }
+    }
+
     lead.status = nextStatus;
     lead.updatedAt = draft.demoClockIso;
     if (trialSessionId) lead.trialSessionId = trialSessionId;
@@ -331,6 +370,19 @@ export class KinetiqServiceGateway {
     const draft = cloneState(this.state);
     const lead = draft.leads.find((l) => l.id === leadId);
     if (!lead) throw new KinetiqBusinessError('NOT_FOUND');
+
+    if (lead.status === 'CONVERTED') {
+      throw new KinetiqBusinessError('DUPLICATE_CONTACT', undefined, {
+        overrideVi: 'Lead này đã được chuyển đổi thành hội viên trước đó.',
+        overrideEn: 'This lead has already been converted to a member.',
+      });
+    }
+    if (lead.status === 'CLOSED' || lead.status === 'CANCELLED') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể chuyển đổi Lead đã đóng hoặc đã hủy.',
+        overrideEn: `Cannot convert lead from terminal state ${lead.status}.`,
+      });
+    }
 
     const existingMatch = draft.members.find(
       (m) => m.phone === lead.phone || m.email.toLowerCase() === lead.email.toLowerCase(),
@@ -500,7 +552,7 @@ export class KinetiqServiceGateway {
     const draft = cloneState(this.state);
     const member = draft.members.find((m) => m.id === memberId);
     if (!member) throw new KinetiqBusinessError('NOT_FOUND');
-    if (member.status !== 'ACTIVE') {
+    if (member.status !== 'ACTIVE' && patch.status !== 'ACTIVE') {
       throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
         overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng, không thể check-in.',
         overrideEn: 'Member account is suspended or inactive and cannot check in.',
@@ -562,9 +614,22 @@ export class KinetiqServiceGateway {
       durationDays: number;
       entitlements: PlanEntitlement[];
       changeNote: string;
+      policy?: MembershipPolicyVersion;
     },
   ): PlanVersion {
     const auth = assertCapability(actor, 'EDIT_PLANS');
+    if (!Number.isSafeInteger(input.priceVnd) || input.priceVnd <= 0) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Giá gói hội viên phải là số nguyên dương (VND).',
+        overrideEn: 'Plan price must be a positive safe integer in VND.',
+      });
+    }
+    if (!Number.isSafeInteger(input.durationDays) || input.durationDays <= 0) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Thời hạn hiệu lực gói phải là số ngày nguyên dương.',
+        overrideEn: 'Plan durationDays must be a positive integer.',
+      });
+    }
     const draft = cloneState(this.state);
     const plan = draft.plans.find((p) => p.id === planId);
     if (!plan) throw new KinetiqBusinessError('NOT_FOUND');
@@ -580,7 +645,7 @@ export class KinetiqServiceGateway {
       priceVnd: input.priceVnd,
       durationDays: input.durationDays,
       entitlements: input.entitlements,
-      policy: prevCurrent?.policy ?? {
+      policy: input.policy ?? prevCurrent?.policy ?? {
         id: 'pol_v1',
         cancellationDeadlineHours: 4,
         lateCancelForfeitsCredit: true,
@@ -635,11 +700,20 @@ export class KinetiqServiceGateway {
         const existingOrder = this.state.orders.find((o) => o.id === existingPay.orderId);
         if (
           existingOrder &&
-          (existingOrder.memberId !== input.memberId || existingOrder.planId !== input.planId)
+          (existingOrder.memberId !== input.memberId ||
+            existingOrder.planId !== input.planId ||
+            existingPay.method !== input.paymentMethod)
         ) {
           throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
             overrideVi: 'Idempotency key đã được sử dụng cho giao dịch khác.',
             overrideEn: 'Idempotency key conflict with a different purchase payload.',
+          });
+        }
+        // AUD-22: Failed payment idempotent replay MUST preserve failure and never issue entitlements
+        if (existingPay.status === 'FAILED') {
+          throw new KinetiqBusinessError('PAYMENT_FAILED', undefined, {
+            invoiceId: existingPay.invoiceId,
+            paymentId: existingPay.id,
           });
         }
         const existingMs = this.state.memberships.find((m) => m.orderId === existingOrder?.id);
@@ -654,6 +728,12 @@ export class KinetiqServiceGateway {
         const existingMs = this.state.memberships.find((m) => m.orderId === existingOrder?.id);
         const existingInv = this.state.invoices.find((i) => i.orderId === existingOrder?.id);
         const existingPay = this.state.payments.find((p) => p.orderId === existingOrder?.id);
+        if (existingPay?.status === 'FAILED') {
+          throw new KinetiqBusinessError('PAYMENT_FAILED', undefined, {
+            invoiceId: existingPay.invoiceId,
+            paymentId: existingPay.id,
+          });
+        }
         if (existingMs && existingInv && existingPay) {
           return { membership: existingMs, invoice: existingInv, payment: existingPay };
         }
@@ -672,6 +752,12 @@ export class KinetiqServiceGateway {
     }
 
     const pv = plan.versions.find((v) => v.id === plan.currentVersionId) ?? plan.versions[plan.versions.length - 1];
+    if (!Number.isSafeInteger(pv.priceVnd) || pv.priceVnd <= 0) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Giá gói hội viên không hợp lệ.',
+        overrideEn: 'Invalid plan price.',
+      });
+    }
     const nowIso = draft.demoClockIso;
     const startsAt = input.startsAt ?? nowIso;
     const endsAt = addDaysIso(startsAt, pv.durationDays);
@@ -775,6 +861,7 @@ export class KinetiqServiceGateway {
         consumedCredits: 0,
         forfeitedCredits: 0,
         expiredCredits: 0,
+        accessWindow: ent.accessWindow ? { ...ent.accessWindow } : undefined,
         validFrom: startsAt,
         validUntil: endsAt,
       };
@@ -827,6 +914,12 @@ export class KinetiqServiceGateway {
     reason: string,
   ): { membership: Membership; affectedBookingIds: string[] } {
     const auth = assertCapability(actor, 'FREEZE_MEMBERSHIP');
+    if (!reason.trim()) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Vui lòng nhập lý do bảo lưu gói.',
+        overrideEn: 'Freeze reason is required.',
+      });
+    }
     const draft = cloneState(this.state);
     const ms = draft.memberships.find((m) => m.id === membershipId);
     if (!ms) throw new KinetiqBusinessError('NOT_FOUND');
@@ -835,6 +928,34 @@ export class KinetiqServiceGateway {
         overrideVi: 'Chỉ có thể bảo lưu gói đang ở trạng thái ACTIVE.',
         overrideEn: 'Only ACTIVE memberships can be frozen.',
       });
+    }
+    if (!ms.policySnapshot.allowFreeze) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Chính sách gói hội viên này không hỗ trợ bảo lưu.',
+        overrideEn: 'Freeze is disabled by this membership policy snapshot.',
+      });
+    }
+    const maxFreezeDays = ms.policySnapshot.maxFreezeDays ?? 0;
+    if (ms.freezeDaysAccumulated >= maxFreezeDays) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: `Gói đã sử dụng hết hạn mức bảo lưu tối đa (${maxFreezeDays} ngày).`,
+        overrideEn: `Maximum freeze allowance (${maxFreezeDays} days) has been exhausted.`,
+      });
+    }
+
+    // Cancel any active/pending waitlist entries or offers relying on this frozen membership
+    const affectedWaitlists = draft.waitlistEntries.filter(
+      (w) => w.membershipId === ms.id && (w.status === 'WAITING' || w.status === 'OFFERED'),
+    );
+    for (const wl of affectedWaitlists) {
+      wl.status = 'CANCELLED';
+      const offer = draft.waitlistOffers.find((o) => o.waitlistEntryId === wl.id && o.status === 'PENDING');
+      if (offer) {
+        offer.status = 'CANCELLED';
+        const hold = draft.bookingHolds.find((h) => h.id === offer.holdId && h.status === 'ACTIVE');
+        if (hold) hold.status = 'RELEASED';
+        this.evaluateWaitlistQueue(draft, offer.sessionId);
+      }
     }
 
     // Identify upcoming confirmed bookings backed by this membership and release them cleanly
@@ -851,6 +972,10 @@ export class KinetiqServiceGateway {
       bk.status = 'CANCELLED_BY_CENTER';
       bk.cancelledAt = draft.demoClockIso;
       bk.cancellationReason = `Membership frozen: ${reason}`;
+      const bkSes = draft.sessions.find((s) => s.id === bk.sessionId);
+      if (bkSes?.deliveryMode === 'APPOINTMENT') {
+        bkSes.status = 'CANCELLED';
+      }
       const bucket = draft.creditBuckets.find((b) => b.id === bk.bucketId);
       const res = draft.creditReservations.find((r) => r.id === bk.creditReservationId);
       if (bucket) {
@@ -876,7 +1001,7 @@ export class KinetiqServiceGateway {
       membershipId: ms.id,
       memberId: ms.memberId,
       requestedByActorId: auth.id,
-      reason,
+      reason: reason.trim(),
       startsAt: draft.demoClockIso,
       affectedBookingIds: affectedIds,
       status: 'ACTIVE_FREEZE',
@@ -900,12 +1025,18 @@ export class KinetiqServiceGateway {
       });
     }
 
-    const frozenDays = Math.max(
+    const rawFrozenDays = Math.max(
       1,
       Math.ceil((parseMs(draft.demoClockIso) - parseMs(ms.frozenAt)) / 86_400_000),
     );
-    ms.endsAt = addDaysIso(ms.endsAt, frozenDays);
-    ms.freezeDaysAccumulated += frozenDays;
+    const remainingFreezeBudget = Math.max(
+      0,
+      (ms.policySnapshot.maxFreezeDays ?? 30) - ms.freezeDaysAccumulated,
+    );
+    const appliedExtensionDays = Math.min(rawFrozenDays, remainingFreezeBudget);
+
+    ms.endsAt = addDaysIso(ms.endsAt, appliedExtensionDays);
+    ms.freezeDaysAccumulated += rawFrozenDays;
     ms.frozenAt = undefined;
     ms.status = 'ACTIVE';
     ms.version += 1;
@@ -932,7 +1063,7 @@ export class KinetiqServiceGateway {
       ms.id,
       'FROZEN',
       'ACTIVE',
-      `Extended by ${frozenDays} frozen days`,
+      `Extended by ${appliedExtensionDays} frozen days (frozen ${rawFrozenDays}d)`,
     );
     this.commit(draft);
     return ms;
@@ -1201,11 +1332,88 @@ export class KinetiqServiceGateway {
           });
         }
       }
+
+      // AUD-11: Revalidate confirmed bookings when session time/room changed
+      for (const bk of activeBookings) {
+        const evalAfter = evaluateBookingEligibility(draft, bk.memberId, tgt.id, bk.membershipId);
+        // Ignore DUPLICATE_BOOKING / SESSION_FULL for already-confirmed booking
+        const invalidReasons = evalAfter.reasons.filter(
+          (r) =>
+            r.code !== 'DUPLICATE_BOOKING' &&
+            r.code !== 'SESSION_FULL',
+        );
+        if (invalidReasons.length > 0) {
+          throw new KinetiqBusinessError(invalidReasons[0].code, invalidReasons[0].messageVi, {
+            overrideVi: `Cập nhật lịch làm ảnh hưởng đặt chỗ ${bk.id}: ${invalidReasons[0].messageVi}`,
+            overrideEn: `Schedule change invalidates booking ${bk.id}: ${invalidReasons[0].messageEn}`,
+          });
+        }
+      }
     }
 
     this.addAudit(draft, auth, 'SESSION_UPDATED', 'ClassSession', session.id);
     this.commit(draft);
     return session;
+  }
+
+  /**
+   * Preview which active bookings/holds would be affected before committing session changes (AUD-11).
+   */
+  previewSessionModificationImpact(
+    sessionId: string,
+    patch: { trainerId?: string; areaId?: string; startTime?: string; applyToFutureInSeries?: boolean },
+  ) {
+    const draft = cloneState(this.state);
+    const session = draft.sessions.find((s) => s.id === sessionId);
+    if (!session) throw new KinetiqBusinessError('NOT_FOUND');
+    const srv = draft.services.find((s) => s.id === session.serviceId)!;
+    const targets =
+      patch.applyToFutureInSeries && session.seriesId
+        ? draft.sessions.filter(
+            (s) =>
+              s.seriesId === session.seriesId &&
+              parseMs(s.startTime) >= parseMs(session.startTime) &&
+              s.status !== 'CANCELLED',
+          )
+        : [session];
+
+    const conflicts: string[] = [];
+    let affectedBookingsCount = 0;
+    let affectedHoldsCount = 0;
+    for (const tgt of targets) {
+      const nextTrainerId = patch.trainerId ?? tgt.trainerId;
+      const nextAreaId = patch.areaId ?? tgt.areaId;
+      const nextStart = tgt.id === session.id && patch.startTime ? patch.startTime : tgt.startTime;
+      const nextEnd = addMinutesIso(nextStart, srv.durationMinutes);
+      const chk = checkScheduleConflicts(draft, {
+        excludeSessionId: tgt.id,
+        disciplineId: tgt.disciplineId,
+        areaId: nextAreaId,
+        trainerId: nextTrainerId,
+        startTime: nextStart,
+        endTime: nextEnd,
+        cleaningBufferMinutes: tgt.cleaningBufferMinutes,
+        configuredCapacity: tgt.configuredCapacity,
+        requiredEquipmentType: srv.requiresEquipmentType,
+      });
+      if (chk.hasConflict) {
+        conflicts.push(...chk.conflicts.map((c) => c.messageVi));
+      }
+      affectedBookingsCount += draft.bookings.filter(
+        (b) => b.sessionId === tgt.id && b.status === 'CONFIRMED',
+      ).length;
+      affectedHoldsCount += draft.bookingHolds.filter(
+        (h) => h.sessionId === tgt.id && h.status === 'ACTIVE',
+      ).length;
+    }
+
+    return {
+      targetSessionsCount: targets.length,
+      affectedBookingsCount,
+      affectedHoldsCount,
+      conflicts,
+      requiresConfirmation: affectedBookingsCount > 0 || affectedHoldsCount > 0,
+    };
   }
 
   cancelSessionByCenter(actor: UserAccount | null, sessionId: string, reason: string): ClassSession {
@@ -1347,7 +1555,28 @@ export class KinetiqServiceGateway {
           )
           .map((b) => b.allocatedEquipmentId!),
       );
-      const freeEq = operationalList.find((e) => !alreadyUsedEqIds.has(e.id));
+      // Do not steal equipment unit held for another member's active Waitlist offer hold
+      draft.bookingHolds
+        .filter(
+          (h) =>
+            h.sessionId === session.id &&
+            h.status === 'ACTIVE' &&
+            h.id !== evalResult.activeOfferId &&
+            h.memberId !== input.memberId &&
+            h.allocatedEquipmentId,
+        )
+        .forEach((h) => alreadyUsedEqIds.add(h.allocatedEquipmentId!));
+
+      const heldUnitId = evalResult.activeOfferId
+        ? draft.waitlistOffers.find((o) => o.id === evalResult.activeOfferId)?.holdId
+        : undefined;
+      const heldEqId = heldUnitId
+        ? draft.bookingHolds.find((h) => h.id === heldUnitId)?.allocatedEquipmentId
+        : undefined;
+      const preferredHoldEq = heldEqId
+        ? operationalList.find((e) => e.id === heldEqId)
+        : undefined;
+      const freeEq = preferredHoldEq ?? operationalList.find((e) => !alreadyUsedEqIds.has(e.id));
       if (!freeEq) {
         throw new KinetiqBusinessError('SESSION_FULL');
       }
@@ -1414,6 +1643,7 @@ export class KinetiqServiceGateway {
       serviceId: string;
       trainerId: string;
       startTime: string;
+      preferredMembershipId?: string;
       idempotencyKey?: string;
     },
   ): { session: ClassSession; booking: Booking } {
@@ -1484,7 +1714,12 @@ export class KinetiqServiceGateway {
     draft.sessions.push(session);
 
     // Evaluate eligibility against the newly staged session before committing
-    const evalResult = evaluateBookingEligibility(draft, input.memberId, session.id);
+    const evalResult = evaluateBookingEligibility(
+      draft,
+      input.memberId,
+      session.id,
+      input.preferredMembershipId,
+    );
     if (!evalResult.eligible || !evalResult.selectedMembership || !evalResult.selectedBucket) {
       const first = evalResult.reasons[0];
       throw new KinetiqBusinessError(first?.code ?? 'VALIDATION_ERROR', first?.messageVi, {
@@ -1597,6 +1832,18 @@ export class KinetiqServiceGateway {
     booking.cancellationReason = reason;
     booking.version += 1;
 
+    // AUD-12: Cancelling a 1-on-1 PT appointment must release trainer/room allocation immediately
+    if (session.deliveryMode === 'APPOINTMENT') {
+      session.status = 'CANCELLED';
+      session.notes = reason ?? 'PT appointment cancelled';
+      session.version += 1;
+      draft.resourceAllocations
+        .filter((a) => a.sessionId === session.id && a.status !== 'RELEASED')
+        .forEach((a) => {
+          a.status = 'RELEASED';
+        });
+    }
+
     const offerCreated = this.evaluateWaitlistQueue(draft, session.id);
 
     this.addNotification(draft, {
@@ -1689,6 +1936,10 @@ export class KinetiqServiceGateway {
     oldBooking.cancelledAt = draft.demoClockIso;
     oldBooking.cancellationReason = input.reason ?? `Rescheduled to ${input.targetSessionId}`;
     oldBooking.version += 1;
+    if (oldSession.deliveryMode === 'APPOINTMENT') {
+      oldSession.status = 'CANCELLED';
+      oldSession.version += 1;
+    }
     const oldBucket = draft.creditBuckets.find((b) => b.id === oldBooking.bucketId);
     const oldRes = draft.creditReservations.find((r) => r.id === oldBooking.creditReservationId);
     if (oldBucket) {
@@ -1722,6 +1973,15 @@ export class KinetiqServiceGateway {
     const srv = draft.services.find((s) => s.id === targetSession.serviceId);
     const disc = draft.disciplines.find((d) => d.id === targetSession.disciplineId);
     const reqEqType = srv?.requiresEquipmentType ?? disc?.requiresSpecificEquipmentType;
+
+    // AUD-04: Convert active waitlist offer/hold cleanly if member had an active offer on targetSession
+    const matchedActiveOffer = evalResult.activeOfferId
+      ? draft.waitlistOffers.find((o) => o.id === evalResult.activeOfferId)
+      : undefined;
+    const matchedActiveHold = matchedActiveOffer
+      ? draft.bookingHolds.find((h) => h.id === matchedActiveOffer.holdId)
+      : undefined;
+
     if (reqEqType) {
       const operationalList = getOperationalEquipmentForSession(draft, targetSession);
       const alreadyUsedEqIds = new Set(
@@ -1734,7 +1994,20 @@ export class KinetiqServiceGateway {
           )
           .map((b) => b.allocatedEquipmentId!),
       );
-      const freeEq = operationalList.find((e) => !alreadyUsedEqIds.has(e.id));
+      draft.bookingHolds
+        .filter(
+          (h) =>
+            h.sessionId === targetSession.id &&
+            h.status === 'ACTIVE' &&
+            h.id !== matchedActiveHold?.id &&
+            h.allocatedEquipmentId,
+        )
+        .forEach((h) => alreadyUsedEqIds.add(h.allocatedEquipmentId!));
+
+      const holdPreferredEq = matchedActiveHold?.allocatedEquipmentId
+        ? operationalList.find((e) => e.id === matchedActiveHold.allocatedEquipmentId && !alreadyUsedEqIds.has(e.id))
+        : undefined;
+      const freeEq = holdPreferredEq ?? operationalList.find((e) => !alreadyUsedEqIds.has(e.id));
       if (!freeEq) {
         throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE');
       }
@@ -1750,6 +2023,13 @@ export class KinetiqServiceGateway {
       reservations: draft.creditReservations,
       transactions: draft.entitlementTransactions,
     });
+
+    if (matchedActiveOffer) {
+      matchedActiveOffer.status = 'ACCEPTED';
+      const wl = draft.waitlistEntries.find((w) => w.id === matchedActiveOffer.waitlistEntryId);
+      if (wl) wl.status = 'ACCEPTED';
+      if (matchedActiveHold) matchedActiveHold.status = 'CONVERTED';
+    }
 
     const newBooking: Booking = {
       id: newBookingId,
@@ -1896,6 +2176,60 @@ export class KinetiqServiceGateway {
     const hold = draft.bookingHolds.find((h) => h.id === offer.holdId);
     const wl = draft.waitlistEntries.find((w) => w.id === offer.waitlistEntryId);
 
+    // AUD-07: Revalidate / assign operational equipment unit before finalizing waitlist promotion
+    let allocatedEquipmentId: string | undefined;
+    const srv = draft.services.find((s) => s.id === session.serviceId);
+    const disc = draft.disciplines.find((d) => d.id === session.disciplineId);
+    const reqEqType = srv?.requiresEquipmentType ?? disc?.requiresSpecificEquipmentType;
+
+    if (reqEqType) {
+      const operationalList = getOperationalEquipmentForSession(draft, session);
+      const usedEqIds = new Set<string>();
+      draft.bookings
+        .filter(
+          (b) =>
+            b.sessionId === session.id &&
+            (b.status === 'CONFIRMED' || b.status === 'ATTENDED') &&
+            b.allocatedEquipmentId,
+        )
+        .forEach((b) => usedEqIds.add(b.allocatedEquipmentId!));
+      draft.bookingHolds
+        .filter(
+          (h) =>
+            h.sessionId === session.id &&
+            h.status === 'ACTIVE' &&
+            h.id !== hold?.id &&
+            h.allocatedEquipmentId,
+        )
+        .forEach((h) => usedEqIds.add(h.allocatedEquipmentId!));
+
+      const heldUnit = hold?.allocatedEquipmentId
+        ? operationalList.find((e) => e.id === hold.allocatedEquipmentId && !usedEqIds.has(e.id))
+        : undefined;
+      const freeEq = heldUnit ?? operationalList.find((e) => !usedEqIds.has(e.id));
+      if (!freeEq) {
+        offer.status = 'CANCELLED';
+        if (wl && wl.status === 'OFFERED') wl.status = 'CANCELLED';
+        if (hold && hold.status === 'ACTIVE') hold.status = 'RELEASED';
+        this.addAudit(
+          draft,
+          actor,
+          'WAITLIST_OFFER_INVALIDATED',
+          'WaitlistOffer',
+          offer.id,
+          'PENDING',
+          'CANCELLED',
+          'RESOURCE_UNAVAILABLE',
+        );
+        this.commit(draft);
+        throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+          overrideVi: 'Thiết bị được giữ cho đề nghị waitlist không còn khả dụng để xác nhận.',
+          overrideEn: 'Required equipment for this waitlist offer is no longer available.',
+        });
+      }
+      allocatedEquipmentId = freeEq.id;
+    }
+
     const bookingId = uid('bkg');
     const reservation = reserveEntitlementCredit({
       bucket: evalResult.selectedBucket,
@@ -1917,7 +2251,7 @@ export class KinetiqServiceGateway {
       membershipId: evalResult.selectedMembership.id,
       bucketId: evalResult.selectedBucket.id,
       creditReservationId: reservation?.id,
-      allocatedEquipmentId: hold?.allocatedEquipmentId,
+      allocatedEquipmentId,
       status: 'CONFIRMED',
       bookedByActorId: actor?.id ?? offer.memberId,
       bookedAt: draft.demoClockIso,
@@ -1973,52 +2307,92 @@ export class KinetiqServiceGateway {
     if (!session || session.status !== 'PUBLISHED') return undefined;
     if (parseMs(session.startTime) <= parseMs(draft.demoClockIso)) return undefined;
 
-    const cap = computeEffectiveSessionCapacity(draft, session);
-    if (cap.remainingSpots <= 0) return undefined;
+    const srv = draft.services.find((s) => s.id === session.serviceId);
+    const disc = draft.disciplines.find((d) => d.id === session.disciplineId);
+    const reqEqType = srv?.requiresEquipmentType ?? disc?.requiresSpecificEquipmentType;
 
-    const waitingList = draft.waitlistEntries
-      .filter((w) => w.sessionId === sessionId && w.status === 'WAITING')
-      .sort((a, b) => a.position - b.position);
+    let firstCreated: WaitlistOffer | undefined;
+    const offerMinutes = draft.settings.waitlistOfferDurationMinutes;
 
-    for (const candidate of waitingList) {
-      const check = evaluateBookingEligibility(draft, candidate.memberId, sessionId);
-      if (!check.eligible) continue;
+    while (computeEffectiveSessionCapacity(draft, session).remainingSpots > 0) {
+      const waitingList = draft.waitlistEntries
+        .filter((w) => w.sessionId === sessionId && w.status === 'WAITING')
+        .sort((a, b) => a.position - b.position);
+      if (waitingList.length === 0) break;
 
-      const offerMinutes = draft.settings.waitlistOfferDurationMinutes;
-      const hold: BookingHold = {
-        id: uid('hold'),
-        sessionId,
-        memberId: candidate.memberId,
-        expiresAt: addMinutesIso(draft.demoClockIso, offerMinutes),
-        status: 'ACTIVE',
-      };
-      draft.bookingHolds.push(hold);
+      let allocatedUnitId: string | undefined;
+      if (reqEqType) {
+        const operationalList = getOperationalEquipmentForSession(draft, session);
+        const usedEq = new Set<string>();
+        draft.bookings
+          .filter(
+            (b) =>
+              b.sessionId === session.id &&
+              (b.status === 'CONFIRMED' || b.status === 'ATTENDED') &&
+              b.allocatedEquipmentId,
+          )
+          .forEach((b) => usedEq.add(b.allocatedEquipmentId!));
+        draft.bookingHolds
+          .filter(
+            (h) =>
+              h.sessionId === session.id &&
+              h.status === 'ACTIVE' &&
+              h.allocatedEquipmentId,
+          )
+          .forEach((h) => usedEq.add(h.allocatedEquipmentId!));
+        const spare = operationalList.find((e) => !usedEq.has(e.id));
+        if (!spare) break;
+        allocatedUnitId = spare.id;
+      }
 
-      const offer: WaitlistOffer = {
-        id: uid('off'),
-        waitlistEntryId: candidate.id,
-        sessionId,
-        memberId: candidate.memberId,
-        holdId: hold.id,
-        offeredAt: draft.demoClockIso,
-        expiresAt: hold.expiresAt,
-        status: 'PENDING',
-      };
-      draft.waitlistOffers.push(offer);
-      candidate.status = 'OFFERED';
+      let promotedThisRound = false;
+      for (const candidate of waitingList) {
+        const check = evaluateBookingEligibility(draft, candidate.memberId, sessionId);
+        const otherFailures = check.reasons.filter((r) => r.code !== 'SESSION_FULL');
+        if (otherFailures.length > 0 || !check.selectedMembership || !check.selectedBucket) {
+          continue;
+        }
 
-      this.addNotification(draft, {
-        recipientActorId: this.findMemberAccountId(draft, candidate.memberId),
-        category: 'WAITLIST',
-        titleVi: `Có chỗ trống lớp ${session.titleVi}!`,
-        titleEn: `Waitlist Spot Offered: ${session.titleEn}`,
-        bodyVi: `Bạn có ${offerMinutes} phút để xác nhận giữ chỗ từ danh sách chờ.`,
-        bodyEn: `You have ${offerMinutes} minutes to accept your waitlist spot.`,
-        linkTo: '/member/waitlist',
-      });
-      return offer;
+        const hold: BookingHold = {
+          id: uid('hold'),
+          sessionId,
+          memberId: candidate.memberId,
+          allocatedEquipmentId: allocatedUnitId,
+          expiresAt: addMinutesIso(draft.demoClockIso, offerMinutes),
+          status: 'ACTIVE',
+        };
+        draft.bookingHolds.push(hold);
+
+        const offer: WaitlistOffer = {
+          id: uid('off'),
+          waitlistEntryId: candidate.id,
+          sessionId,
+          memberId: candidate.memberId,
+          holdId: hold.id,
+          offeredAt: draft.demoClockIso,
+          expiresAt: hold.expiresAt,
+          status: 'PENDING',
+        };
+        draft.waitlistOffers.push(offer);
+        candidate.status = 'OFFERED';
+
+        this.addNotification(draft, {
+          recipientActorId: this.findMemberAccountId(draft, candidate.memberId),
+          category: 'WAITLIST',
+          titleVi: `Có chỗ trống lớp ${session.titleVi}!`,
+          titleEn: `Waitlist Spot Offered: ${session.titleEn}`,
+          bodyVi: `Bạn có ${offerMinutes} phút để xác nhận giữ chỗ từ danh sách chờ.`,
+          bodyEn: `You have ${offerMinutes} minutes to accept your waitlist spot.`,
+          linkTo: '/member/waitlist',
+        });
+        if (!firstCreated) firstCreated = offer;
+        promotedThisRound = true;
+        break;
+      }
+      if (!promotedThisRound) break;
     }
-    return undefined;
+
+    return firstCreated;
   }
 
   private expireSingleOffer(draft: KinetiqDatabaseState, offer: WaitlistOffer): void {
@@ -2040,11 +2414,13 @@ export class KinetiqServiceGateway {
     this.evaluateWaitlistQueue(draft, offer.sessionId);
   }
 
-  // Reception Facility Check-In / Check-Out (DEMO-12)
+  // Reception Facility Check-In / Zone Access / Check-Out (DEMO-12, AUD-13, AUD-14)
   checkInMember(
     actor: UserAccount | null,
     input: { memberIdOrQr: string; method: FacilityVisit['method']; bookingIdToArrive?: string },
-  ): FacilityVisit {
+  ): FacilityVisit & {
+    classArrivalResult?: { status: 'ARRIVED' | 'REJECTED'; messageVi: string; messageEn: string };
+  } {
     const auth = assertCapability(actor, 'CHECK_IN_FACILITY');
     const draft = cloneState(this.state);
     const key = input.memberIdOrQr.trim().toLowerCase();
@@ -2063,7 +2439,6 @@ export class KinetiqServiceGateway {
       });
     }
 
-    // Reject duplicate active facility visit
     const activeVisit = draft.visits.find(
       (v) => v.memberId === member.id && v.status === 'IN_FACILITY',
     );
@@ -2071,18 +2446,14 @@ export class KinetiqServiceGateway {
       throw new KinetiqBusinessError('DUPLICATE_CHECK_IN');
     }
 
-    // Validate facility access eligibility (at least one ACTIVE non-expired membership)
     const nowMs = parseMs(draft.demoClockIso);
-    const activeMs = draft.memberships.find(
-      (ms) =>
-        ms.memberId === member.id &&
-        ms.status === 'ACTIVE' &&
-        parseMs(ms.startsAt) <= nowMs &&
-        nowMs <= parseMs(ms.endsAt),
-    );
-    if (!activeMs) {
-      const frozen = draft.memberships.some((ms) => ms.memberId === member.id && ms.status === 'FROZEN');
-      throw new KinetiqBusinessError(frozen ? 'MEMBERSHIP_FROZEN' : 'MEMBERSHIP_EXPIRED');
+    const accessEval = evaluateFacilityAccessEligibility(draft, member.id);
+    if (!accessEval.allowed || !accessEval.selectedMembership) {
+      const first = accessEval.reasons[0];
+      throw new KinetiqBusinessError(first?.code ?? 'MEMBERSHIP_EXPIRED', first?.messageVi, {
+        overrideVi: first?.messageVi,
+        overrideEn: first?.messageEn,
+      });
     }
 
     const visit: FacilityVisit = {
@@ -2091,30 +2462,159 @@ export class KinetiqServiceGateway {
       checkedInAt: draft.demoClockIso,
       checkedInByStaffId: auth.staffId ?? auth.id,
       method: input.method,
-      membershipIdUsed: activeMs.id,
+      membershipIdUsed: accessEval.selectedMembership.id,
       status: 'IN_FACILITY',
     };
     draft.visits.unshift(visit);
 
-    // Optional class arrival marker (does NOT consume group class credit! Only marks ARRIVED)
+    let classArrivalResult:
+      | { status: 'ARRIVED' | 'REJECTED'; messageVi: string; messageEn: string }
+      | undefined;
+
     if (input.bookingIdToArrive) {
       const bk = draft.bookings.find((b) => b.id === input.bookingIdToArrive && b.memberId === member.id);
       const ses = bk ? draft.sessions.find((s) => s.id === bk.sessionId) : undefined;
-      if (
-        bk &&
-        bk.status === 'CONFIRMED' &&
-        ses &&
-        ses.status === 'PUBLISHED' &&
-        nowMs >= parseMs(addMinutesIso(ses.startTime, -60)) &&
-        nowMs <= parseMs(ses.endTime)
-      ) {
+      if (!bk || !ses) {
+        classArrivalResult = {
+          status: 'REJECTED',
+          messageVi: 'Vào cổng thành công nhưng không tìm thấy đặt chỗ lớp học đã chọn.',
+          messageEn: 'Facility check-in succeeded, but selected class booking was not found.',
+        };
+      } else if (bk.status !== 'CONFIRMED' || ses.status !== 'PUBLISHED') {
+        classArrivalResult = {
+          status: 'REJECTED',
+          messageVi: 'Vào cổng thành công nhưng đặt chỗ hoặc buổi tập không còn ở trạng thái hợp lệ.',
+          messageEn: 'Facility check-in succeeded, but booking/session is not in CONFIRMED/PUBLISHED state.',
+        };
+      } else if (nowMs < parseMs(addMinutesIso(ses.startTime, -60)) || nowMs > parseMs(ses.endTime)) {
+        classArrivalResult = {
+          status: 'REJECTED',
+          messageVi: `Vào cổng thành công nhưng ngoài khung giờ xác nhận đến lớp (${ses.titleVi}).`,
+          messageEn: `Facility check-in succeeded, but outside class arrival window (${ses.titleEn}).`,
+        };
+      } else {
         bk.attendanceStatus = 'ARRIVED';
+        classArrivalResult = {
+          status: 'ARRIVED',
+          messageVi: `Đã xác nhận check-in cổng & đến lớp ${ses.titleVi} (0 trừ lượt).`,
+          messageEn: `Confirmed facility entry & class arrival for ${ses.titleEn} (0 credits deducted).`,
+        };
       }
     }
 
     this.addAudit(draft, auth, 'FACILITY_CHECK_IN', 'FacilityVisit', visit.id, undefined, 'IN_FACILITY', member.memberCode);
     this.commit(draft);
-    return visit;
+    return Object.assign(visit, { classArrivalResult });
+  }
+
+  enterZone(
+    actor: UserAccount | null,
+    input: { visitId: string; areaId: string; bookingId?: string },
+  ): ZoneAccess {
+    const auth = assertCapability(actor, 'CHECK_IN_FACILITY');
+    const draft = cloneState(this.state);
+    const visit = draft.visits.find((v) => v.id === input.visitId && v.status === 'IN_FACILITY');
+    if (!visit) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Hội viên chưa check-in vào trung tâm hoặc phiên thăm đã kết thúc.',
+        overrideEn: 'No active facility visit found for this zone entry.',
+      });
+    }
+    const area = draft.areas.find((a) => a.id === input.areaId);
+    if (!area) throw new KinetiqBusinessError('NOT_FOUND');
+
+    const alreadyInZone = draft.zoneAccesses.find(
+      (z) => z.visitId === visit.id && z.areaId === area.id && z.status !== 'EXITED',
+    );
+    if (alreadyInZone) {
+      throw new KinetiqBusinessError('DUPLICATE_CHECK_IN', undefined, {
+        overrideVi: `Hội viên hiện đang ở bên trong phân khu ${area.nameVi}.`,
+        overrideEn: `Member is already inside zone ${area.nameEn}.`,
+      });
+    }
+
+    const currentZoneOccupancy = draft.zoneAccesses.filter(
+      (z) => z.areaId === area.id && z.status !== 'EXITED',
+    ).length;
+    if (currentZoneOccupancy >= area.capacity) {
+      throw new KinetiqBusinessError('SESSION_FULL', undefined, {
+        overrideVi: `Phân khu ${area.nameVi} đã đạt sức chứa tối đa (${area.capacity} người).`,
+        overrideEn: `Zone ${area.nameEn} is at capacity (${area.capacity}).`,
+      });
+    }
+
+    let matchedBookingId: string | undefined = input.bookingId;
+    let membershipIdUsed: string | undefined;
+
+    if (input.bookingId) {
+      const bk = draft.bookings.find(
+        (b) => b.id === input.bookingId && b.memberId === visit.memberId && b.status === 'CONFIRMED',
+      );
+      const ses = bk ? draft.sessions.find((s) => s.id === bk.sessionId && s.areaId === area.id) : undefined;
+      if (!bk || !ses) {
+        throw new KinetiqBusinessError('DISCIPLINE_NOT_ALLOWED', undefined, {
+          overrideVi: `Đặt chỗ không hợp lệ cho phân khu ${area.nameVi}.`,
+          overrideEn: `Booking is not valid for zone ${area.nameEn}.`,
+        });
+      }
+      membershipIdUsed = bk.membershipId;
+    } else {
+      const zoneAccessEval = evaluateFacilityAccessEligibility(draft, visit.memberId, {
+        areaId: area.id,
+      });
+      if (!zoneAccessEval.allowed || !zoneAccessEval.selectedMembership) {
+        const nowMs = parseMs(draft.demoClockIso);
+        const matchingBk = draft.bookings.find((b) => {
+          if (b.memberId !== visit.memberId || b.status !== 'CONFIRMED') return false;
+          const ses = draft.sessions.find((s) => s.id === b.sessionId && s.areaId === area.id);
+          if (!ses || ses.status !== 'PUBLISHED') return false;
+          return (
+            nowMs >= parseMs(addMinutesIso(ses.startTime, -45)) &&
+            nowMs <= parseMs(ses.endTime)
+          );
+        });
+        if (!matchingBk) {
+          const first = zoneAccessEval.reasons[0];
+          throw new KinetiqBusinessError(first?.code ?? 'DISCIPLINE_NOT_ALLOWED', first?.messageVi, {
+            overrideVi: first?.messageVi,
+            overrideEn: first?.messageEn,
+          });
+        }
+        matchedBookingId = matchingBk.id;
+        membershipIdUsed = matchingBk.membershipId;
+      } else {
+        membershipIdUsed = zoneAccessEval.selectedMembership.id;
+      }
+    }
+
+    const za: ZoneAccess = {
+      id: uid('zna'),
+      visitId: visit.id,
+      memberId: visit.memberId,
+      areaId: area.id,
+      disciplineId: area.supportedDisciplineIds[0],
+      membershipIdUsed,
+      bookingId: matchedBookingId,
+      enteredAt: draft.demoClockIso,
+      status: 'IN_ZONE',
+    };
+    draft.zoneAccesses.unshift(za);
+    this.addAudit(draft, auth, 'ZONE_ENTERED', 'ZoneAccess', za.id, undefined, area.code, visit.memberId);
+    this.commit(draft);
+    return za;
+  }
+
+  exitZone(actor: UserAccount | null, zoneAccessId: string): ZoneAccess {
+    const auth = assertCapability(actor, 'CHECK_IN_FACILITY');
+    const draft = cloneState(this.state);
+    const za = draft.zoneAccesses.find((z) => z.id === zoneAccessId);
+    if (!za) throw new KinetiqBusinessError('NOT_FOUND');
+    if (za.status === 'EXITED') return za;
+    za.status = 'EXITED';
+    za.exitedAt = draft.demoClockIso;
+    this.addAudit(draft, auth, 'ZONE_EXITED', 'ZoneAccess', za.id, 'IN_ZONE', 'EXITED');
+    this.commit(draft);
+    return za;
   }
 
   checkOutMember(actor: UserAccount | null, visitId: string): FacilityVisit {
@@ -2130,9 +2630,101 @@ export class KinetiqServiceGateway {
     }
     visit.status = 'CHECKED_OUT';
     visit.checkedOutAt = draft.demoClockIso;
+    draft.zoneAccesses
+      .filter((z) => z.visitId === visit.id && z.status !== 'EXITED')
+      .forEach((z) => {
+        z.status = 'EXITED';
+        z.exitedAt = draft.demoClockIso;
+      });
     this.addAudit(draft, auth, 'FACILITY_CHECK_OUT', 'FacilityVisit', visit.id, 'IN_FACILITY', 'CHECKED_OUT');
     this.commit(draft);
     return visit;
+  }
+
+  private settleBookingAttendance(
+    draft: KinetiqDatabaseState,
+    booking: Booking,
+    session: ClassSession,
+    status: Extract<AttendanceStatus, 'PRESENT' | 'ABSENT' | 'EXCUSED_ABSENCE' | 'NO_SHOW'>,
+    actor: UserAccount,
+    note?: string,
+  ): void {
+    const bucket = draft.creditBuckets.find((b) => b.id === booking.bucketId);
+    const res = draft.creditReservations.find((r) => r.id === booking.creditReservationId);
+    const ms = draft.memberships.find((m) => m.id === booking.membershipId);
+    const prevStatus = booking.status;
+
+    booking.attendanceStatus = status;
+    booking.attendanceMarkedAt = draft.demoClockIso;
+    booking.attendanceMarkedByStaffId = actor.staffId ?? actor.id;
+    booking.version += 1;
+
+    if (status === 'PRESENT') {
+      booking.status = 'ATTENDED';
+      if (bucket) {
+        consumeReservedCredit({
+          bucket,
+          reservation: res,
+          bookingId: booking.id,
+          actorId: actor.id,
+          reason: `Attendance confirmed (${session.titleEn})`,
+          nowIso: draft.demoClockIso,
+          transactions: draft.entitlementTransactions,
+        });
+      }
+    } else if (status === 'NO_SHOW' || status === 'ABSENT') {
+      booking.status = 'NO_SHOW';
+      booking.attendanceStatus = 'NO_SHOW';
+      if (bucket) {
+        const shouldForfeit = ms?.policySnapshot.noShowForfeitsCredit ?? true;
+        if (shouldForfeit) {
+          forfeitReservedCredit({
+            bucket,
+            reservation: res,
+            bookingId: booking.id,
+            actorId: actor.id,
+            reason: `No-show forfeiture (${session.titleEn})`,
+            nowIso: draft.demoClockIso,
+            transactions: draft.entitlementTransactions,
+          });
+        } else {
+          releaseReservedCredit({
+            bucket,
+            reservation: res,
+            bookingId: booking.id,
+            actorId: actor.id,
+            reason: `No-show without forfeiture credit release (${session.titleEn})`,
+            nowIso: draft.demoClockIso,
+            transactions: draft.entitlementTransactions,
+          });
+        }
+      }
+    } else if (status === 'EXCUSED_ABSENCE') {
+      booking.status = 'EXCUSED_ABSENCE';
+      if (bucket) {
+        releaseReservedCredit({
+          bucket,
+          reservation: res,
+          bookingId: booking.id,
+          actorId: actor.id,
+          reason: `Excused absence credit release (${note ?? 'justified'})`,
+          nowIso: draft.demoClockIso,
+          transactions: draft.entitlementTransactions,
+        });
+      }
+    }
+
+    draft.attendanceRecords.unshift({
+      id: uid('att'),
+      bookingId: booking.id,
+      sessionId: session.id,
+      memberId: booking.memberId,
+      trainerStaffId: actor.staffId ?? actor.id,
+      status: booking.attendanceStatus,
+      markedAt: draft.demoClockIso,
+      note,
+    });
+    this.addAudit(draft, actor, 'ATTENDANCE_MARKED', 'Booking', booking.id, prevStatus, booking.status, note);
   }
 
   // Trainer Attendance (DEMO-13, DEMO-14, DEMO-17)
@@ -2150,7 +2742,6 @@ export class KinetiqServiceGateway {
     const session = draft.sessions.find((s) => s.id === booking.sessionId);
     if (!session) throw new KinetiqBusinessError('NOT_FOUND');
 
-    // Enforce trainer assignment boundary (DEMO-17)
     assertTrainerSessionScope(auth, session);
 
     if (session.status === 'CANCELLED' || session.status === 'DRAFT') {
@@ -2173,7 +2764,7 @@ export class KinetiqServiceGateway {
 
     const sameOutcomeAlreadySettled =
       (booking.status === 'ATTENDED' && status === 'PRESENT') ||
-      (booking.status === 'NO_SHOW' && status === 'NO_SHOW') ||
+      (booking.status === 'NO_SHOW' && (status === 'NO_SHOW' || status === 'ABSENT')) ||
       (booking.status === 'EXCUSED_ABSENCE' && status === 'EXCUSED_ABSENCE');
     if (sameOutcomeAlreadySettled) {
       return booking;
@@ -2186,7 +2777,6 @@ export class KinetiqServiceGateway {
       });
     }
 
-    // Enforce attendance time window
     const nowMs = parseMs(draft.demoClockIso);
     const openMs = parseMs(addMinutesIso(session.startTime, -draft.settings.attendanceOpenBeforeMinutes));
     if (nowMs < openMs) {
@@ -2197,63 +2787,67 @@ export class KinetiqServiceGateway {
     }
 
     const noShowEligibleMs = parseMs(addMinutesIso(session.startTime, draft.settings.noShowFinalizeAfterMinutes));
-    if (status === 'NO_SHOW' && nowMs < noShowEligibleMs) {
+    if ((status === 'NO_SHOW' || status === 'ABSENT') && nowMs < noShowEligibleMs) {
       throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
         overrideVi: `Chỉ có thể chốt Vắng mặt (No-show) sau khi lớp bắt đầu ${draft.settings.noShowFinalizeAfterMinutes} phút.`,
         overrideEn: `No-show can be finalized ${draft.settings.noShowFinalizeAfterMinutes} minutes after session start.`,
       });
     }
 
-    const bucket = draft.creditBuckets.find((b) => b.id === booking.bucketId);
-    const res = draft.creditReservations.find((r) => r.id === booking.creditReservationId);
-    const ms = draft.memberships.find((m) => m.id === booking.membershipId);
+    this.settleBookingAttendance(draft, booking, session, status, auth, note);
+    this.commit(draft);
+    return booking;
+  }
+
+  correctBookingAttendance(
+    actor: UserAccount | null,
+    bookingId: string,
+    targetStatus: 'PRESENT' | 'EXCUSED_ABSENCE',
+    reason: string,
+  ): Booking {
+    const auth = assertCapability(actor, 'ADJUST_CREDITS');
+    if (!reason.trim()) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Vui lòng nhập lý do đính chính kết quả điểm danh.',
+        overrideEn: 'Mandatory reason required for attendance correction.',
+      });
+    }
+    const draft = cloneState(this.state);
+    const booking = draft.bookings.find((b) => b.id === bookingId);
+    if (!booking) throw new KinetiqBusinessError('NOT_FOUND');
+    const session = draft.sessions.find((s) => s.id === booking.sessionId);
+    if (!session) throw new KinetiqBusinessError('NOT_FOUND');
+
+    if (booking.status !== 'NO_SHOW' && booking.status !== 'ATTENDED' && booking.status !== 'EXCUSED_ABSENCE') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Chỉ áp dụng đính chính cho đặt chỗ đã chốt điểm danh.',
+        overrideEn: 'Correction only applies to settled attendance bookings.',
+      });
+    }
 
     const prevStatus = booking.status;
-    booking.attendanceStatus = status;
+    const bucket = draft.creditBuckets.find((b) => b.id === booking.bucketId);
+    const res = draft.creditReservations.find((r) => r.id === booking.creditReservationId);
+    const prevWasDeducted = prevStatus === 'ATTENDED' || (prevStatus === 'NO_SHOW' && res?.status === 'FORFEITED');
+    const targetIsDeducted = targetStatus === 'PRESENT';
+
+    if (bucket && bucket.model !== 'UNLIMITED' && prevWasDeducted !== targetIsDeducted) {
+      const delta = targetIsDeducted ? -1 : 1;
+      adjustBucketCredits({
+        bucket,
+        delta,
+        actorId: auth.id,
+        reason: `Attendance correction (${prevStatus} -> ${targetStatus}): ${reason.trim()}`,
+        nowIso: draft.demoClockIso,
+        transactions: draft.entitlementTransactions,
+      });
+    }
+
+    booking.status = targetStatus === 'PRESENT' ? 'ATTENDED' : 'EXCUSED_ABSENCE';
+    booking.attendanceStatus = targetStatus;
     booking.attendanceMarkedAt = draft.demoClockIso;
     booking.attendanceMarkedByStaffId = auth.staffId ?? auth.id;
     booking.version += 1;
-
-    if (status === 'PRESENT') {
-      booking.status = 'ATTENDED';
-      if (bucket) {
-        consumeReservedCredit({
-          bucket,
-          reservation: res,
-          bookingId: booking.id,
-          actorId: auth.id,
-          reason: `Attendance confirmed (${session.titleEn})`,
-          nowIso: draft.demoClockIso,
-          transactions: draft.entitlementTransactions,
-        });
-      }
-    } else if (status === 'NO_SHOW') {
-      booking.status = 'NO_SHOW';
-      if (bucket && (ms?.policySnapshot.noShowForfeitsCredit ?? true)) {
-        forfeitReservedCredit({
-          bucket,
-          reservation: res,
-          bookingId: booking.id,
-          actorId: auth.id,
-          reason: `No-show forfeiture (${session.titleEn})`,
-          nowIso: draft.demoClockIso,
-          transactions: draft.entitlementTransactions,
-        });
-      }
-    } else if (status === 'EXCUSED_ABSENCE') {
-      booking.status = 'EXCUSED_ABSENCE';
-      if (bucket) {
-        releaseReservedCredit({
-          bucket,
-          reservation: res,
-          bookingId: booking.id,
-          actorId: auth.id,
-          reason: `Excused absence credit release (${note ?? 'justified'})`,
-          nowIso: draft.demoClockIso,
-          transactions: draft.entitlementTransactions,
-        });
-      }
-    }
 
     draft.attendanceRecords.unshift({
       id: uid('att'),
@@ -2261,12 +2855,11 @@ export class KinetiqServiceGateway {
       sessionId: session.id,
       memberId: booking.memberId,
       trainerStaffId: auth.staffId ?? auth.id,
-      status,
+      status: targetStatus,
       markedAt: draft.demoClockIso,
-      note,
+      note: `Corrected from ${prevStatus}: ${reason.trim()}`,
     });
-
-    this.addAudit(draft, auth, 'ATTENDANCE_MARKED', 'Booking', booking.id, prevStatus, booking.status, note);
+    this.addAudit(draft, auth, 'ATTENDANCE_CORRECTED', 'Booking', booking.id, prevStatus, booking.status, reason);
     this.commit(draft);
     return booking;
   }
@@ -2287,6 +2880,17 @@ export class KinetiqServiceGateway {
     const eq = draft.equipment.find((e) => e.id === equipmentId);
     if (!eq) throw new KinetiqBusinessError('NOT_FOUND');
 
+    const futureSessions = draft.sessions.filter(
+      (s) =>
+        s.status === 'PUBLISHED' &&
+        parseMs(s.startTime) > parseMs(draft.demoClockIso) &&
+        s.allocatedEquipmentIds.includes(eq.id),
+    );
+    // Compute previous operational capacity BEFORE mutating eq.technicalStatus (AUD-20)
+    const prevCaps = new Map<string, number>(
+      futureSessions.map((s) => [s.id, computeEffectiveSessionCapacity(draft, s).effectiveCapacity]),
+    );
+
     const prevTech = eq.technicalStatus;
     eq.technicalStatus = targetStatus;
     eq.notes = description;
@@ -2298,6 +2902,19 @@ export class KinetiqServiceGateway {
         .forEach((m) => {
           m.status = 'RESOLVED';
           m.resolvedAt = draft.demoClockIso;
+        });
+      draft.sessions
+        .filter(
+          (s) =>
+            s.status === 'PUBLISHED' &&
+            s.areaId === eq.areaId &&
+            parseMs(s.startTime) > parseMs(draft.demoClockIso),
+        )
+        .forEach((ses) => {
+          if (!ses.allocatedEquipmentIds.includes(eq.id)) {
+            ses.allocatedEquipmentIds.push(eq.id);
+          }
+          this.evaluateWaitlistQueue(draft, ses.id);
         });
       this.addAudit(draft, auth, 'EQUIPMENT_RESTORED', 'EquipmentItem', eq.id, prevTech, 'OPERATIONAL', description);
       this.commit(draft);
@@ -2317,16 +2934,9 @@ export class KinetiqServiceGateway {
     draft.maintenanceOrders.unshift(workOrder);
 
     const impactCases: MaintenanceImpactCase[] = [];
-    const futureSessions = draft.sessions.filter(
-      (s) =>
-        s.status === 'PUBLISHED' &&
-        parseMs(s.startTime) > parseMs(draft.demoClockIso) &&
-        s.allocatedEquipmentIds.includes(eq.id),
-    );
 
     for (const ses of futureSessions) {
-      const prevCap = computeEffectiveSessionCapacity(draft, ses).effectiveCapacity;
-      // Remove offline equipment from session
+      const prevCap = prevCaps.get(ses.id) ?? computeEffectiveSessionCapacity(draft, ses).effectiveCapacity;
       ses.allocatedEquipmentIds = ses.allocatedEquipmentIds.filter((id) => id !== eq.id);
       const newCap = computeEffectiveSessionCapacity(draft, ses).effectiveCapacity;
 
@@ -2342,15 +2952,81 @@ export class KinetiqServiceGateway {
       );
       const freeSpareUnits = operationalAlternatives.filter((e) => !usedAfterRemoval.has(e.id));
 
+      const holdsOnUnit = draft.bookingHolds.filter(
+        (h) => h.sessionId === ses.id && h.status === 'ACTIVE' && h.allocatedEquipmentId === eq.id,
+      );
+      for (const h of holdsOnUnit) {
+        const currentUsed = new Set([
+          ...usedAfterRemoval,
+          ...draft.bookingHolds
+            .filter((x) => x.sessionId === ses.id && x.status === 'ACTIVE' && x.id !== h.id && x.allocatedEquipmentId)
+            .map((x) => x.allocatedEquipmentId!),
+        ]);
+        const holdSpare = operationalAlternatives.find((e) => !currentUsed.has(e.id));
+        if (holdSpare && confirmedBookings.length < newCap) {
+          h.allocatedEquipmentId = holdSpare.id;
+        } else {
+          h.status = 'RELEASED';
+          const linkedOffer = draft.waitlistOffers.find((o) => o.holdId === h.id && o.status === 'PENDING');
+          if (linkedOffer) {
+            linkedOffer.status = 'CANCELLED';
+            const wl = draft.waitlistEntries.find((w) => w.id === linkedOffer.waitlistEntryId);
+            if (wl && wl.status === 'OFFERED') wl.status = 'WAITING';
+            this.addNotification(draft, {
+              recipientActorId: this.findMemberAccountId(draft, h.memberId),
+              category: 'WAITLIST',
+              titleVi: `Tạm thu hồi giữ chỗ lớp ${ses.titleVi} do bảo trì thiết bị`,
+              titleEn: `Waitlist Hold Released Due to Equipment Maintenance`,
+              bodyVi: `Thiết bị ${eq.code} tạm dừng để bảo trì; bạn được giữ vị trí ưu tiên trên danh sách chờ.`,
+              bodyEn: `Equipment ${eq.code} entered maintenance; your FIFO waitlist position has been preserved.`,
+              linkTo: '/member/waitlist',
+            });
+          }
+        }
+      }
+
+      // Also release any remaining ACTIVE holds that exceed the reduced capacity (AUD-09)
+      const activeHoldsLeft = draft.bookingHolds.filter(
+        (h) => h.sessionId === ses.id && h.status === 'ACTIVE',
+      );
+      let excessSlots = Math.max(0, confirmedBookings.length + activeHoldsLeft.length - newCap);
+      for (const h of activeHoldsLeft) {
+        if (excessSlots <= 0) break;
+        h.status = 'RELEASED';
+        excessSlots -= 1;
+        const linkedOffer = draft.waitlistOffers.find((o) => o.holdId === h.id && o.status === 'PENDING');
+        if (linkedOffer) {
+          linkedOffer.status = 'CANCELLED';
+          const wl = draft.waitlistEntries.find((w) => w.id === linkedOffer.waitlistEntryId);
+          if (wl && wl.status === 'OFFERED') wl.status = 'WAITING';
+          this.addNotification(draft, {
+            recipientActorId: this.findMemberAccountId(draft, h.memberId),
+            category: 'WAITLIST',
+            titleVi: `Tạm thu hồi giữ chỗ lớp ${ses.titleVi} do bảo trì thiết bị`,
+            titleEn: `Waitlist Hold Released Due to Equipment Maintenance`,
+            bodyVi: `Công suất lớp giảm xuống ${newCap} sau bảo trì ${eq.code}; bạn được giữ vị trí ưu tiên trên danh sách chờ.`,
+            bodyEn: `Session capacity dropped to ${newCap} after ${eq.code} maintenance; your waitlist position has been preserved.`,
+            linkTo: '/member/waitlist',
+          });
+        }
+      }
+
       let reassigned = 0;
       const unresolvedBookingIds: string[] = [];
 
       for (const bk of impactedOnThisUnit) {
-        const spare = freeSpareUnits.shift();
+        const holdUsed = new Set(
+          draft.bookingHolds
+            .filter((x) => x.sessionId === ses.id && x.status === 'ACTIVE' && x.allocatedEquipmentId)
+            .map((x) => x.allocatedEquipmentId!),
+        );
+        const spareIdx = freeSpareUnits.findIndex((e) => !holdUsed.has(e.id));
+        const spare = spareIdx >= 0 ? freeSpareUnits.splice(spareIdx, 1)[0] : undefined;
         if (spare) {
           bk.allocatedEquipmentId = spare.id;
           reassigned += 1;
         } else {
+          bk.allocatedEquipmentId = undefined;
           unresolvedBookingIds.push(bk.id);
         }
       }
@@ -2405,6 +3081,12 @@ export class KinetiqServiceGateway {
     const c = draft.maintenanceImpactCases.find((m) => m.id === caseId);
     if (!c) throw new KinetiqBusinessError('NOT_FOUND');
 
+    if (c.resolutionStatus !== 'PENDING_MANAGER_DECISION' && c.resolutionStatus !== 'REASSIGNED') {
+      return c;
+    }
+
+    const ses = draft.sessions.find((s) => s.id === c.sessionId);
+
     if (action === 'CANCEL_EXCESS_BOOKINGS') {
       for (const bId of c.impactedBookingIds) {
         const bk = draft.bookings.find((b) => b.id === bId && b.status === 'CONFIRMED');
@@ -2437,6 +3119,22 @@ export class KinetiqServiceGateway {
       }
       c.resolutionStatus = 'PARTIAL_CANCELLED';
     } else {
+      if (ses) {
+        const cap = computeEffectiveSessionCapacity(draft, ses);
+        const invalidAssigned = draft.bookings.some(
+          (b) =>
+            b.sessionId === ses.id &&
+            b.status === 'CONFIRMED' &&
+            b.allocatedEquipmentId &&
+            draft.equipment.find((e) => e.id === b.allocatedEquipmentId)?.technicalStatus !== 'OPERATIONAL',
+        );
+        if (cap.confirmedBookings > cap.effectiveCapacity || invalidAssigned) {
+          throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+            overrideVi: `Chưa thể đánh dấu hoàn tất: còn ${cap.confirmedBookings}/${cap.effectiveCapacity} đặt chỗ hoặc thiết bị hỏng chưa được xử lý.`,
+            overrideEn: `Cannot mark resolved: ${cap.confirmedBookings}/${cap.effectiveCapacity} bookings exceed effective capacity or reference non-operational equipment.`,
+          });
+        }
+      }
       c.resolutionStatus = 'RESOLVED';
     }
 
@@ -2477,6 +3175,13 @@ export class KinetiqServiceGateway {
       throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
         overrideVi: 'Vui lòng nhập lý do hoàn tiền.',
         overrideEn: 'Refund reason is required.',
+      });
+    }
+
+    if (!Number.isSafeInteger(input.amountVnd) || input.amountVnd <= 0) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Số tiền hoàn phải là số nguyên dương (VND).',
+        overrideEn: 'Refund amount must be a positive safe integer in VND.',
       });
     }
 
@@ -2597,23 +3302,135 @@ export class KinetiqServiceGateway {
   // 5. NOTIFICATIONS, DEMO CLOCK & DETERMINISTIC TIME ENGINE
   // =========================================================================
 
-  markNotificationRead(notificationId: string): void {
+  markNotificationRead(actor: UserAccount | null, notificationId: string): void {
+    const auth = actor && actor.status === 'ACTIVE' ? actor : null;
+    if (!auth) throw new KinetiqBusinessError('PERMISSION_DENIED');
     const draft = cloneState(this.state);
     const n = draft.notifications.find((item) => item.id === notificationId);
-    if (n) {
-      n.isRead = true;
-      this.commit(draft);
+    if (!n) throw new KinetiqBusinessError('NOT_FOUND');
+
+    const roleRecipient =
+      auth.role === 'MANAGER'
+        ? 'acc_manager'
+        : auth.role === 'RECEPTIONIST'
+          ? 'acc_reception'
+          : auth.role === 'ACCOUNTANT'
+            ? 'acc_finance'
+            : auth.role === 'SYSTEM_ADMIN'
+              ? 'acc_admin'
+              : auth.id;
+    if (
+      n.recipientActorId !== auth.id &&
+      n.recipientActorId !== roleRecipient &&
+      n.recipientActorId !== 'ALL'
+    ) {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Không thể thay đổi trạng thái thông báo của người dùng khác.',
+        overrideEn: 'Cannot mutate notifications owned by another user.',
+      });
     }
+    n.isRead = true;
+    this.commit(draft);
   }
 
-  markAllNotificationsRead(actorId: string): void {
+  markAllNotificationsRead(actor: UserAccount | null): void {
+    const auth = actor && actor.status === 'ACTIVE' ? actor : null;
+    if (!auth) throw new KinetiqBusinessError('PERMISSION_DENIED');
+    const roleRecipient =
+      auth.role === 'MANAGER'
+        ? 'acc_manager'
+        : auth.role === 'RECEPTIONIST'
+          ? 'acc_reception'
+          : auth.role === 'ACCOUNTANT'
+            ? 'acc_finance'
+            : auth.role === 'SYSTEM_ADMIN'
+              ? 'acc_admin'
+              : auth.id;
     const draft = cloneState(this.state);
     draft.notifications
-      .filter((n) => n.recipientActorId === actorId || n.recipientActorId === 'ALL')
+      .filter(
+        (n) =>
+          n.recipientActorId === auth.id ||
+          n.recipientActorId === roleRecipient ||
+          n.recipientActorId === 'ALL',
+      )
       .forEach((n) => {
         n.isRead = true;
       });
     this.commit(draft);
+  }
+
+  updateDiscipline(
+    actor: UserAccount | null,
+    disciplineId: string,
+    patch: Partial<Pick<Discipline, 'nameVi' | 'nameEn' | 'isActive'>>,
+  ): Discipline {
+    const auth = assertCapability(actor, 'EDIT_PLANS');
+    const draft = cloneState(this.state);
+    const d = draft.disciplines.find((item) => item.id === disciplineId);
+    if (!d) throw new KinetiqBusinessError('NOT_FOUND');
+    const prev = String(d.isActive);
+    Object.assign(d, patch);
+    this.addAudit(draft, auth, 'DISCIPLINE_UPDATED', 'Discipline', d.id, prev, String(d.isActive));
+    this.commit(draft);
+    return d;
+  }
+
+  updateServiceOffering(
+    actor: UserAccount | null,
+    serviceId: string,
+    patch: Partial<Pick<ServiceOffering, 'durationMinutes' | 'cleaningBufferMinutes' | 'defaultCapacity' | 'isActive'>>,
+  ): ServiceOffering {
+    const auth = assertCapability(actor, 'EDIT_PLANS');
+    if (patch.durationMinutes !== undefined && (!Number.isInteger(patch.durationMinutes) || patch.durationMinutes <= 0)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR');
+    }
+    if (patch.defaultCapacity !== undefined && (!Number.isInteger(patch.defaultCapacity) || patch.defaultCapacity <= 0)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR');
+    }
+    const draft = cloneState(this.state);
+    const srv = draft.services.find((s) => s.id === serviceId);
+    if (!srv) throw new KinetiqBusinessError('NOT_FOUND');
+    Object.assign(srv, patch);
+    this.addAudit(draft, auth, 'SERVICE_UPDATED', 'ServiceOffering', srv.id);
+    this.commit(draft);
+    return srv;
+  }
+
+  updateAccountStatus(
+    actor: UserAccount | null,
+    accountId: string,
+    status: UserAccount['status'],
+  ): UserAccount {
+    const auth = assertCapability(actor, 'MANAGE_SYSTEM');
+    const draft = cloneState(this.state);
+    const acc = draft.accounts.find((a) => a.id === accountId);
+    if (!acc) throw new KinetiqBusinessError('NOT_FOUND');
+    const prev = acc.status;
+    acc.status = status;
+    if (acc.staffId) {
+      const st = draft.staff.find((s) => s.id === acc.staffId);
+      if (st) st.status = status;
+    }
+    this.addAudit(draft, auth, 'ACCOUNT_STATUS_UPDATED', 'UserAccount', acc.id, prev, status);
+    this.commit(draft);
+    return acc;
+  }
+
+  createFacilityClosure(
+    actor: UserAccount | null,
+    input: Omit<FacilityClosure, 'id'>,
+  ): FacilityClosure {
+    const auth = assertCapability(actor, 'MANAGE_SCHEDULE');
+    if (parseMs(input.endTime) <= parseMs(input.startTime)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR');
+    }
+    const draft = cloneState(this.state);
+    const closure: FacilityClosure = { id: uid('cls'), ...input };
+    draft.closures.unshift(closure);
+    this.addAudit(draft, auth, 'FACILITY_CLOSURE_CREATED', 'FacilityClosure', closure.id, undefined, input.titleEn);
+    this.commit(draft);
+    return closure;
   }
 
   advanceDemoClock(actor: UserAccount | null, minutesDelta: number): KinetiqDatabaseState {
@@ -2637,7 +3454,7 @@ export class KinetiqServiceGateway {
       this.expireSingleOffer(draft, offer);
     }
 
-    // 2. Auto-complete past sessions & finalize unresolved bookings after 2h post-class grace window
+    // 2. Auto-complete past sessions & finalize unresolved bookings (PENDING + unconfirmed ARRIVED) using unified settlement
     for (const ses of draft.sessions) {
       if (ses.status === 'PUBLISHED' && parseMs(ses.endTime) + 120 * 60_000 < nowMs) {
         ses.status = 'COMPLETED';
@@ -2646,38 +3463,35 @@ export class KinetiqServiceGateway {
         );
         if (nowMs >= noShowCutoff) {
           const unresolved = draft.bookings.filter(
-            (b) => b.sessionId === ses.id && b.status === 'CONFIRMED' && b.attendanceStatus === 'PENDING',
+            (b) =>
+              b.sessionId === ses.id &&
+              b.status === 'CONFIRMED' &&
+              (b.attendanceStatus === 'PENDING' || b.attendanceStatus === 'ARRIVED'),
           );
           for (const bk of unresolved) {
-            bk.status = 'NO_SHOW';
-            bk.attendanceStatus = 'NO_SHOW';
-            bk.attendanceMarkedAt = draft.demoClockIso;
-            const bucket = draft.creditBuckets.find((b) => b.id === bk.bucketId);
-            const res = draft.creditReservations.find((r) => r.id === bk.creditReservationId);
-            if (bucket) {
-              forfeitReservedCredit({
-                bucket,
-                reservation: res,
-                bookingId: bk.id,
-                actorId: auth.id,
-                reason: 'Auto-finalized no-show on session completion',
-                nowIso: draft.demoClockIso,
-                transactions: draft.entitlementTransactions,
-              });
-            }
+            this.settleBookingAttendance(
+              draft,
+              bk,
+              ses,
+              'NO_SHOW',
+              auth,
+              bk.attendanceStatus === 'ARRIVED'
+                ? 'Auto-finalized NO_SHOW (arrival recorded without trainer PRESENT confirmation)'
+                : 'Auto-finalized NO_SHOW on session completion',
+            );
           }
         }
       }
     }
 
-    // 3. Scheduled Membership Activation & Idempotent Membership Expiry
+    // 3. Scheduled Membership Activation & Idempotent Membership Expiry (handles jumps past both start & end!)
     for (const ms of draft.memberships) {
       if (ms.status === 'SCHEDULED' && parseMs(ms.startsAt) <= nowMs && nowMs <= parseMs(ms.endsAt)) {
         ms.status = 'ACTIVE';
         this.addAudit(draft, auth, 'MEMBERSHIP_AUTO_ACTIVATED', 'Membership', ms.id, 'SCHEDULED', 'ACTIVE');
       }
-      if (ms.status === 'ACTIVE' && parseMs(ms.endsAt) < nowMs) {
-        // Release any unfinalized/future confirmed bookings backed by this expiring membership first
+      if ((ms.status === 'ACTIVE' || ms.status === 'SCHEDULED') && parseMs(ms.endsAt) < nowMs) {
+        const prevMsStatus = ms.status;
         const remainingConfirmed = draft.bookings.filter(
           (b) => b.membershipId === ms.id && b.status === 'CONFIRMED',
         );
@@ -2710,7 +3524,7 @@ export class KinetiqServiceGateway {
               transactions: draft.entitlementTransactions,
             }),
           );
-        this.addAudit(draft, auth, 'MEMBERSHIP_AUTO_EXPIRED', 'Membership', ms.id, 'ACTIVE', 'EXPIRED');
+        this.addAudit(draft, auth, 'MEMBERSHIP_AUTO_EXPIRED', 'Membership', ms.id, prevMsStatus, 'EXPIRED');
       }
     }
 
@@ -2719,7 +3533,7 @@ export class KinetiqServiceGateway {
   }
 
   syncDemoClockToNow(actor: UserAccount | null): KinetiqDatabaseState {
-    const auth = assertCapability(actor, 'CONTROL_DEMO_CLOCK');
+    assertCapability(actor, 'CONTROL_DEMO_CLOCK');
     const draft = cloneState(this.state);
     const now = new Date();
     const parts = new Intl.DateTimeFormat('en-CA', {
@@ -2739,13 +3553,14 @@ export class KinetiqServiceGateway {
       }, {});
     const vnIso = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}+07:00`;
     const deltaMinutes = Math.round((parseMs(vnIso) - parseMs(draft.demoClockIso)) / 60_000);
-    if (deltaMinutes > 0) {
-      return this.advanceDemoClock(actor, deltaMinutes);
+    if (deltaMinutes < 0) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: `Giờ thực (${vnIso.slice(0, 16)}) sớm hơn DemoClock hiện tại (${draft.demoClockIso.slice(0, 16)}). Không hỗ trợ tua ngược để bảo toàn sổ cái; hãy dùng Khôi phục dữ liệu mẫu hoặc Nạp Snapshot.`,
+        overrideEn: `Real wall-clock time (${vnIso.slice(0, 16)}) is earlier than DemoClock (${draft.demoClockIso.slice(0, 16)}). Monotonic time prevents backwards rollback; use Reset Demo Data or Snapshot Restore.`,
+      });
     }
-    const prev = draft.demoClockIso;
-    draft.demoClockIso = vnIso;
-    this.addAudit(draft, auth, 'DEMO_CLOCK_SYNCED_NOW', 'DemoClock', 'clock', prev, vnIso);
-    return this.commit(draft);
+    if (deltaMinutes === 0) return this.state;
+    return this.advanceDemoClock(actor, deltaMinutes);
   }
 
   resetToSeed(actor: UserAccount | null): KinetiqDatabaseState {

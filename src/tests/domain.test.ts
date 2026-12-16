@@ -367,7 +367,9 @@ describe('KINETIQ Domain Invariants & 20 End-to-End Business Assertions', () => 
     expect(resumed.status).toBe('ACTIVE');
     expect(resumed.endsAt > endsBefore).toBe(true);
 
-    const synced = gw.syncDemoClockToNow(adm);
+    const freshGw = new KinetiqServiceGateway();
+    const freshAdm = actor(freshGw, 'admin@kinetiq.demo');
+    const synced = freshGw.syncDemoClockToNow(freshAdm);
     expect(synced.demoClockIso).toContain('+07:00');
   });
 

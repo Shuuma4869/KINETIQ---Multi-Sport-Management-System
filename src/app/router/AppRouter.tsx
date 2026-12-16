@@ -10,7 +10,6 @@ import { ProtectedRoute } from './RouteGuards';
 import { HomePage } from '../../pages/public/HomePage';
 
 function lazyNamed<
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   T extends Record<string, any>,
   K extends keyof T,
 >(loader: () => Promise<T>, exportName: K) {

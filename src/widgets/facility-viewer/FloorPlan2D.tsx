@@ -1,12 +1,9 @@
-import React from 'react';
-import {
-  EquipmentItem,
-  Locale,
-  TrainingArea,
-} from '../../domains/shared/types';
+import React, { useState } from 'react';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
-import { useKinetiqStore } from '../../shared/api/clientStore';
+import { computeSpatialAreaMetrics, SpatialOverlayMode } from '../../domains/reporting/spatialAnalytics';
 import { formatDisplayTime, parseMs } from '../../domains/shared/time';
+import { EquipmentItem, Locale, TrainingArea } from '../../domains/shared/types';
+import { useKinetiqStore } from '../../shared/api/clientStore';
 
 interface FloorPlan2DProps {
   selectedAreaId: string | null;
@@ -14,6 +11,7 @@ interface FloorPlan2DProps {
   onSelectArea: (area: TrainingArea) => void;
   onSelectEquipment: (eq: EquipmentItem) => void;
   showHeatmap: boolean;
+  overlayMode: SpatialOverlayMode;
   locale: Locale;
 }
 
@@ -23,9 +21,11 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
   onSelectArea,
   onSelectEquipment,
   showHeatmap,
+  overlayMode,
   locale,
 }) => {
   const { db } = useKinetiqStore();
+  const [zoomPct, setZoomPct] = useState<100 | 125 | 150>(100);
   const nowMs = parseMs(db.demoClockIso);
 
   const areaStats = (area: TrainingArea) => {
@@ -42,25 +42,40 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
 
     const sessionRef = activeSession ?? nextSession;
     const cap = sessionRef ? computeEffectiveSessionCapacity(db, sessionRef) : null;
-    const occupancyRatio = cap && cap.effectiveCapacity > 0 ? cap.confirmedBookings / cap.effectiveCapacity : 0.35;
+    const spatialMetric = computeSpatialAreaMetrics(db, area, overlayMode);
 
-    return { activeSession, nextSession, cap, occupancyRatio };
+    return { activeSession, nextSession, cap, spatialMetric };
   };
 
   return (
-    <div className="w-full bg-white border border-[#E2E4E8] rounded-[14px] p-4 sm:p-5">
+    <div className="w-full bg-white border border-[#E2E4E8] rounded-[16px] p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
-          <p className="font-mono-tabular text-[11px] uppercase tracking-widest text-[#686D76]">
+          <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
             {locale === 'vi' ? 'MẶT BẰNG KIẾN TRÚC 2D · ~850 m²' : '2D ARCHITECTURAL FLOORPLAN · ~850 m²'}
           </p>
-          <p className="text-xs text-[#686D76]">
+          <p className="text-xs sm:text-sm text-[#686D76]">
             {locale === 'vi'
               ? 'Nhấp vào phân khu hoặc từng máy tập (REF-01..08) để kiểm tra tình trạng kỹ thuật và đặt chỗ.'
               : 'Select any training zone or station (REF-01..08) to inspect technical readiness and capacity.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#686D76]">
+
+        <div className="flex flex-wrap items-center gap-3 text-xs text-[#686D76]">
+          <div className="inline-flex items-center border border-[#E2E4E8] rounded-[8px] p-0.5 bg-[#F7F8FA]">
+            {([100, 125, 150] as const).map((pct) => (
+              <button
+                key={pct}
+                type="button"
+                onClick={() => setZoomPct(pct)}
+                className={`px-2 py-1 rounded-[6px] font-mono-tabular text-[11px] font-semibold cursor-pointer ${
+                  zoomPct === pct ? 'bg-[#17181C] text-white' : 'text-[#686D76] hover:text-[#17181C]'
+                }`}
+              >
+                {pct}%
+              </button>
+            ))}
+          </div>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-[#15803D]" />
             {locale === 'vi' ? 'Vận hành tốt' : 'Operational'}
@@ -79,7 +94,8 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
       <div className="w-full overflow-x-auto">
         <svg
           viewBox="0 0 1000 560"
-          className="w-full min-w-[600px] h-auto select-none bg-[#F7F8FA] rounded-[12px] border border-[#E2E4E8]"
+          style={{ width: `${zoomPct}%`, minWidth: zoomPct === 100 ? '600px' : `${zoomPct * 6}px` }}
+          className="h-auto select-none bg-[#F7F8FA] rounded-[12px] border border-[#E2E4E8] transition-all duration-200"
           role="img"
           aria-label={locale === 'vi' ? 'Sơ đồ 5 phân khu KINETIQ' : 'KINETIQ 5-Zone Floorplan'}
         >
@@ -111,12 +127,7 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
 
             let fill = '#FFFFFF';
             if (showHeatmap) {
-              fill =
-                stats.occupancyRatio >= 0.8
-                  ? '#FFF4D5'
-                  : stats.occupancyRatio >= 0.5
-                    ? '#FFF9E8'
-                    : '#FFFFFF';
+              fill = stats.spatialMetric.colorHex;
             }
             if (isSelected) {
               fill = '#FFFDF5';
@@ -160,30 +171,36 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                 <text x={x + 14} y={y + 30} fill="#17181C" fontSize="12.5" fontWeight="700">
                   {(() => {
                     const name = locale === 'vi' ? area.nameVi : area.nameEn;
-                    const maxNameChars = Math.max(14, Math.floor((w - 100) / 7));
+                    const maxNameChars = Math.max(14, Math.floor((w - 110) / 7));
                     return name.length > maxNameChars ? `${name.slice(0, maxNameChars - 1)}…` : name;
                   })()}
                 </text>
                 <text x={x + 14} y={y + 48} fill="#686D76" fontSize="10.5" fontFamily="monospace">
-                  {area.code} · {area.areaSqm} m² · {locale === 'vi' ? 'Tối đa' : 'Cap'} {area.capacity}
+                  {area.code} · {area.areaSqm} m² ·{' '}
+                  {stats.spatialMetric.hasData
+                    ? `${stats.spatialMetric.numerator}/${stats.spatialMetric.denominator}`
+                    : locale === 'vi'
+                      ? '0 dữ liệu'
+                      : '0'}
                 </text>
 
-                {stats.cap && (
-                  <g>
-                    <rect x={x + w - 74} y={y + 14} width={60} height={22} rx={6} fill="#17181C" />
-                    <text
-                      x={x + w - 44}
-                      y={y + 29}
-                      fill="#FFD43B"
-                      fontSize="10.5"
-                      fontWeight="700"
-                      textAnchor="middle"
-                      fontFamily="monospace"
-                    >
-                      {stats.cap.confirmedBookings}/{stats.cap.effectiveCapacity}
-                    </text>
-                  </g>
-                )}
+                {/* Live overlay metric pill */}
+                <g>
+                  <rect x={x + w - 82} y={y + 14} width={68} height={22} rx={6} fill="#17181C" />
+                  <text
+                    x={x + w - 48}
+                    y={y + 29}
+                    fill="#FFD43B"
+                    fontSize="10.5"
+                    fontWeight="700"
+                    textAnchor="middle"
+                    fontFamily="monospace"
+                  >
+                    {stats.spatialMetric.hasData
+                      ? `${stats.spatialMetric.numerator}/${stats.spatialMetric.denominator}`
+                      : 'N/A'}
+                  </text>
+                </g>
 
                 {(stats.activeSession || stats.nextSession) && (() => {
                   const rawSessionLabel = stats.activeSession

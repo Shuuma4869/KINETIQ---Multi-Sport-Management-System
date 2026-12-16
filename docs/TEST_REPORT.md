@@ -4,9 +4,13 @@
 
 | Check | Command Executed | Outcome | Details |
 | :--- | :--- | :--- | :--- |
-| **TypeScript Static Check** | `npm run typecheck` (`tsc --noEmit`) | **PASS (0 errors)** | Full strict compilation across domain, mock gateway, checkout, 3D viewer, UI & tests |
-| **Vitest Domain & Scenario Suite** | `npm run test` (`vitest run`) | **PASS (18/18 tests, 5.01s)** | All 22 domain/integration assertions + all 24 scenarios (`DEMO-01..DEMO-24`) verified |
-| **Vite Production Bundle** | `npm run build` (`vite build`) | **PASS (built in 2.42s)** | Emitted `dist/index.html`, CSS, bundled JS & copied `src/assets` |
+| **TypeScript Static Check** | `npm run typecheck` (`tsc --noEmit`) | **PASS (0 errors)** | Clean under TypeScript `^5.9.3` across domain, mock gateway, checkout, 3D viewer, UI & tests |
+| **ESLint Quality Gate** | `npm run lint` (`eslint src`) | **PASS (0 errors, 0 warnings)** | Flat config (`eslint.config.js`) with `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks` |
+| **Vitest Domain & Regression Suite** | `npm run test` (`vitest run`) | **PASS (6/6 files, 68/68 tests, ~6.6s)** | All 34 baseline tests (`DEMO-01..DEMO-24`) + 34 Phase 3 audit regression specs (`REG-01..REG-40`) |
+| **Vite Production Bundle** | `npm run build` (`vite build`) | **PASS (built in 530ms)** | `2,819` modules transformed (`index` `735.80 kB`, `ThreeFacilityScene` `578.73 kB`) |
+| **Chrome Headless CDP E2E & Scale** | `npm run test:browser` (`scripts/verify-browser.mjs`) | **PASS (36 assertions, 20 PNGs)** | `0` console/page/network errors; zero horizontal overflow across 13 viewports (`320..3840px`) |
+
+See [`docs/audit/PHASE_3_AUDIT_REMEDIATION.md`](./audit/PHASE_3_AUDIT_REMEDIATION.md) for full `AUD-01..AUD-35` regression mapping.
 
 ---
 

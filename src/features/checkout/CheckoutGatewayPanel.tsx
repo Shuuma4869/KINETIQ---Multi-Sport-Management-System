@@ -63,15 +63,16 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
       : activePlans[2]?.id ?? activePlans[0]?.id ?? '',
   );
 
-  useEffect(() => {
-    if (initialPlanId && activePlans.some((p) => p.id === initialPlanId)) {
-      setSelectedPlanId(initialPlanId);
-    }
-  }, [initialPlanId, activePlans]);
+  const resolvedPlanId =
+    selectedPlanId && activePlans.some((p) => p.id === selectedPlanId)
+      ? selectedPlanId
+      : initialPlanId && activePlans.some((p) => p.id === initialPlanId)
+        ? initialPlanId
+        : activePlans[0]?.id ?? '';
 
   const member = db.members.find((m) => m.id === memberId);
   const plan: MembershipPlan | undefined =
-    activePlans.find((p) => p.id === selectedPlanId) ?? activePlans[0];
+    activePlans.find((p) => p.id === resolvedPlanId) ?? activePlans[0];
   const pv = plan
     ? plan.versions.find((v) => v.id === plan.currentVersionId) ?? plan.versions[plan.versions.length - 1]
     : undefined;
@@ -80,23 +81,27 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
   const [termsAccepted, setTermsAccepted] = useState(true);
   const [gatewayTab, setGatewayTab] = useState<GatewayTab>(posMode ? 'CASH_POS' : 'VIETQR');
 
-  // Unique checkout order token per session
+  // Stable attempt identity (AUD-21): NEVER generate Date.now() on retries of the same attempt!
   const [orderToken, setOrderToken] = useState(
     () => `KNTQ-PAY-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
   );
+  const [attemptSeq, setAttemptSeq] = useState(1);
   const [secondsLeft, setSecondsLeft] = useState(600);
   const [processing, setProcessing] = useState(false);
+  const processingLockRef = React.useRef(false);
 
   // Card / VNPAY state
   const [cardNumber, setCardNumber] = useState('4532 8910 2234 8819');
-  const [cardHolder, setCardHolder] = useState(member?.fullName.toUpperCase() || 'HOANG GIA LINH');
+  const cardHolder = member?.fullName.toUpperCase() || 'HOANG GIA LINH';
   const [cardExpiry, setCardExpiry] = useState('08/29');
   const [cardCvv, setCardCvv] = useState('842');
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('123456');
 
   // POS Cash state
-  const [cashTendered, setCashTendered] = useState<number>(pv?.priceVnd ?? 0);
+  const [cashTenderedOverride, setCashTenderedOverride] = useState<number | null>(null);
+  const cashTendered = cashTenderedOverride ?? (pv?.priceVnd ?? 0);
+  const setCashTendered = (val: number) => setCashTenderedOverride(val);
 
   // Outcome state
   const [gatewayError, setGatewayError] = useState<string | null>(null);
@@ -106,16 +111,6 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
     payment: PaymentTransaction;
   } | null>(null);
 
-  useEffect(() => {
-    if (pv) setCashTendered(pv.priceVnd);
-  }, [pv?.priceVnd]);
-
-  useEffect(() => {
-    if (member) {
-      setCardHolder(member.fullName.toUpperCase());
-    }
-  }, [member?.id]);
-
   // Live 10-minute payment window countdown on Step 2
   useEffect(() => {
     if (step !== 2) return;
@@ -124,6 +119,29 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [step]);
+
+  // Deterministic pseudo-QR matrix SVG from orderToken
+  const qrCells = useMemo(() => {
+    const cells: boolean[] = [];
+    let seed = 0;
+    for (let i = 0; i < orderToken.length; i++) seed += orderToken.charCodeAt(i) * (i + 7);
+    for (let r = 0; r < 15; r++) {
+      for (let c = 0; c < 15; c++) {
+        const inFinder =
+          (r < 4 && c < 4) || (r < 4 && c >= 11) || (r >= 11 && c < 4);
+        if (inFinder) {
+          const border =
+            r === 0 || r === 3 || r === 11 || r === 14 || c === 0 || c === 3 || c === 11 || c === 14;
+          const center = (r === 1 || r === 2 || r === 12 || r === 13) && (c === 1 || c === 2 || c === 12 || c === 13);
+          cells.push(border || center);
+        } else {
+          const v = ((r * 31 + c * 17 + seed) * 13) % 7;
+          cells.push(v < 3);
+        }
+      }
+    }
+    return cells;
+  }, [orderToken]);
 
   if (!member || !plan || !pv) {
     return (
@@ -148,13 +166,25 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
     setGatewayError(null);
     setSecondsLeft(600);
     setOrderToken(`KNTQ-PAY-${Math.random().toString(36).slice(2, 7).toUpperCase()}`);
+    setAttemptSeq(1);
     soundEngine.play('checkout.open');
     setStep(2);
   };
 
+  const resetPaymentAttempt = () => {
+    setGatewayError(null);
+    setOrderToken(`KNTQ-PAY-${Math.random().toString(36).slice(2, 7).toUpperCase()}`);
+    setAttemptSeq((n) => n + 1);
+    soundEngine.play('ui.toggle');
+  };
+
   const executePayment = (method: PaymentMethod) => {
+    if (processingLockRef.current) return;
+    processingLockRef.current = true;
     setGatewayError(null);
     setProcessing(true);
+
+    const stableAttemptKey = `${orderToken}_ATT_${attemptSeq}`;
 
     window.setTimeout(() => {
       try {
@@ -163,11 +193,12 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
           planId: plan.id,
           paymentMethod: method,
           startsAt,
-          idempotencyKey: `${orderToken}_${Date.now()}`,
+          idempotencyKey: stableAttemptKey,
         });
         soundEngine.play('payment.success');
         setReceipt(res);
         setProcessing(false);
+        processingLockRef.current = false;
         setStep(3);
         pushToast({
           kind: 'success',
@@ -178,6 +209,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
       } catch (err) {
         soundEngine.play('payment.failed');
         setProcessing(false);
+        processingLockRef.current = false;
         const msg = err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err);
         setGatewayError(msg);
         pushToast({
@@ -186,31 +218,8 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
           detail: msg,
         });
       }
-    }, 650);
+    }, 550);
   };
-
-  // Deterministic pseudo-QR matrix SVG from orderToken
-  const qrCells = useMemo(() => {
-    const cells: boolean[] = [];
-    let seed = 0;
-    for (let i = 0; i < orderToken.length; i++) seed += orderToken.charCodeAt(i) * (i + 7);
-    for (let r = 0; r < 15; r++) {
-      for (let c = 0; c < 15; c++) {
-        const inFinder =
-          (r < 4 && c < 4) || (r < 4 && c >= 11) || (r >= 11 && c < 4);
-        if (inFinder) {
-          const border =
-            r === 0 || r === 3 || r === 11 || r === 14 || c === 0 || c === 3 || c === 11 || c === 14;
-          const center = (r === 1 || r === 2 || r === 12 || r === 13) && (c === 1 || c === 2 || c === 12 || c === 13);
-          cells.push(border || center);
-        } else {
-          const v = ((r * 31 + c * 17 + seed) * 13) % 7;
-          cells.push(v < 3);
-        }
-      }
-    }
-    return cells;
-  }, [orderToken]);
 
   const changeDue = Math.max(0, cashTendered - pv.priceVnd);
 
@@ -511,6 +520,11 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                         ? 'Ghi nhận Invoice FAILED · Membership giữ PENDING_PAYMENT · 0 Credit được cấp.'
                         : 'Recorded FAILED Invoice · Membership remains PENDING_PAYMENT · 0 credits issued.'}
                     </p>
+                    <div className="mt-2.5">
+                      <Button size="sm" variant="outline" onClick={resetPaymentAttempt}>
+                        {locale === 'vi' ? 'Tạo lần thử thanh toán mới' : 'Create New Payment Attempt'}
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </div>

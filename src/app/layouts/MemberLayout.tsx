@@ -36,19 +36,19 @@ export const MemberLayout: React.FC = () => {
     <div className="min-h-screen bg-[#F7F8FA] text-[#17181C] flex flex-col pb-20 md:pb-0">
       {/* Consumer Top Header */}
       <header className="sticky top-0 z-40 glass-surface border-b border-[#E2E4E8]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-4 min-w-0">
+        <div className="kinetiq-container-wide h-[68px] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-5 min-w-0">
             <Link to="/" aria-label="Public Home" className="shrink-0">
-              <KinetiqLogo size="sm" />
+              <KinetiqLogo size="md" />
             </Link>
-            <nav className="hidden md:flex items-center gap-3.5 xl:gap-4 min-w-0">
+            <nav className="hidden md:flex items-center gap-4 xl:gap-6 min-w-0">
               {navItems.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.end}
                   className={({ isActive }) =>
-                    `text-xs font-semibold whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                    `text-sm font-semibold whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors ${
                       isActive
                         ? 'text-[#17181C] border-[#FFD43B]'
                         : 'text-[#686D76] hover:text-[#17181C] border-transparent'
@@ -63,7 +63,7 @@ export const MemberLayout: React.FC = () => {
                   key={s.to}
                   to={s.to}
                   className={({ isActive }) =>
-                    `hidden xl:inline-block text-xs font-medium whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                    `hidden xl:inline-block text-sm font-medium whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors ${
                       isActive
                         ? 'text-[#17181C] border-[#FFD43B]'
                         : 'text-[#686D76] hover:text-[#17181C] border-transparent'
@@ -76,19 +76,19 @@ export const MemberLayout: React.FC = () => {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <div className="hidden xl:block">
               <LiveClockBadge locale={locale} compact />
             </div>
-            <SoundLocaleBar compact />
+            <SoundLocaleBar />
             <Link
               to="/member/notifications"
               aria-label="Notifications"
-              className="relative w-9 h-9 rounded-[9px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center"
+              className="relative w-10 h-10 rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center"
             >
               <Bell className="w-4 h-4 text-[#17181C]" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 px-1 min-w-[16px] h-4 rounded-full bg-[#FFD43B] text-[#17181C] text-[10px] font-bold font-mono-tabular flex items-center justify-center border border-[#17181C]/15">
+                <span className="absolute -top-1 -right-1 px-1 min-w-[18px] h-[18px] rounded-full bg-[#FFD43B] text-[#17181C] text-[10px] font-bold font-mono-tabular flex items-center justify-center border border-[#17181C]/15">
                   {unreadCount}
                 </span>
               )}
@@ -101,7 +101,7 @@ export const MemberLayout: React.FC = () => {
                 navigate('/');
               }}
               aria-label="Sign out"
-              className="w-9 h-9 rounded-[9px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center text-[#686D76] hover:text-[#17181C] cursor-pointer"
+              className="w-10 h-10 rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center text-[#686D76] hover:text-[#17181C] cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -109,13 +109,13 @@ export const MemberLayout: React.FC = () => {
         </div>
         {/* Tablet secondary bar (visible md..xl so all 9 member sections stay accessible without overflow) */}
         <div className="hidden md:flex xl:hidden border-t border-[#E9EAEE] bg-[#F7F8FA]/80">
-          <div className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 h-9 flex items-center gap-5 overflow-x-auto">
+          <div className="kinetiq-container-wide h-10 flex items-center gap-6 overflow-x-auto">
             {secondaryLinks.map((s) => (
               <NavLink
                 key={s.to}
                 to={s.to}
                 className={({ isActive }) =>
-                  `text-[11px] font-semibold whitespace-nowrap shrink-0 py-0.5 border-b-2 transition-colors ${
+                  `text-xs font-semibold whitespace-nowrap shrink-0 py-0.5 border-b-2 transition-colors ${
                     isActive
                       ? 'text-[#17181C] border-[#FFD43B]'
                       : 'text-[#686D76] hover:text-[#17181C] border-transparent'
@@ -129,7 +129,7 @@ export const MemberLayout: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6">
+      <main className="flex-1 kinetiq-container-wide py-7 sm:py-8">
         <Outlet />
       </main>
 

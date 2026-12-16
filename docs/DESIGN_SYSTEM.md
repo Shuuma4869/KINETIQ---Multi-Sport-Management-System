@@ -17,24 +17,27 @@ KINETIQ replaces generic dark/glass SaaS tropes and wellness pastels with **Sola
 
 ---
 
-## 2. Typography & Tabular Precision
+## 2. Typography, Fluid Scale & Tabular Precision
 Configured in `/index.html` and `/src/index.css`:
-- **Display & Headings**: `Be Vietnam Pro` / `Plus Jakarta Sans` (`700`–`800`, tight `-0.025em` letter-spacing) with complete Vietnamese diacritic rendering.
+- **Adaptive Containers (`100%` Native Browser Zoom — Zero CSS `zoom`/`transform: scale` Hacks)**:
+  - `.kinetiq-container-editorial` (`max-width: 1760px`), `.kinetiq-container-wide` (`max-width: 1840px`), `.kinetiq-container-workspace` (`max-width: 1920px`), `.kinetiq-container-reading` (`max-width: 1080px`).
+  - `WorkspaceLayout.tsx` includes a collapsible desktop sidebar (`272px <-> 80px`) and `comfortable`/`compact` table density toggle.
+- **Fluid Display Scale**: `.kinetiq-hero-headline` (`clamp(2.65rem, 4.4vw, 5.125rem)`), `.kinetiq-section-heading` (`clamp(1.8rem, 2.6vw, 2.85rem)`), `.kinetiq-page-title` (`clamp(1.55rem, 1.85vw, 2.15rem)`), `.kinetiq-kpi-value` (`clamp(1.4rem, 1.55vw, 1.95rem)`).
+- **Display & Headings**: `Manrope`, `Be Vietnam Pro`, `Plus Jakarta Sans` (`700`–`800`, tight `-0.025em` letter-spacing) with complete Vietnamese diacritic rendering.
 - **Body & Controls**: `Inter` (`400`–`600`) for clean operational table scannability.
 - **Monospace Tabular Figures (`.font-mono-tabular`)**: `JetBrains Mono` (`tabular-nums`) for timestamps, capacities (`6/7`), VND currency amounts, member codes (`KNTQ-0001`), and equipment IDs (`REF-08`).
 
 ---
 
-## 3. Spatial Facility Twin (3D + 2D)
-Located in `src/widgets/facility-viewer/`:
-- **3D Scene (`ThreeFacilityScene.tsx`)**: Procedural Three.js architectural floorplate representing the 5 zones (~850 m²) — Strength racks & cardio, Yoga Studio, Pilates Studio with all **8 individual Reformer stations** (`eq_ref_01..eq_ref_08`), Dance Studio, and PT Bay.
-  - Operational Reformers highlight clearly (`#17181C` frame + subtle glow on selection), while units marked `UNDER_MAINTENANCE` dynamically shift to warning amber (`#D97706`) in real time whenever staff change maintenance state.
-  - Supports orbit/pan/zoom + camera preset tabs (`Overview`, `Gym`, `Yoga`, `Pilates`, `Dance`, `PT`).
-- **2D Interactive Floorplan (`FloorPlan2D.tsx`)**: Crisp architectural SVG grid synced bidirectionally with the 3D zone selection and live session occupancy.
+## 3. Spatial Facility Twin (3D + 2D Parity)
+Located in `src/widgets/facility-viewer/` backed by shared `src/domains/reporting/spatialAnalytics.ts` (`computeSpatialAreaMetrics`):
+- **4 Live Overlay Modes**: `PHYSICAL_OCCUPANCY`, `BOOKING_UTILIZATION`, `EQUIPMENT_AVAILABILITY`, `MAINTENANCE_IMPACT` — zero hardcoded metrics.
+- **3D Scene (`ThreeFacilityScene.tsx`)**: Procedural Three.js architectural floorplate representing the 5 zones (`850 m²`) with studio glass walls, Power Racks, and all **8 individual Reformer stations** (`eq_ref_01..eq_ref_08`), camera presets, fullscreen & collapsible inspector, `ResizeObserver`, and `webglcontextlost` graceful downgrade.
+- **2D Interactive Floorplan (`FloorPlan2D.tsx`)**: Crisp architectural SVG grid with `100% / 125% / 150%` zoom synced bidirectionally with the 3D inspector.
 
 ---
 
-## 4. Local Visual Assets & Tactile Audio / Motion
+## 4. Local Visual Assets, Opt-In Sound 2.0 & Motion 2.0
 - **Local Assets (`src/shared/assets/manifest.ts`)**: 6 bespoke athletic photographs stored locally in `/src/assets/images/` wrapped in `MediaFrame.tsx` with error fallback to custom studio SVG geometry (`KinetiqLogo.tsx`, `TrainerAvatar.tsx`). Zero external stock URLs.
-- **Tactile Web Audio (`src/shared/audio/soundEngine.ts`)**: Synthesized Web Audio cues (`ui.tap`, `booking.confirmed`, `scanner.valid`, `scanner.invalid`, `action.error`) controlled via `SoundLocaleBar` and persisted in `localStorage`.
-- **Restrained Motion (`src/shared/motion/presets.ts`)**: Crisp, non-bouncy `motion/react` transitions obeying `prefers-reduced-motion`.
+- **Opt-In Sound 2.0 (`src/shared/audio/soundEngine.ts`)**: Synthesized Web Audio cues (`ui.open`, `booking.confirmed`, `booking.rescheduled`, `scanner.valid`, `scanner.invalid`, `action.error`, etc.) defaulting to muted opt-in (`enabled: false`, `volume: 0.55`) with 260ms priority deduplication and `MAX_CONCURRENT_TONES = 4`.
+- **Restrained Motion 2.0 (`src/shared/motion/presets.ts`)**: Synchronized `MOTION_DURATION_MS` timings and `prefersReducedMotion()` variants (`getRevealVariants`, `getPageVariants`).

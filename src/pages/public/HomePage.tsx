@@ -85,22 +85,22 @@ export const HomePage: React.FC = () => {
     <div className="bg-[#F7F8FA]">
       {/* SECTION 02 — ASYMMETRIC EDITORIAL HERO */}
       <section className="bg-white border-b border-[#E2E4E8]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-10 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+        <div className="kinetiq-container-editorial py-12 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 xl:gap-14 items-stretch">
           <motion.div
             initial="hidden"
             animate="visible"
             variants={REVEAL_VARIANTS}
             className="lg:col-span-5 flex flex-col justify-between gap-8"
           >
-            <div className="space-y-5">
-              <div className="inline-flex items-center gap-2 text-xs font-mono-tabular text-[#686D76]">
+            <div className="space-y-6">
+              <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-mono-tabular text-[#686D76]">
                 <span className="w-2.5 h-2.5 bg-[#FFD43B] inline-block" aria-hidden="true" />
                 <span>SOLAR VELOCITY EDITION</span>
                 <span aria-hidden="true">·</span>
                 <span>{locale === 'vi' ? 'QUẬN 1, TP.HCM' : 'DISTRICT 1, HCMC'}</span>
               </div>
 
-              <h1 className="font-display font-extrabold text-[clamp(2.5rem,4.6vw,4.5rem)] leading-[0.98] tracking-[-0.03em] text-[#17181C]">
+              <h1 className="font-display font-extrabold kinetiq-hero-headline text-[#17181C]">
                 {locale === 'vi' ? (
                   <>
                     Chuyển động.
@@ -116,13 +116,13 @@ export const HomePage: React.FC = () => {
                 )}
               </h1>
 
-              <p className="text-base sm:text-lg text-[#686D76] max-w-md leading-relaxed">
+              <p className="text-base sm:text-lg xl:text-[19px] text-[#686D76] max-w-xl leading-relaxed">
                 {locale === 'vi'
                   ? 'Một hệ sinh thái tập luyện đa bộ môn kết nối Gym sức mạnh, Yoga, Pilates Reformer 8 máy, Shuffle Dance và Huấn luyện cá nhân 1-1.'
                   : 'One integrated athletic ecosystem uniting Strength, Yoga, 8-station Pilates Reformer, Shuffle Dance, and 1-on-1 Personal Training.'}
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-3.5 pt-2">
                 <Button variant="solar" size="lg" onClick={() => navigate('/trial')}>
                   {locale === 'vi' ? 'Đăng ký tập thử miễn phí' : 'Book a Free Trial'}
                   <ArrowRight className="w-4 h-4" />
@@ -134,38 +134,38 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* Quiet structural metrics strip */}
-            <div className="pt-6 border-t border-[#E9EAEE] grid grid-cols-3 gap-4">
+            <div className="pt-6 border-t border-[#E9EAEE] grid grid-cols-3 gap-6">
               <div>
-                <p className="font-mono-tabular text-2xl font-bold text-[#17181C]">850 m²</p>
-                <p className="text-xs text-[#686D76] mt-0.5">
+                <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#17181C]">850 m²</p>
+                <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">
                   {locale === 'vi' ? '5 phân khu kiến trúc' : '5 architectural zones'}
                 </p>
               </div>
               <div>
-                <p className="font-mono-tabular text-2xl font-bold text-[#17181C]">
+                <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#17181C]">
                   {db.members.length}
                 </p>
-                <p className="text-xs text-[#686D76] mt-0.5">
+                <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">
                   {locale === 'vi' ? 'Hội viên mô phỏng' : 'Demo members'}
                 </p>
               </div>
               <div>
-                <p className="font-mono-tabular text-2xl font-bold text-[#17181C]">
+                <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#17181C]">
                   {db.trainers.length}
                 </p>
-                <p className="text-xs text-[#686D76] mt-0.5">
+                <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">
                   {locale === 'vi' ? 'Huấn luyện viên' : 'Certified coaches'}
                 </p>
               </div>
             </div>
           </motion.div>
 
-          <div className="lg:col-span-7 min-h-[340px] lg:min-h-[520px] rounded-[16px] overflow-hidden border border-[#E2E4E8]">
+          <div className="lg:col-span-7 min-h-[360px] lg:min-h-[580px] xl:min-h-[640px] rounded-[20px] overflow-hidden border border-[#E2E4E8]">
             <MediaFrame
               assetKey="hero"
               locale={locale}
               priority
-              className="w-full h-full min-h-[340px] lg:min-h-[520px]"
+              className="w-full h-full min-h-[360px] lg:min-h-[580px] xl:min-h-[640px]"
             />
           </div>
         </div>
@@ -173,7 +173,7 @@ export const HomePage: React.FC = () => {
 
       {/* SECTION 03 — BRAND INTRODUCTION (SELECTIVE DARK CARBON CONTRAST BAND) */}
       <section className="bg-[#17181C] text-white border-b border-[#25272C]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div className="kinetiq-container-editorial py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 space-y-4">
             <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#FFD43B]">
               {locale === 'vi' ? '01. Triết lý KINETIQ' : '01. The KINETIQ Architecture'}
@@ -202,7 +202,7 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* SECTION 04 — INTERACTIVE DISCIPLINE DISCOVERY */}
-      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 py-16 space-y-8">
+      <section className="kinetiq-container-editorial py-16 space-y-8">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
@@ -283,7 +283,7 @@ export const HomePage: React.FC = () => {
 
       {/* SECTION 05 — TRAINING FORMATS (3 DELIVERY MODES) */}
       <section className="bg-white border-y border-[#E2E4E8]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-14">
+        <div className="kinetiq-container-editorial py-14">
           <div className="mb-8">
             <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
               {locale === 'vi' ? '03. Hình thức cung cấp dịch vụ' : '03. Service Delivery Architecture'}
@@ -334,7 +334,7 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* SECTION 06 — LIVE UPCOMING CLASSES (SHARED STORE) */}
-      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 py-16 space-y-6">
+      <section className="kinetiq-container-editorial py-16 space-y-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -464,7 +464,7 @@ export const HomePage: React.FC = () => {
 
       {/* SECTION 07 & 08 — FACILITY ARCHITECTURE & EQUIPMENT SHOWCASE */}
       <section className="bg-white border-y border-[#E2E4E8]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div className="kinetiq-container-editorial py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6 space-y-5">
             <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
               {locale === 'vi' ? '05. Kiến trúc 850 m² & Thiết bị' : '05. 850 sqm Architecture & Gear'}
@@ -537,7 +537,7 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* SECTION 09 — TRAINER SHOWCASE */}
-      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 py-16 space-y-6">
+      <section className="kinetiq-container-editorial py-16 space-y-6">
         <div className="flex items-end justify-between gap-4">
           <div>
             <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
@@ -590,7 +590,7 @@ export const HomePage: React.FC = () => {
 
       {/* SECTION 10 — MEMBERSHIP PLAN COMPARISON (SHARED LIVE CATALOG) */}
       <section className="bg-white border-y border-[#E2E4E8]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-16 space-y-8">
+        <div className="kinetiq-container-editorial py-16 space-y-8">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
               <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
@@ -676,7 +676,7 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* SECTION 11 & 12 — CUSTOMER JOURNEY + ILLUSTRATIVE COMMUNITY NOTES */}
-      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 py-16 space-y-12">
+      <section className="kinetiq-container-editorial py-16 space-y-12">
         <div className="space-y-6">
           <div>
             <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
@@ -753,7 +753,7 @@ export const HomePage: React.FC = () => {
 
       {/* SECTION 13 & 14 — FAQ + FREE TRIAL REGISTRATION */}
       <section className="bg-white border-t border-[#E2E4E8]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-16 grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <div className="kinetiq-container-editorial py-16 grid grid-cols-1 lg:grid-cols-12 gap-10">
           <div className="lg:col-span-6 space-y-5">
             <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
               {locale === 'vi' ? '09. Câu hỏi thường gặp' : '09. Operational FAQ'}

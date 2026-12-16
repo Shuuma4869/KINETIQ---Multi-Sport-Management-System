@@ -279,10 +279,30 @@ export const TrainerClassAttendancePage: React.FC = () => {
     setErrMsg(null);
     try {
       serviceGateway.markBookingAttendance(account, bookingId, status);
-      soundEngine.play(status === 'PRESENT' ? 'booking.confirmed' : 'action.warning');
+      soundEngine.play(status === 'PRESENT' ? 'attendance.marked' : 'action.warning');
       pushToast({
         kind: status === 'PRESENT' ? 'success' : 'warning',
         title: locale === 'vi' ? `Đã chốt ${status}` : `Marked ${status}`,
+      });
+    } catch (err) {
+      soundEngine.play('action.error');
+      setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+    }
+  };
+
+  const correctAttendance = (bookingId: string, status: 'PRESENT' | 'EXCUSED_ABSENCE') => {
+    setErrMsg(null);
+    try {
+      serviceGateway.correctBookingAttendance(
+        account,
+        bookingId,
+        status,
+        locale === 'vi' ? 'Hiệu chỉnh trạng thái điểm danh có kiểm toán' : 'Auditable attendance correction',
+      );
+      soundEngine.play('attendance.marked');
+      pushToast({
+        kind: 'info',
+        title: locale === 'vi' ? `Đã hiệu chỉnh → ${status}` : `Corrected → ${status}`,
       });
     } catch (err) {
       soundEngine.play('action.error');
@@ -351,7 +371,31 @@ export const TrainerClassAttendancePage: React.FC = () => {
                       </Button>
                     </>
                   ) : (
-                    <StatusBadge status={bk.status} locale={locale} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={bk.status} locale={locale} />
+                      {account && (account.role === 'MANAGER' || account.role === 'SYSTEM_ADMIN') && (
+                        <>
+                          {(bk.status === 'NO_SHOW' || bk.status === 'EXCUSED_ABSENCE') && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => correctAttendance(bk.id, 'PRESENT')}
+                            >
+                              {locale === 'vi' ? 'Hiệu chỉnh: Có mặt' : 'Correct → Present'}
+                            </Button>
+                          )}
+                          {bk.status === 'ATTENDED' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => correctAttendance(bk.id, 'EXCUSED_ABSENCE')}
+                            >
+                              {locale === 'vi' ? 'Hiệu chỉnh: Có phép' : 'Correct → Excused'}
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
