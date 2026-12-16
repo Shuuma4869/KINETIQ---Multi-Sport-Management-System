@@ -29,15 +29,19 @@ Configured in `/index.html` and `/src/index.css`:
 
 ---
 
-## 3. Spatial Facility Twin (3D + 2D Parity)
-Located in `src/widgets/facility-viewer/` backed by shared `src/domains/reporting/spatialAnalytics.ts` (`computeSpatialAreaMetrics`):
-- **4 Live Overlay Modes**: `PHYSICAL_OCCUPANCY`, `BOOKING_UTILIZATION`, `EQUIPMENT_AVAILABILITY`, `MAINTENANCE_IMPACT` — zero hardcoded metrics.
-- **3D Scene (`ThreeFacilityScene.tsx`)**: Procedural Three.js architectural floorplate representing the 5 zones (`850 m²`) with studio glass walls, Power Racks, and all **8 individual Reformer stations** (`eq_ref_01..eq_ref_08`), camera presets, fullscreen & collapsible inspector, `ResizeObserver`, and `webglcontextlost` graceful downgrade.
-- **2D Interactive Floorplan (`FloorPlan2D.tsx`)**: Crisp architectural SVG grid with `100% / 125% / 150%` zoom synced bidirectionally with the 3D inspector.
+## 3. Spatial Facility Twin 3.0 (Modular 3D GLSL + 2D Parity)
+Located in `src/widgets/facility-viewer/` + `src/widgets/facility-viewer/spatial/` backed by shared `src/domains/reporting/spatialAnalytics.ts` (`computeSpatialAreaMetrics`):
+- **5 Unified Display Modes**: `STANDARD`, `PHYSICAL_OCCUPANCY`, `BOOKING_UTILIZATION`, `EQUIPMENT_AVAILABILITY`, `MAINTENANCE_IMPACT` — unified selector + dynamic legend + Public vs Staff data separation.
+- **Modular 3D Architecture (`spatial/geometryBuilders.ts`, `spatial/shaders.ts`, `spatial/CameraController.ts`)**: Scaled ~850 m² floorplate with perimeter glass mullions, Reception desk & QR entry gates, calibrated barbell racks, detailed **Pilates Reformers** (`eq_ref_01..eq_ref_08` oak frame + sliding carriage + shoulder rests + footbar), smooth eased interruptible camera presets, and custom GLSL shaders:
+  - Zone floor overlay shader (`createZoneOverlayShaderMaterial`)
+  - Solar Gold perimeter selection rim shader (`createSelectionHalo`/`createSelectionRimShaderMaterial`) preserving underlying metric colors
+  - Animated diagonal hazard stripe shader for maintenance stations (`createMaintenanceStripeMaterial`)
+- **2D Interactive Floorplan (`FloorPlan2D.tsx`)**: Crisp architectural SVG grid with `100% / 125% / 150%` zoom, keyboard activation, and bidirectional selection sync.
 
 ---
 
-## 4. Local Visual Assets, Opt-In Sound 2.0 & Motion 2.0
-- **Local Assets (`src/shared/assets/manifest.ts`)**: 6 bespoke athletic photographs stored locally in `/src/assets/images/` wrapped in `MediaFrame.tsx` with error fallback to custom studio SVG geometry (`KinetiqLogo.tsx`, `TrainerAvatar.tsx`). Zero external stock URLs.
-- **Opt-In Sound 2.0 (`src/shared/audio/soundEngine.ts`)**: Synthesized Web Audio cues (`ui.open`, `booking.confirmed`, `booking.rescheduled`, `scanner.valid`, `scanner.invalid`, `action.error`, etc.) defaulting to muted opt-in (`enabled: false`, `volume: 0.55`) with 260ms priority deduplication and `MAX_CONCURRENT_TONES = 4`.
-- **Restrained Motion 2.0 (`src/shared/motion/presets.ts`)**: Synchronized `MOTION_DURATION_MS` timings and `prefersReducedMotion()` variants (`getRevealVariants`, `getPageVariants`).
+## 4. Local Visual Assets, Controls, Motion & Sound 3.0
+- **Local Assets (`src/shared/assets/manifest.ts`)**: 9 bespoke athletic & architectural photographs stored locally in `/src/assets/images/` (including dedicated Photo Heroes for `Timetable`, `Trainers`, and `Plans`), wrapped in `MediaFrame.tsx` & `CommercialPhotoHero.tsx`. Zero external stock URLs.
+- **Shared Controls (`src/shared/ui/Controls.tsx`)**: Accessible portal `SelectField` (keyboard navigation, typeahead, optional search, collision-safe placement, `Escape`), `FilterBar` with active-filter reset + count, `PageHeader`, and `ConfirmDialog`.
+- **Opt-In Sound 3.0 (`src/shared/audio/soundEngine.ts`)**: Synthesized Web Audio cues defaulting to muted opt-in (`enabled: false`), deduplicated across UI handlers and `ToastHost` (`silent: true` when domain cues already fired).
+- **Motion 3.0 (`src/shared/motion/presets.ts`, `Primitives.tsx`)**: `AnimatePresence` + smooth exponential Solar easing on `Dialog`, `Drawer`, `ToastHost`, `SelectField`, and `CommercialPhotoHero`, honoring `prefers-reduced-motion`.
