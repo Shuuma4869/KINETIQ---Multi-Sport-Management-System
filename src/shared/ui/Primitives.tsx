@@ -48,9 +48,9 @@ export const Button: React.FC<ButtonProps> = ({
   };
 
   const sizeCls: Record<ButtonSize, string> = {
-    sm: 'h-9 px-3.5 text-xs rounded-[10px] gap-1.5',
-    md: 'h-10 px-4 text-sm rounded-[10px] gap-2',
-    lg: 'h-12 px-6 text-sm rounded-[10px] gap-2.5',
+    sm: 'h-9 sm:h-10 px-3.5 text-xs sm:text-[13px] rounded-[10px] gap-1.5',
+    md: 'h-11 px-4 sm:px-5 text-sm rounded-[10px] gap-2',
+    lg: 'h-12 sm:h-13 px-6 sm:px-7 text-sm sm:text-base rounded-[12px] gap-2.5',
   };
 
   return (
@@ -96,22 +96,30 @@ export const Input: React.FC<InputProps> = ({
   className = '',
   ...rest
 }) => {
-  const inputId = id ?? (label ? `inp_${label.replace(/\s+/g, '_').toLowerCase()}` : undefined);
+  const reactId = React.useId();
+  const inputId = id ?? `inp_${reactId}`;
+  const errId = error ? `${inputId}_err` : undefined;
   return (
     <div className="flex flex-col gap-1.5 w-full">
       {label && (
-        <label htmlFor={inputId} className="text-xs font-medium text-[#17181C]">
+        <label htmlFor={inputId} className="text-xs sm:text-[13px] font-semibold text-[#17181C]">
           {label}
         </label>
       )}
       <input
         id={inputId}
+        aria-invalid={Boolean(error)}
+        aria-describedby={errId}
         {...rest}
-        className={`h-10 px-3 rounded-[10px] border bg-white text-sm text-[#17181C] placeholder:text-[#858A93] transition-colors focus:border-[#17181C] ${
+        className={`h-11 px-3.5 rounded-[10px] border bg-white text-sm sm:text-[15px] text-[#17181C] placeholder:text-[#858A93] transition-colors focus:border-[#17181C] ${
           error ? 'border-[#B42318]' : 'border-[#E2E4E8]'
         } ${className}`}
       />
-      {error && <span className="text-xs text-[#B42318]">{error}</span>}
+      {error && (
+        <span id={errId} className="text-xs text-[#B42318]">
+          {error}
+        </span>
+      )}
     </div>
   );
 };
@@ -129,24 +137,32 @@ export const Select: React.FC<SelectProps> = ({
   children,
   ...rest
 }) => {
-  const selectId = id ?? (label ? `sel_${label.replace(/\s+/g, '_').toLowerCase()}` : undefined);
+  const reactId = React.useId();
+  const selectId = id ?? `sel_${reactId}`;
+  const errId = error ? `${selectId}_err` : undefined;
   return (
     <div className="flex flex-col gap-1.5 w-full">
       {label && (
-        <label htmlFor={selectId} className="text-xs font-medium text-[#17181C]">
+        <label htmlFor={selectId} className="text-xs sm:text-[13px] font-semibold text-[#17181C]">
           {label}
         </label>
       )}
       <select
         id={selectId}
+        aria-invalid={Boolean(error)}
+        aria-describedby={errId}
         {...rest}
-        className={`h-10 px-3 rounded-[10px] border bg-white text-sm text-[#17181C] transition-colors focus:border-[#17181C] ${
+        className={`h-11 px-3.5 rounded-[10px] border bg-white text-sm sm:text-[15px] text-[#17181C] transition-colors focus:border-[#17181C] ${
           error ? 'border-[#B42318]' : 'border-[#E2E4E8]'
         } ${className}`}
       >
         {children}
       </select>
-      {error && <span className="text-xs text-[#B42318]">{error}</span>}
+      {error && (
+        <span id={errId} className="text-xs text-[#B42318]">
+          {error}
+        </span>
+      )}
     </div>
   );
 };
@@ -158,13 +174,14 @@ export const SearchField: React.FC<{
   className?: string;
 }> = ({ value, onChange, placeholder, className = '' }) => (
   <div className={`relative flex items-center ${className}`}>
-    <Search className="w-4 h-4 text-[#858A93] absolute left-3 pointer-events-none" />
+    <Search className="w-4 h-4 text-[#858A93] absolute left-3.5 pointer-events-none" />
     <input
       type="search"
+      aria-label={placeholder ?? 'Search'}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="w-full h-10 pl-9 pr-3 rounded-[10px] border border-[#E2E4E8] bg-white text-sm text-[#17181C] placeholder:text-[#858A93] focus:border-[#17181C]"
+      className="w-full h-11 pl-10 pr-3.5 rounded-[10px] border border-[#E2E4E8] bg-white text-sm sm:text-[15px] text-[#17181C] placeholder:text-[#858A93] focus:border-[#17181C]"
     />
   </div>
 );
@@ -269,10 +286,104 @@ export const Dialog: React.FC<{
   subtitle?: string;
   children: React.ReactNode;
   maxWidthClass?: string;
-}> = ({ open, onClose, title, subtitle, children, maxWidthClass = 'max-w-lg' }) => {
+}> = ({ open, onClose, title, subtitle, children, maxWidthClass = 'max-w-2xl' }) => {
+  const prevOpenRef = React.useRef(false);
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
+  const panelRef = React.useRef<HTMLDivElement | null>(null);
+
+  // AUD-30: Play open sound ONLY on closed -> open transition, never on parent rerenders or typing
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      soundEngine.play('ui.open');
+    } else if (!open && prevOpenRef.current) {
+      previousFocusRef.current?.focus?.();
+    }
+    prevOpenRef.current = open;
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
-    soundEngine.play('ui.open');
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        soundEngine.play('ui.close');
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && panelRef.current) {
+        const focusables = panelRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#17181C]/45"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        ref={panelRef}
+        className={`w-full ${maxWidthClass} bg-white border border-[#E2E4E8] rounded-[18px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col`}
+      >
+        <div className="px-6 py-4 border-b border-[#E9EAEE] flex items-start justify-between gap-4">
+          <div>
+            <h3 className="text-lg font-bold text-[#17181C]">{title}</h3>
+            {subtitle && <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">{subtitle}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.play('ui.close');
+              onClose();
+            }}
+            aria-label="Close dialog"
+            className="w-9 h-9 rounded-[10px] flex items-center justify-center text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-6 overflow-y-auto">{children}</div>
+      </div>
+    </div>
+  );
+};
+
+export const Drawer: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  widthClass?: string;
+  children: React.ReactNode;
+}> = ({ open, onClose, title, subtitle, widthClass = 'max-w-lg', children }) => {
+  const prevOpenRef = React.useRef(false);
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      soundEngine.play('ui.open');
+    }
+    prevOpenRef.current = open;
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         soundEngine.play('ui.close');
@@ -286,72 +397,26 @@ export const Dialog: React.FC<{
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#17181C]/45"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div
-        className={`w-full ${maxWidthClass} bg-white border border-[#E2E4E8] rounded-[16px] shadow-xl overflow-hidden max-h-[90vh] flex flex-col`}
-      >
-        <div className="px-5 py-4 border-b border-[#E9EAEE] flex items-start justify-between gap-4">
+    <div className="fixed inset-0 z-50 flex justify-end bg-[#17181C]/40" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`w-full ${widthClass} bg-white h-full border-l border-[#E2E4E8] shadow-2xl flex flex-col`}>
+        <div className="px-6 py-4 border-b border-[#E9EAEE] flex items-start justify-between gap-4">
           <div>
-            <h3 className="text-base font-bold text-[#17181C]">{title}</h3>
-            {subtitle && <p className="text-xs text-[#686D76] mt-0.5">{subtitle}</p>}
+            <h3 className="text-lg font-bold text-[#17181C]">{title}</h3>
+            {subtitle && <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">{subtitle}</p>}
           </div>
           <button
+            type="button"
             onClick={() => {
               soundEngine.play('ui.close');
               onClose();
             }}
-            aria-label="Close dialog"
-            className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-5 overflow-y-auto">{children}</div>
-      </div>
-    </div>
-  );
-};
-
-export const Drawer: React.FC<{
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  subtitle?: string;
-  children: React.ReactNode;
-}> = ({ open, onClose, title, subtitle, children }) => {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#17181C]/40" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md bg-white h-full border-l border-[#E2E4E8] shadow-2xl flex flex-col">
-        <div className="px-5 py-4 border-b border-[#E9EAEE] flex items-start justify-between gap-4">
-          <div>
-            <h3 className="text-base font-bold text-[#17181C]">{title}</h3>
-            {subtitle && <p className="text-xs text-[#686D76] mt-0.5">{subtitle}</p>}
-          </div>
-          <button
-            onClick={onClose}
             aria-label="Close drawer"
-            className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] cursor-pointer"
+            className="w-9 h-9 rounded-[10px] flex items-center justify-center text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-5 overflow-y-auto flex-1">{children}</div>
+        <div className="p-6 overflow-y-auto flex-1">{children}</div>
       </div>
     </div>
   );

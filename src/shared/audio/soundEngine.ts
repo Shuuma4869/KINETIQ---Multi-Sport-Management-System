@@ -1,27 +1,63 @@
 export type SoundCue =
   | 'ui.tap'
   | 'ui.toggle'
+  | 'ui.select'
   | 'ui.open'
   | 'ui.close'
   | 'action.success'
   | 'action.error'
   | 'action.warning'
   | 'booking.confirmed'
+  | 'booking.rescheduled'
+  | 'booking.cancelled'
+  | 'waitlist.offer'
   | 'scanner.valid'
   | 'scanner.invalid'
+  | 'attendance.marked'
+  | 'maintenance.warning'
   | 'notification.new'
   | 'checkout.open'
   | 'payment.success'
   | 'payment.failed'
+  | 'refund.confirmed'
   | 'clock.tick';
 
-interface SoundPrefs {
+export interface SoundPrefs {
   enabled: boolean;
   volume: number; // 0..1
+  hasInteractedOptIn: boolean;
 }
 
-const PREFS_KEY = 'kinetiq_sound_prefs_v2';
-const DEFAULT_VOLUME = 0.85;
+const PREFS_KEY = 'kinetiq_sound_prefs_v3';
+const DEFAULT_VOLUME = 0.55;
+const MAX_CONCURRENT_TONES = 4;
+
+type CueGroup = 'MICRO' | 'OUTCOME_POS' | 'OUTCOME_NEG' | 'OPERATIONAL';
+
+const CUE_GROUP_PRIORITY: Record<SoundCue, { group: CueGroup; priority: number }> = {
+  'ui.tap': { group: 'MICRO', priority: 1 },
+  'ui.toggle': { group: 'MICRO', priority: 1 },
+  'ui.select': { group: 'MICRO', priority: 1 },
+  'ui.open': { group: 'MICRO', priority: 2 },
+  'ui.close': { group: 'MICRO', priority: 2 },
+  'clock.tick': { group: 'MICRO', priority: 2 },
+  'checkout.open': { group: 'OPERATIONAL', priority: 3 },
+  'notification.new': { group: 'OPERATIONAL', priority: 3 },
+  'attendance.marked': { group: 'OUTCOME_POS', priority: 4 },
+  'action.success': { group: 'OUTCOME_POS', priority: 3 },
+  'booking.confirmed': { group: 'OUTCOME_POS', priority: 5 },
+  'booking.rescheduled': { group: 'OUTCOME_POS', priority: 5 },
+  'booking.cancelled': { group: 'OPERATIONAL', priority: 4 },
+  'waitlist.offer': { group: 'OPERATIONAL', priority: 5 },
+  'scanner.valid': { group: 'OUTCOME_POS', priority: 5 },
+  'payment.success': { group: 'OUTCOME_POS', priority: 6 },
+  'refund.confirmed': { group: 'OUTCOME_POS', priority: 5 },
+  'action.warning': { group: 'OUTCOME_NEG', priority: 4 },
+  'maintenance.warning': { group: 'OUTCOME_NEG', priority: 5 },
+  'action.error': { group: 'OUTCOME_NEG', priority: 4 },
+  'scanner.invalid': { group: 'OUTCOME_NEG', priority: 5 },
+  'payment.failed': { group: 'OUTCOME_NEG', priority: 6 },
+};
 
 class KinetiqSoundEngine {
   private ctx: AudioContext | null = null;
@@ -29,6 +65,10 @@ class KinetiqSoundEngine {
   private masterGain: GainNode | null = null;
   private prefs: SoundPrefs;
   private lastPlayedAt = new Map<SoundCue, number>();
+  private lastOutcomePosAt = { time: 0, priority: 0 };
+  private lastOutcomeNegAt = { time: 0, priority: 0 };
+  private activeNodes = new Set<{ osc: OscillatorNode; gain: GainNode }>();
+  private listeners = new Set<(prefs: SoundPrefs) => void>();
 
   constructor() {
     this.prefs = this.loadPrefs();
@@ -41,18 +81,19 @@ class KinetiqSoundEngine {
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<SoundPrefs>;
           return {
-            enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
+            enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : false,
             volume:
               typeof parsed.volume === 'number'
                 ? Math.max(0, Math.min(1, parsed.volume))
                 : DEFAULT_VOLUME,
+            hasInteractedOptIn: Boolean(parsed.hasInteractedOptIn),
           };
         }
       } catch {
-        // Fallback to high-clarity default
+        // Fallback to refined opt-in default
       }
     }
-    return { enabled: true, volume: DEFAULT_VOLUME };
+    return { enabled: false, volume: DEFAULT_VOLUME, hasInteractedOptIn: false };
   }
 
   private savePrefs() {
@@ -63,6 +104,12 @@ class KinetiqSoundEngine {
         // Ignore storage errors
       }
     }
+    for (const l of this.listeners) l(this.getPrefs());
+  }
+
+  subscribe(listener: (prefs: SoundPrefs) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   getPrefs(): SoundPrefs {
@@ -71,12 +118,30 @@ class KinetiqSoundEngine {
 
   setEnabled(enabled: boolean) {
     this.prefs.enabled = enabled;
+    this.prefs.hasInteractedOptIn = true;
+    if (!enabled) {
+      this.stopPendingAudio();
+    }
     this.savePrefs();
   }
 
   setVolume(volume: number) {
     this.prefs.volume = Math.max(0, Math.min(1, volume));
+    this.prefs.hasInteractedOptIn = true;
     this.savePrefs();
+  }
+
+  stopPendingAudio() {
+    for (const entry of Array.from(this.activeNodes)) {
+      try {
+        entry.osc.stop();
+        entry.osc.disconnect();
+        entry.gain.disconnect();
+      } catch {
+        // Already stopped
+      }
+      this.activeNodes.delete(entry);
+    }
   }
 
   private ensureGraph(): { ctx: AudioContext; destination: AudioNode } | null {
@@ -86,24 +151,27 @@ class KinetiqSoundEngine {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
 
-    if (!this.ctx) {
-      this.ctx = new AudioCtx();
-      this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
-      this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
-      this.compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
-      this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
-      this.compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
+    try {
+      if (!this.ctx) {
+        this.ctx = new AudioCtx();
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.setValueAtTime(-18, this.ctx.currentTime);
+        this.compressor.knee.setValueAtTime(14, this.ctx.currentTime);
+        this.compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
+        this.compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
+        this.compressor.release.setValueAtTime(0.16, this.ctx.currentTime);
 
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(1.15, this.ctx.currentTime);
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
 
-      this.compressor.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
-    }
-
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+        this.compressor.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+    } catch {
+      return null;
     }
 
     return {
@@ -120,6 +188,7 @@ class KinetiqSoundEngine {
     gainScale = 1,
     endFreq?: number,
   ) {
+    if (this.activeNodes.size >= MAX_CONCURRENT_TONES) return;
     const graph = this.ensureGraph();
     if (!graph) return;
     const { ctx, destination } = graph;
@@ -127,8 +196,7 @@ class KinetiqSoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    // High-clarity boosted amplitude curve routed through DynamicsCompressor
-    const peak = Math.max(0.02, Math.min(0.95, this.prefs.volume * 0.72 * gainScale));
+    const peak = Math.max(0.015, Math.min(0.65, this.prefs.volume * 0.55 * gainScale));
 
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
@@ -137,94 +205,157 @@ class KinetiqSoundEngine {
     }
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(peak, now + 0.01);
-    gain.gain.setValueAtTime(peak * 0.85, now + Math.max(0.015, durationSec * 0.45));
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.012);
+    gain.gain.setValueAtTime(peak * 0.78, now + Math.max(0.02, durationSec * 0.5));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
 
     osc.connect(gain);
     gain.connect(destination);
-    osc.start(now);
-    osc.stop(now + durationSec + 0.03);
+
+    const nodeRef = { osc, gain };
+    this.activeNodes.add(nodeRef);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Safe cleanup
+      }
+      this.activeNodes.delete(nodeRef);
+    };
+
+    try {
+      osc.start(now);
+      osc.stop(now + durationSec + 0.025);
+    } catch {
+      this.activeNodes.delete(nodeRef);
+    }
   }
 
   playTestSequence() {
-    this.play('booking.confirmed');
+    this.play('booking.confirmed', { force: true });
   }
 
-  play(cue: SoundCue) {
-    if (!this.prefs.enabled || this.prefs.volume <= 0) return;
+  /**
+   * Plays a semantic UI or domain sound cue with priority suppression,
+   * duplicate event cooldown, and concurrency caps (AUD-28, AUD-29).
+   */
+  play(cue: SoundCue, options?: { force?: boolean }): boolean {
+    if (!this.prefs.enabled || this.prefs.volume <= 0) return false;
 
     const nowMs = Date.now();
-    const prev = this.lastPlayedAt.get(cue) ?? 0;
-    if (nowMs - prev < 75) return;
+    const prevCueMs = this.lastPlayedAt.get(cue) ?? 0;
+    if (!options?.force && nowMs - prevCueMs < 95) {
+      return false;
+    }
+
+    const meta = CUE_GROUP_PRIORITY[cue];
+    if (!options?.force) {
+      if (
+        meta.group === 'OUTCOME_POS' &&
+        nowMs - this.lastOutcomePosAt.time < 260 &&
+        this.lastOutcomePosAt.priority >= meta.priority
+      ) {
+        return false;
+      }
+      if (
+        meta.group === 'OUTCOME_NEG' &&
+        nowMs - this.lastOutcomeNegAt.time < 260 &&
+        this.lastOutcomeNegAt.priority >= meta.priority
+      ) {
+        return false;
+      }
+    }
+
     this.lastPlayedAt.set(cue, nowMs);
+    if (meta.group === 'OUTCOME_POS') {
+      this.lastOutcomePosAt = { time: nowMs, priority: meta.priority };
+    } else if (meta.group === 'OUTCOME_NEG') {
+      this.lastOutcomeNegAt = { time: nowMs, priority: meta.priority };
+    }
 
     switch (cue) {
       case 'ui.tap':
-        this.tone(680, 0.055, 'triangle', 0, 0.65, 520);
+        this.tone(720, 0.045, 'triangle', 0, 0.35, 560);
         break;
       case 'ui.toggle':
-        this.tone(760, 0.065, 'triangle', 0, 0.7, 880);
+        this.tone(740, 0.055, 'triangle', 0, 0.4, 880);
+        break;
+      case 'ui.select':
+        this.tone(660, 0.055, 'sine', 0, 0.45, 790);
         break;
       case 'ui.open':
-        this.tone(480, 0.08, 'triangle', 0, 0.65);
-        this.tone(660, 0.1, 'triangle', 0.045, 0.7);
+        this.tone(480, 0.07, 'triangle', 0, 0.45);
+        this.tone(660, 0.09, 'sine', 0.045, 0.5);
         break;
       case 'ui.close':
-        this.tone(620, 0.07, 'triangle', 0, 0.6);
-        this.tone(420, 0.085, 'triangle', 0.04, 0.55);
+        this.tone(600, 0.06, 'triangle', 0, 0.4);
+        this.tone(410, 0.075, 'sine', 0.04, 0.35);
         break;
       case 'action.success':
-        this.tone(523.25, 0.09, 'triangle', 0, 0.85);
-        this.tone(659.25, 0.11, 'triangle', 0.075, 0.9);
-        this.tone(783.99, 0.16, 'sine', 0.15, 0.95);
+      case 'attendance.marked':
+        this.tone(523.25, 0.08, 'triangle', 0, 0.65);
+        this.tone(659.25, 0.1, 'triangle', 0.07, 0.7);
+        this.tone(783.99, 0.14, 'sine', 0.14, 0.75);
         break;
       case 'booking.confirmed':
-        this.tone(523.25, 0.09, 'triangle', 0, 0.85);
-        this.tone(659.25, 0.1, 'triangle', 0.065, 0.9);
-        this.tone(783.99, 0.12, 'triangle', 0.13, 0.95);
-        this.tone(1046.5, 0.2, 'sine', 0.2, 1.0);
+      case 'booking.rescheduled':
+        this.tone(523.25, 0.085, 'triangle', 0, 0.7);
+        this.tone(659.25, 0.095, 'triangle', 0.065, 0.75);
+        this.tone(783.99, 0.11, 'triangle', 0.13, 0.8);
+        this.tone(1046.5, 0.18, 'sine', 0.2, 0.85);
+        break;
+      case 'booking.cancelled':
+        this.tone(587.33, 0.08, 'triangle', 0, 0.55);
+        this.tone(440, 0.12, 'sine', 0.075, 0.5);
+        break;
+      case 'waitlist.offer':
+        this.tone(659.25, 0.09, 'triangle', 0, 0.65);
+        this.tone(987.77, 0.15, 'sine', 0.08, 0.75);
         break;
       case 'checkout.open':
-        this.tone(440, 0.08, 'triangle', 0, 0.75);
-        this.tone(554.37, 0.09, 'triangle', 0.06, 0.8);
-        this.tone(659.25, 0.14, 'sine', 0.12, 0.85);
+        this.tone(440, 0.075, 'triangle', 0, 0.55);
+        this.tone(554.37, 0.085, 'triangle', 0.055, 0.6);
+        this.tone(659.25, 0.12, 'sine', 0.11, 0.65);
         break;
       case 'payment.success':
-        this.tone(587.33, 0.08, 'triangle', 0, 0.9);
-        this.tone(783.99, 0.09, 'triangle', 0.07, 0.95);
-        this.tone(987.77, 0.11, 'triangle', 0.14, 0.95);
-        this.tone(1174.66, 0.24, 'sine', 0.21, 1.0);
+      case 'refund.confirmed':
+        this.tone(587.33, 0.08, 'triangle', 0, 0.72);
+        this.tone(783.99, 0.09, 'triangle', 0.07, 0.76);
+        this.tone(987.77, 0.11, 'triangle', 0.14, 0.8);
+        this.tone(1174.66, 0.22, 'sine', 0.21, 0.85);
         break;
       case 'payment.failed':
-        this.tone(260, 0.14, 'sawtooth', 0, 0.65, 220);
-        this.tone(195, 0.22, 'sawtooth', 0.12, 0.7, 155);
+        this.tone(250, 0.13, 'triangle', 0, 0.7, 200);
+        this.tone(185, 0.2, 'sawtooth', 0.11, 0.5, 145);
         break;
       case 'action.warning':
-        this.tone(493.88, 0.11, 'triangle', 0, 0.85);
-        this.tone(440, 0.14, 'triangle', 0.1, 0.8);
+      case 'maintenance.warning':
+        this.tone(493.88, 0.1, 'triangle', 0, 0.65);
+        this.tone(440, 0.13, 'sine', 0.09, 0.6);
         break;
       case 'action.error':
-        this.tone(270, 0.13, 'sawtooth', 0, 0.65, 230);
-        this.tone(195, 0.19, 'sawtooth', 0.11, 0.7, 165);
+        this.tone(260, 0.12, 'triangle', 0, 0.65, 210);
+        this.tone(190, 0.18, 'sawtooth', 0.1, 0.48, 160);
         break;
       case 'scanner.valid':
-        this.tone(932.33, 0.09, 'triangle', 0, 0.9);
-        this.tone(1318.51, 0.16, 'sine', 0.07, 1.0);
+        this.tone(932.33, 0.08, 'triangle', 0, 0.72);
+        this.tone(1318.51, 0.15, 'sine', 0.065, 0.82);
         break;
       case 'scanner.invalid':
-        this.tone(240, 0.15, 'sawtooth', 0, 0.7);
-        this.tone(175, 0.22, 'sawtooth', 0.12, 0.75);
+        this.tone(240, 0.14, 'triangle', 0, 0.7);
+        this.tone(175, 0.2, 'sawtooth', 0.11, 0.52);
         break;
       case 'notification.new':
-        this.tone(783.99, 0.09, 'triangle', 0, 0.8);
-        this.tone(1046.5, 0.13, 'sine', 0.08, 0.85);
+        this.tone(783.99, 0.08, 'triangle', 0, 0.6);
+        this.tone(1046.5, 0.12, 'sine', 0.075, 0.65);
         break;
       case 'clock.tick':
-        this.tone(880, 0.045, 'triangle', 0, 0.65);
-        this.tone(1108.73, 0.075, 'sine', 0.04, 0.7);
+        this.tone(880, 0.045, 'triangle', 0, 0.5);
+        this.tone(1108.73, 0.07, 'sine', 0.04, 0.55);
         break;
     }
+    return true;
   }
 }
 
