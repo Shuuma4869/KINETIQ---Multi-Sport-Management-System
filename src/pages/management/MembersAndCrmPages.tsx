@@ -1,10 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
-import { formatDisplayDate, formatDisplayDateTime, formatVnd } from '../../domains/shared/time';
-import { AccountStatus, LeadStatus } from '../../domains/shared/types';
+import {
+  buildVnIso,
+  formatDisplayDate,
+  formatDisplayDateTime,
+  formatVnd,
+  getVnDateKey,
+  parseMs,
+} from '../../domains/shared/time';
+import { AccountStatus, Lead, LeadStatus } from '../../domains/shared/types';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
+import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
   Dialog,
@@ -13,7 +22,6 @@ import {
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   Tabs,
@@ -57,7 +65,8 @@ export const MembersListPage: React.FC = () => {
 
   const pageSize = 20;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const slice = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = Math.min(page, totalPages);
+  const slice = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,21 +98,35 @@ export const MembersListPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-            {locale === 'vi' ? 'Quản lý Hội viên (360°)' : 'Members Directory (360°)'}
-          </h1>
-          <p className="text-xs text-[#686D76] font-mono-tabular">
-            {db.members.length} {locale === 'vi' ? 'hồ sơ trong cơ sở dữ liệu dùng chung' : 'records in shared store'}
-          </p>
-        </div>
-        <Button variant="solar" onClick={() => setCreateOpen(true)}>
-          {locale === 'vi' ? '+ Tạo hội viên mới' : '+ Create Member'}
-        </Button>
-      </div>
+      <PageHeader
+        overline={locale === 'vi' ? 'QUẢN LÝ HỒ SƠ HỘI VIÊN' : 'MEMBER DIRECTORY'}
+        title={locale === 'vi' ? 'Hội viên KINETIQ (360°)' : 'Members Directory (360°)'}
+        subtitle={
+          locale === 'vi'
+            ? `${db.members.length} hồ sơ đồng bộ xuyên suốt Lễ tân, Đặt lịch và Thanh toán.`
+            : `${db.members.length} profiles synchronized across Reception, Bookings, and Billing.`
+        }
+        actions={
+          <Button variant="solar" onClick={() => setCreateOpen(true)}>
+            {locale === 'vi' ? '+ Tạo hội viên mới' : '+ Create Member'}
+          </Button>
+        }
+      />
 
-      <Surface className="p-4 flex flex-col sm:flex-row gap-3">
+      <FilterBar
+        activeFilterCount={(query.trim() ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setQuery('');
+          setStatusFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={
+          locale === 'vi'
+            ? `Hiển thị ${filtered.length} / ${db.members.length} hồ sơ`
+            : `${filtered.length} of ${db.members.length} members`
+        }
+      >
         <SearchField
           value={query}
           onChange={(v) => {
@@ -111,21 +134,23 @@ export const MembersListPage: React.FC = () => {
             setPage(1);
           }}
           placeholder={locale === 'vi' ? 'Tìm theo tên, mã KNTQ, SĐT hoặc email...' : 'Search name, KNTQ code, phone, email...'}
-          className="flex-1"
+          className="flex-1 min-w-[240px]"
         />
-        <Select
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc trạng thái hội viên' : 'Filter member status'}
           value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value as 'ALL' | AccountStatus);
+          onChange={(v) => {
+            setStatusFilter(v as 'ALL' | AccountStatus);
             setPage(1);
           }}
-          className="sm:w-48"
-        >
-          <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="SUSPENDED">SUSPENDED</option>
-        </Select>
-      </Surface>
+          className="w-full sm:w-48"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
+            { value: 'ACTIVE', label: 'ACTIVE' },
+            { value: 'SUSPENDED', label: 'SUSPENDED' },
+          ]}
+        />
+      </FilterBar>
 
       <Surface className="overflow-hidden">
         <div className="overflow-x-auto">
@@ -533,6 +558,81 @@ export const LeadsCrmPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [dupPrompt, setDupPrompt] = useState<{ leadId: string; existingMemberId: string; msg: string } | null>(null);
+  const [scheduleLeadTarget, setScheduleLeadTarget] = useState<Lead | null>(null);
+  const [trialMode, setTrialMode] = useState<'CLASS' | 'CUSTOM'>('CLASS');
+  const [trialSessionId, setTrialSessionId] = useState('');
+  const [trialDate, setTrialDate] = useState(getVnDateKey(db.demoClockIso));
+  const [trialTime, setTrialTime] = useState('10:00');
+  const [trialTrainerId, setTrialTrainerId] = useState(db.trainers[0]?.id ?? 'trn_01');
+  const [trialNote, setTrialNote] = useState('');
+  const [trialErr, setTrialErr] = useState<string | null>(null);
+
+  const trialCandidateSessions = useMemo(() => {
+    if (!scheduleLeadTarget) return [];
+    const nowMs = parseMs(db.demoClockIso);
+    return db.sessions
+      .filter((s) => {
+        if (s.status !== 'PUBLISHED' || !s.isTrialEligible || parseMs(s.startTime) <= nowMs) return false;
+        const cap = computeEffectiveSessionCapacity(db, s);
+        return cap.remainingSpots > 0;
+      })
+      .sort((a, b) => {
+        const aMatch = a.disciplineId === scheduleLeadTarget.interestedDisciplineId ? 0 : 1;
+        const bMatch = b.disciplineId === scheduleLeadTarget.interestedDisciplineId ? 0 : 1;
+        if (aMatch !== bMatch) return aMatch - bMatch;
+        return parseMs(a.startTime) - parseMs(b.startTime);
+      })
+      .slice(0, 12);
+  }, [db, scheduleLeadTarget]);
+
+  const openScheduleTrial = (lead: Lead) => {
+    setScheduleLeadTarget(lead);
+    setTrialErr(null);
+    setTrialNote('');
+    setTrialDate(getVnDateKey(db.demoClockIso));
+    const firstSes = db.sessions.find(
+      (s) =>
+        s.status === 'PUBLISHED' &&
+        s.isTrialEligible &&
+        s.disciplineId === lead.interestedDisciplineId &&
+        parseMs(s.startTime) > parseMs(db.demoClockIso) &&
+        computeEffectiveSessionCapacity(db, s).remainingSpots > 0,
+    );
+    if (firstSes) {
+      setTrialMode('CLASS');
+      setTrialSessionId(firstSes.id);
+    } else {
+      setTrialMode('CUSTOM');
+      setTrialSessionId('');
+    }
+    const matchingTrainer =
+      db.trainers.find((t) => t.qualifiedDisciplineIds.includes(lead.interestedDisciplineId)) ?? db.trainers[0];
+    if (matchingTrainer) setTrialTrainerId(matchingTrainer.id);
+  };
+
+  const submitScheduleTrial = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scheduleLeadTarget) return;
+    setTrialErr(null);
+    try {
+      serviceGateway.updateLeadStatus(
+        account,
+        scheduleLeadTarget.id,
+        'TRIAL_SCHEDULED',
+        trialNote.trim() || (locale === 'vi' ? 'Đã xác nhận lịch tập thử' : 'Trial session scheduled'),
+        trialMode === 'CLASS' ? trialSessionId : undefined,
+        trialMode === 'CUSTOM' ? buildVnIso(trialDate, trialTime) : undefined,
+        trialMode === 'CUSTOM' ? trialTrainerId : undefined,
+      );
+      setScheduleLeadTarget(null);
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? 'Đã lên lịch tập thử cho khách hàng' : 'Trial visit scheduled',
+      });
+    } catch (err) {
+      setTrialErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+    }
+  };
 
   const leads = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -584,44 +684,56 @@ export const LeadsCrmPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-            {locale === 'vi' ? 'CRM Khách tập thử & Chuyển đổi' : 'Trial Leads & CRM Pipeline'}
-          </h1>
-          <p className="text-xs text-[#686D76]">
-            {locale === 'vi'
-              ? 'Liên thông trực tiếp với form Đăng ký tập thử Public · Chống trùng lặp hồ sơ hội viên.'
-              : 'Connected live to the public trial funnel with duplicate-profile protection.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <SearchField
-            value={search}
-            onChange={(val) => {
-              setSearch(val);
-              setPage(1);
-            }}
-            placeholder={locale === 'vi' ? 'Tìm tên, SĐT, email...' : 'Search lead name, phone, email...'}
-            className="w-56"
-          />
-          <Select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="w-48"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả giai đoạn' : 'All stages'}</option>
-            {(['NEW', 'CONTACTED', 'TRIAL_SCHEDULED', 'TRIAL_COMPLETED', 'CONVERTED'] as LeadStatus[]).map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        overline="CRM & TRIAL PIPELINE"
+        title={locale === 'vi' ? 'Khách tập thử & Chuyển đổi hội viên' : 'Trial Leads & CRM Pipeline'}
+        subtitle={
+          locale === 'vi'
+            ? 'Liên thông trực tiếp với form Đăng ký tập thử Website · Xếp lịch trải nghiệm & chống trùng hồ sơ.'
+            : 'Connected live to Website Trial registrations with real slot scheduling and duplicate detection.'
+        }
+      />
+
+      <FilterBar
+        activeFilterCount={(search.trim() ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setSearch('');
+          setStatusFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={
+          locale === 'vi'
+            ? `${leads.length} / ${db.leads.length} hồ sơ`
+            : `${leads.length} of ${db.leads.length} leads`
+        }
+      >
+        <SearchField
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder={locale === 'vi' ? 'Tìm tên, SĐT, email...' : 'Search lead name, phone, email...'}
+          className="flex-1 min-w-[220px]"
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc giai đoạn Lead' : 'Filter lead stage'}
+          value={statusFilter}
+          onChange={(v) => {
+            setStatusFilter(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-52"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả giai đoạn' : 'All stages' },
+            ...(['NEW', 'CONTACTED', 'TRIAL_SCHEDULED', 'TRIAL_COMPLETED', 'CONVERTED'] as LeadStatus[]).map((s) => ({
+              value: s,
+              label: s,
+            })),
+          ]}
+        />
+      </FilterBar>
 
       {dupPrompt && (
         <div className="p-4 rounded-[12px] bg-[#FFF7D6] border border-[#F5B700] flex flex-wrap items-center justify-between gap-3">
@@ -663,6 +775,12 @@ export const LeadsCrmPage: React.FC = () => {
                     <p className="text-xs text-[#686D76]">
                       {locale === 'vi' ? disc?.nameVi : disc?.nameEn} · {lead.preferredTimeSlot} · {lead.email}
                     </p>
+                    {(lead.trialScheduledAt || lead.trialSessionId) && (
+                      <p className="text-xs font-medium text-[#15803D] font-mono-tabular">
+                        {locale === 'vi' ? 'Lịch hẹn tập thử:' : 'Scheduled trial:'}{' '}
+                        {lead.trialScheduledAt ? formatDisplayDateTime(lead.trialScheduledAt, locale) : lead.trialSessionId}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -681,16 +799,25 @@ export const LeadsCrmPage: React.FC = () => {
                       <Button
                         size="sm"
                         variant="outline"
+                        onClick={() => openScheduleTrial(lead)}
+                      >
+                        {locale === 'vi' ? 'Hẹn lịch tập thử' : 'Schedule Trial'}
+                      </Button>
+                    )}
+                    {lead.status === 'TRIAL_SCHEDULED' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
                         onClick={() =>
                           serviceGateway.updateLeadStatus(
                             account,
                             lead.id,
-                            'TRIAL_SCHEDULED',
-                            'Xếp lịch tập thử tại quầy',
+                            'TRIAL_COMPLETED',
+                            locale === 'vi' ? 'Đã hoàn tất buổi trải nghiệm' : 'Completed trial visit',
                           )
                         }
                       >
-                        {locale === 'vi' ? 'Hẹn tập thử' : 'Schedule Trial'}
+                        {locale === 'vi' ? 'Hoàn tất tập thử' : 'Complete Trial'}
                       </Button>
                     )}
                     {lead.status !== 'CONVERTED' && (
@@ -724,6 +851,106 @@ export const LeadsCrmPage: React.FC = () => {
           />
         </Surface>
       )}
+      <Dialog
+        open={Boolean(scheduleLeadTarget)}
+        onClose={() => setScheduleLeadTarget(null)}
+        title={locale === 'vi' ? 'Xếp lịch buổi tập thử' : 'Schedule Trial Session'}
+        subtitle={scheduleLeadTarget ? `${scheduleLeadTarget.fullName} · ${scheduleLeadTarget.phone}` : undefined}
+      >
+        <form onSubmit={submitScheduleTrial} className="space-y-4 text-xs">
+          {trialErr && <ErrorState message={trialErr} />}
+          <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
+            <button
+              type="button"
+              onClick={() => setTrialMode('CLASS')}
+              className={`h-8 px-3 rounded-[7px] font-semibold cursor-pointer ${
+                trialMode === 'CLASS' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+              }`}
+            >
+              {locale === 'vi' ? 'Ghép lớp nhóm sắp mở' : 'Join Published Trial Class'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTrialMode('CUSTOM')}
+              className={`h-8 px-3 rounded-[7px] font-semibold cursor-pointer ${
+                trialMode === 'CUSTOM' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+              }`}
+            >
+              {locale === 'vi' ? 'Hẹn tư vấn / Tập thử riêng' : 'Custom Trial Slot'}
+            </button>
+          </div>
+
+          {trialMode === 'CLASS' ? (
+            trialCandidateSessions.length === 0 ? (
+              <EmptyState
+                title={locale === 'vi' ? 'Chưa có lớp nhóm còn chỗ cho buổi tập thử' : 'No trial-eligible group classes open'}
+                description={locale === 'vi' ? 'Hãy chuyển sang tab "Hẹn tư vấn / Tập thử riêng" để chọn khung giờ khác.' : 'Switch to Custom Trial Slot.'}
+              />
+            ) : (
+              <SelectField
+                label={locale === 'vi' ? 'Chọn buổi tập thử còn chỗ' : 'Available Trial Session'}
+                value={trialSessionId}
+                onChange={setTrialSessionId}
+                searchable
+                options={trialCandidateSessions.map((s) => {
+                  const cap = computeEffectiveSessionCapacity(db, s);
+                  const tr = db.trainers.find((t) => t.id === s.trainerId);
+                  return {
+                    value: s.id,
+                    label: `${locale === 'vi' ? s.titleVi : s.titleEn} · ${formatDisplayDateTime(s.startTime, locale)}`,
+                    description: `${tr?.fullName ?? s.trainerId} · ${locale === 'vi' ? 'Còn' : 'Open'}: ${cap.remainingSpots}`,
+                    badge: `${cap.remainingSpots} chỗ`,
+                  };
+                })}
+              />
+            )
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  type="date"
+                  label={locale === 'vi' ? 'Ngày hẹn' : 'Date'}
+                  value={trialDate}
+                  onChange={(e) => setTrialDate(e.target.value)}
+                  required
+                />
+                <Input
+                  label={locale === 'vi' ? 'Giờ bắt đầu (HH:mm)' : 'Time (HH:mm)'}
+                  value={trialTime}
+                  onChange={(e) => setTrialTime(e.target.value)}
+                  required
+                />
+              </div>
+              <SelectField
+                label={locale === 'vi' ? 'Huấn luyện viên tiếp đón' : 'Assigned Coach'}
+                value={trialTrainerId}
+                onChange={setTrialTrainerId}
+                options={db.trainers.map((t) => ({
+                  value: t.id,
+                  label: t.fullName,
+                  description: t.specialtiesVi.slice(0, 2).join(', '),
+                }))}
+              />
+            </div>
+          )}
+
+          <Input
+            label={locale === 'vi' ? 'Ghi chú lịch hẹn' : 'Schedule Note'}
+            value={trialNote}
+            onChange={(e) => setTrialNote(e.target.value)}
+            placeholder={locale === 'vi' ? 'VD: Khách đến trước 15 phút đo InBody' : 'e.g., Arrive 15 min early for onboarding'}
+          />
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setScheduleLeadTarget(null)}>
+              {locale === 'vi' ? 'Hủy' : 'Cancel'}
+            </Button>
+            <Button type="submit" variant="solar" disabled={trialMode === 'CLASS' && !trialSessionId}>
+              {locale === 'vi' ? 'Xác nhận lịch tập thử' : 'Confirm Trial Schedule'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 };

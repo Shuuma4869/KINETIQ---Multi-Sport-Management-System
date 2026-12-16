@@ -5,6 +5,7 @@ import { formatDisplayDate, formatVnd, parseMs } from '../../domains/shared/time
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { translateRole } from '../../shared/i18n/translations';
+import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
   Input,
@@ -22,20 +23,21 @@ import { TrainerAvatar } from '../../shared/ui/TrainerAvatar';
 // ===========================================================================
 export const PlansListPage: React.FC = () => {
   const locale = useLocale();
+  const account = useCurrentAccount();
   const { db } = useKinetiqStore();
+  const pushToast = useToastStore((s) => s.push);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-          {locale === 'vi' ? 'Gói hội viên & Quản lý Phiên bản' : 'Membership Plans & Versioning'}
-        </h1>
-        <p className="text-xs text-[#686D76]">
-          {locale === 'vi'
-            ? 'Xuất bản phiên bản mới (PlanVersion) mà không làm biến đổi quyền lợi của hội viên đang sử dụng phiên bản cũ.'
-            : 'Publish immutable PlanVersions while existing active holders retain their original contract snapshot.'}
-        </p>
-      </div>
+      <PageHeader
+        overline="MEMBERSHIP CATALOG"
+        title={locale === 'vi' ? 'Gói hội viên & Quản lý Phiên bản' : 'Membership Plans & Versioning'}
+        subtitle={
+          locale === 'vi'
+            ? 'Xuất bản phiên bản mới mà không làm thay đổi quyền lợi của hội viên đang sử dụng phiên bản cũ.'
+            : 'Publish new plan versions while existing active holders retain their original contract terms.'
+        }
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {db.plans.map((p) => {
@@ -47,8 +49,8 @@ export const PlansListPage: React.FC = () => {
             <Surface key={p.id} className="p-5 flex flex-col justify-between gap-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs font-mono-tabular text-[#686D76]">
-                  <span>{p.code}</span>
-                  <span>v{cur.versionNumber}</span>
+                  <span>{p.code} · v{cur.versionNumber}</span>
+                  <StatusBadge status={p.isActive ? 'ACTIVE' : 'INACTIVE'} locale={locale} />
                 </div>
                 <h2 className="font-display font-bold text-lg text-[#17181C]">
                   {locale === 'vi' ? p.nameVi : p.nameEn}
@@ -61,12 +63,40 @@ export const PlansListPage: React.FC = () => {
                   {locale === 'vi' ? 'hội viên đang giữ' : 'active holders'}
                 </p>
               </div>
-              <Link
-                to={`/management/plans/${p.id}`}
-                className="text-xs font-semibold text-[#17181C] underline"
-              >
-                {locale === 'vi' ? 'Quản lý phiên bản & chính sách' : 'Manage Versions & Policy'} →
-              </Link>
+              <div className="pt-3 border-t border-[#E9EAEE] flex flex-wrap items-center justify-between gap-2">
+                <Link
+                  to={`/management/plans/${p.id}`}
+                  className="text-xs font-semibold text-[#17181C] underline"
+                >
+                  {locale === 'vi' ? 'Phiên bản & chính sách' : 'Versions & Policy'} →
+                </Link>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    try {
+                      serviceGateway.updatePlanStatus(account, p.id, !p.isActive);
+                      pushToast({
+                        kind: 'success',
+                        title: `${p.code}: ${!p.isActive ? 'ACTIVE' : 'INACTIVE'}`,
+                      });
+                    } catch (err) {
+                      pushToast({
+                        kind: 'error',
+                        title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                      });
+                    }
+                  }}
+                >
+                  {p.isActive
+                    ? locale === 'vi'
+                      ? 'Ngừng mở bán'
+                      : 'Deactivate'
+                    : locale === 'vi'
+                      ? 'Mở bán lại'
+                      : 'Activate'}
+                </Button>
+              </div>
             </Surface>
           );
         })}
@@ -252,38 +282,53 @@ export const MembershipsListPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-          {locale === 'vi'
+      <PageHeader
+        overline="MEMBERSHIPS REGISTRY"
+        title={
+          locale === 'vi'
             ? `Danh sách Thẻ hội viên (${db.memberships.length})`
-            : `Memberships Registry (${db.memberships.length})`}
-        </h1>
-        <div className="flex flex-wrap gap-2">
-          <SearchField
-            value={search}
-            onChange={(val) => {
-              setSearch(val);
-              setPage(1);
-            }}
-            placeholder={locale === 'vi' ? 'Tìm hội viên, mã KNTQ, gói...' : 'Search member, code, plan...'}
-            className="w-60"
-          />
-          <Select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="w-44"
-          >
-            <option value="ALL">ALL</option>
-            <option value="ACTIVE">ACTIVE</option>
-            <option value="FROZEN">FROZEN</option>
-            <option value="EXPIRED">EXPIRED</option>
-            <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
-          </Select>
-        </div>
-      </div>
+            : `Memberships Registry (${db.memberships.length})`
+        }
+      />
+
+      <FilterBar
+        activeFilterCount={(search.trim() ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setSearch('');
+          setStatusFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={
+          locale === 'vi' ? `${rows.length} / ${db.memberships.length} gói` : `${rows.length} / ${db.memberships.length}`
+        }
+      >
+        <SearchField
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder={locale === 'vi' ? 'Tìm hội viên, mã KNTQ, gói...' : 'Search member, code, plan...'}
+          className="flex-1 min-w-[220px]"
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc trạng thái thẻ' : 'Filter membership status'}
+          value={statusFilter}
+          onChange={(v) => {
+            setStatusFilter(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-48"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
+            { value: 'ACTIVE', label: 'ACTIVE' },
+            { value: 'FROZEN', label: 'FROZEN' },
+            { value: 'EXPIRED', label: 'EXPIRED' },
+            { value: 'PENDING_PAYMENT', label: 'PENDING_PAYMENT' },
+          ]}
+        />
+      </FilterBar>
 
       <Surface className="overflow-hidden">
         <div className="overflow-x-auto">
@@ -559,37 +604,50 @@ export const StaffAdminPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-          {locale === 'vi' ? 'Nhân sự & Phân quyền tài khoản' : 'Staff & Role Access'}
-        </h1>
-        <div className="flex flex-wrap gap-2">
-          <SearchField
-            value={search}
-            onChange={(val) => {
-              setSearch(val);
-              setPage(1);
-            }}
-            placeholder={locale === 'vi' ? 'Tìm nhân sự, email...' : 'Search staff, email...'}
-            className="w-56"
-          />
-          <Select
-            value={roleFilter}
-            onChange={(e) => {
-              setRoleFilter(e.target.value);
-              setPage(1);
-            }}
-            className="w-44"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả vai trò' : 'All roles'}</option>
-            <option value="RECEPTIONIST">RECEPTIONIST</option>
-            <option value="TRAINER">TRAINER</option>
-            <option value="ACCOUNTANT">ACCOUNTANT</option>
-            <option value="MANAGER">MANAGER</option>
-            <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        overline="STAFF & ACCESS"
+        title={locale === 'vi' ? 'Nhân sự & Phân quyền tài khoản' : 'Staff & Role Access'}
+      />
+
+      <FilterBar
+        activeFilterCount={(search.trim() ? 1 : 0) + (roleFilter !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setSearch('');
+          setRoleFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={
+          locale === 'vi' ? `${filtered.length} / ${db.staff.length} nhân sự` : `${filtered.length} / ${db.staff.length}`
+        }
+      >
+        <SearchField
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder={locale === 'vi' ? 'Tìm nhân sự, email...' : 'Search staff, email...'}
+          className="flex-1 min-w-[220px]"
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc theo vai trò' : 'Filter by role'}
+          value={roleFilter}
+          onChange={(v) => {
+            setRoleFilter(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-52"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả vai trò' : 'All roles' },
+            { value: 'RECEPTIONIST', label: 'RECEPTIONIST' },
+            { value: 'TRAINER', label: 'TRAINER' },
+            { value: 'ACCOUNTANT', label: 'ACCOUNTANT' },
+            { value: 'MANAGER', label: 'MANAGER' },
+            { value: 'SYSTEM_ADMIN', label: 'SYSTEM_ADMIN' },
+          ]}
+        />
+      </FilterBar>
 
       <Surface className="overflow-hidden">
         <div className="overflow-x-auto">

@@ -5,7 +5,8 @@ import { getErrorMessage } from '../../domains/shared/errors';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
-import { Button, ErrorState, Input, Select } from '../../shared/ui/Primitives';
+import { SelectField } from '../../shared/ui/Controls';
+import { Button, ErrorState, Input } from '../../shared/ui/Primitives';
 
 const trialSchema = z.object({
   fullName: z.string().trim().min(2),
@@ -153,29 +154,30 @@ export const TrialForm: React.FC<{ defaultDisciplineId?: string }> = ({
           onChange={(e) => setEmail(e.target.value)}
           error={fieldErrors.email}
         />
-        <Select
+        <SelectField
           label={locale === 'vi' ? 'Bộ môn quan tâm *' : 'Discipline of interest *'}
           value={disciplineId}
-          onChange={(e) => setDisciplineId(e.target.value)}
-        >
-          {db.disciplines.map((d) => (
-            <option key={d.id} value={d.id}>
-              {locale === 'vi' ? d.nameVi : d.nameEn}
-            </option>
-          ))}
-        </Select>
+          onChange={setDisciplineId}
+          options={db.disciplines
+            .filter((d) => d.isActive)
+            .map((d) => ({
+              value: d.id,
+              label: locale === 'vi' ? d.nameVi : d.nameEn,
+            }))}
+        />
       </div>
 
-      <Select
+      <SelectField
         label={locale === 'vi' ? 'Khung giờ mong muốn *' : 'Preferred time slot *'}
         value={preferredTimeSlot}
-        onChange={(e) => setPreferredTimeSlot(e.target.value)}
-      >
-        <option value="06:30 - 09:00">06:30 – 09:00 ({locale === 'vi' ? 'Sáng sớm' : 'Early Morning'})</option>
-        <option value="11:30 - 13:30">11:30 – 13:30 ({locale === 'vi' ? 'Buổi trưa' : 'Midday'})</option>
-        <option value="18:00 - 20:00">18:00 – 20:00 ({locale === 'vi' ? 'Chiều tối' : 'Evening Peak'})</option>
-        <option value="Cuối tuần">08:00 – 17:00 ({locale === 'vi' ? 'Cuối tuần' : 'Weekend'})</option>
-      </Select>
+        onChange={setPreferredTimeSlot}
+        options={[
+          { value: '06:30 - 09:00', label: `06:30 – 09:00 (${locale === 'vi' ? 'Sáng sớm' : 'Early Morning'})` },
+          { value: '11:30 - 13:30', label: `11:30 – 13:30 (${locale === 'vi' ? 'Buổi trưa' : 'Midday'})` },
+          { value: '18:00 - 20:00', label: `18:00 – 20:00 (${locale === 'vi' ? 'Chiều tối' : 'Evening Peak'})` },
+          { value: 'Cuối tuần', label: `08:00 – 17:00 (${locale === 'vi' ? 'Cuối tuần' : 'Weekend'})` },
+        ]}
+      />
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor="trial_msg" className="text-xs font-medium text-[#17181C]">

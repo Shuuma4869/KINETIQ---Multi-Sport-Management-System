@@ -8,6 +8,7 @@ import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
   EmptyState,
@@ -157,6 +158,7 @@ export const ReceptionCheckInPage: React.FC = () => {
       }
       pushToast({
         kind: visit.classArrivalResult?.status === 'REJECTED' ? 'warning' : 'success',
+        silent: true,
         title: locale === 'vi' ? `Check-in vào cổng hợp lệ: ${member?.fullName}` : `Facility entry valid: ${member?.fullName}`,
         detail: visit.classArrivalResult
           ? locale === 'vi'
@@ -170,7 +172,7 @@ export const ReceptionCheckInPage: React.FC = () => {
       soundEngine.play('scanner.invalid');
       const msg = err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err);
       setErrMsg(msg);
-      pushToast({ kind: 'error', title: msg });
+      pushToast({ kind: 'error', silent: true, title: msg });
     }
   };
 
@@ -342,6 +344,7 @@ export const ReceptionCheckInPage: React.FC = () => {
                               const area = db.areas.find((a) => a.id === za.areaId);
                               pushToast({
                                 kind: 'success',
+                                silent: true,
                                 title:
                                   locale === 'vi'
                                     ? `Đã mở quyền vào khu: ${area?.nameVi ?? za.areaId}`
@@ -351,6 +354,7 @@ export const ReceptionCheckInPage: React.FC = () => {
                               soundEngine.play('scanner.invalid');
                               pushToast({
                                 kind: 'error',
+                                silent: true,
                                 title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
                               });
                             }
@@ -435,10 +439,20 @@ export const ReceptionMembersPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-        {locale === 'vi' ? 'Tra cứu nhanh Hội viên' : 'Front-Desk Member Lookup'}
-      </h1>
-      <div className="flex flex-wrap gap-2">
+      <PageHeader
+        overline="FRONT DESK DIRECTORY"
+        title={locale === 'vi' ? 'Tra cứu nhanh Hội viên' : 'Front-Desk Member Lookup'}
+      />
+      <FilterBar
+        activeFilterCount={(q.trim() ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setQ('');
+          setStatusFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={locale === 'vi' ? `${matches.length} hồ sơ` : `${matches.length} records`}
+      >
         <SearchField
           value={q}
           onChange={(val) => {
@@ -446,22 +460,24 @@ export const ReceptionMembersPage: React.FC = () => {
             setPage(1);
           }}
           placeholder={locale === 'vi' ? 'Tên, mã KNTQ, SĐT, QR...' : 'Name, KNTQ code, phone, QR...'}
-          className="w-72"
+          className="flex-1 min-w-[220px]"
         />
-        <Select
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc trạng thái' : 'Filter status'}
           value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
+          onChange={(val) => {
+            setStatusFilter(val);
             setPage(1);
           }}
-          className="w-44"
-        >
-          <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="FROZEN">FROZEN</option>
-          <option value="SUSPENDED">SUSPENDED</option>
-        </Select>
-      </div>
+          className="w-full sm:w-48"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
+            { value: 'ACTIVE', label: 'ACTIVE' },
+            { value: 'FROZEN', label: 'FROZEN' },
+            { value: 'SUSPENDED', label: 'SUSPENDED' },
+          ]}
+        />
+      </FilterBar>
 
       {paged.length === 0 ? (
         <EmptyState title={locale === 'vi' ? 'Không tìm thấy hội viên nào' : 'No members match query'} />
@@ -544,17 +560,17 @@ const SearchableMemberPicker: React.FC<{
         placeholder={locale === 'vi' ? 'Nhập mã KNTQ, tên hoặc SĐT...' : 'Search KNTQ code, name, or phone...'}
       />
 
-      <Select
+      <SelectField
+        ariaLabel={locale === 'vi' ? 'Chọn hội viên' : 'Select member'}
         value={selectedMemberId}
-        onChange={(e) => onSelect(e.target.value)}
-        aria-label="Member selection"
-      >
-        {filtered.slice(0, 80).map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.memberCode} — {m.fullName} ({m.phone})
-          </option>
-        ))}
-      </Select>
+        onChange={onSelect}
+        searchable
+        options={filtered.slice(0, 100).map((m) => ({
+          value: m.id,
+          label: `${m.memberCode} — ${m.fullName}`,
+          description: m.phone,
+        }))}
+      />
       {filtered.length > 80 && (
         <p className="text-[11px] text-[#686D76]">
           {locale === 'vi'
@@ -654,17 +670,17 @@ export const ReceptionBookingsPage: React.FC = () => {
             onChange={setSessionSearch}
             placeholder={locale === 'vi' ? 'Lọc buổi tập theo tên...' : 'Filter classes by name...'}
           />
-          <Select
+          <SelectField
             label={locale === 'vi' ? `Buổi tập (${upcoming.length} khả dụng)` : `Session (${upcoming.length} upcoming)`}
             value={resolvedSessionId}
-            onChange={(e) => setSessionId(e.target.value)}
-          >
-            {upcoming.slice(0, 60).map((s) => (
-              <option key={s.id} value={s.id}>
-                {formatDisplayDateTime(s.startTime, locale)} — {locale === 'vi' ? s.titleVi : s.titleEn}
-              </option>
-            ))}
-          </Select>
+            onChange={setSessionId}
+            searchable
+            options={upcoming.slice(0, 80).map((s) => ({
+              value: s.id,
+              label: `${locale === 'vi' ? s.titleVi : s.titleEn} · ${formatDisplayDateTime(s.startTime, locale)}`,
+              badge: s.disciplineId.replace('disc_', '').toUpperCase(),
+            }))}
+          />
         </div>
 
         <Button
@@ -678,6 +694,7 @@ export const ReceptionBookingsPage: React.FC = () => {
               soundEngine.play('booking.confirmed');
               pushToast({
                 kind: 'success',
+                silent: true,
                 title: locale === 'vi' ? 'Đã đặt chỗ hộ hội viên' : 'Assisted booking confirmed',
               });
             } catch (err) {

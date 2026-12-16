@@ -8,6 +8,7 @@ import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
   EmptyState,
@@ -52,42 +53,47 @@ export const TrainerDashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="font-mono-tabular text-xs uppercase text-[#686D76]">
-            {locale === 'vi' ? 'KHÔNG GIAN HUẤN LUYỆN VIÊN' : 'TRAINER WORKSPACE'}
-          </p>
-          <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-            {locale === 'vi' ? `Lịch giảng dạy — ${account?.displayName}` : `Coach Roster — ${account?.displayName}`}
-          </h1>
-          <div className="mt-1">
-            <LiveClockBadge locale={locale} compact />
-          </div>
-        </div>
+      <PageHeader
+        overline={locale === 'vi' ? 'KHÔNG GIAN HUẤN LUYỆN VIÊN' : 'TRAINER WORKSPACE'}
+        title={
+          locale === 'vi' ? `Lịch giảng dạy — ${account?.displayName}` : `Coach Roster — ${account?.displayName}`
+        }
+        meta={<LiveClockBadge locale={locale} compact />}
+      />
 
-        <div className="flex flex-wrap gap-2">
-          <SearchField
-            value={search}
-            onChange={(val) => {
-              setSearch(val);
-              setPage(1);
-            }}
-            placeholder={locale === 'vi' ? 'Tìm lớp...' : 'Search class...'}
-            className="w-52"
-          />
-          <Select
-            value={timeScope}
-            onChange={(e) => {
-              setTimeScope(e.target.value as 'UPCOMING' | 'ALL');
-              setPage(1);
-            }}
-            className="w-40"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả buổi dạy' : 'All sessions'}</option>
-            <option value="UPCOMING">{locale === 'vi' ? 'Sắp / Đang diễn ra' : 'Upcoming / Live'}</option>
-          </Select>
-        </div>
-      </div>
+      <FilterBar
+        activeFilterCount={(search.trim() ? 1 : 0) + (timeScope !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setSearch('');
+          setTimeScope('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={locale === 'vi' ? `${mySessions.length} buổi giảng dạy` : `${mySessions.length} sessions`}
+      >
+        <SearchField
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder={locale === 'vi' ? 'Tìm lớp...' : 'Search class...'}
+          className="flex-1 min-w-[200px]"
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Phạm vi thời gian' : 'Time scope'}
+          value={timeScope}
+          onChange={(val) => {
+            setTimeScope(val as 'UPCOMING' | 'ALL');
+            setPage(1);
+          }}
+          className="w-full sm:w-52"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả buổi dạy' : 'All sessions' },
+            { value: 'UPCOMING', label: locale === 'vi' ? 'Sắp / Đang diễn ra' : 'Upcoming / Live' },
+          ]}
+        />
+      </FilterBar>
 
       {paged.length === 0 ? (
         <EmptyState title={locale === 'vi' ? 'Không có lớp giảng dạy nào khớp' : 'No matching sessions'} />
@@ -282,6 +288,7 @@ export const TrainerClassAttendancePage: React.FC = () => {
       soundEngine.play(status === 'PRESENT' ? 'attendance.marked' : 'action.warning');
       pushToast({
         kind: status === 'PRESENT' ? 'success' : 'warning',
+        silent: true,
         title: locale === 'vi' ? `Đã chốt ${status}` : `Marked ${status}`,
       });
     } catch (err) {
@@ -302,6 +309,7 @@ export const TrainerClassAttendancePage: React.FC = () => {
       soundEngine.play('attendance.marked');
       pushToast({
         kind: 'info',
+        silent: true,
         title: locale === 'vi' ? `Đã hiệu chỉnh → ${status}` : `Corrected → ${status}`,
       });
     } catch (err) {
@@ -493,13 +501,19 @@ export const TrainerProfileIssuePage: React.FC = () => {
           <h2 className="font-bold text-sm text-[#17181C]">
             {locale === 'vi' ? 'Báo hỏng thiết bị nhanh' : 'Report Equipment Issue'}
           </h2>
-          <Select label={locale === 'vi' ? 'Thiết bị' : 'Equipment'} value={eqId} onChange={(e) => setEqId(e.target.value)}>
-            {db.equipment.filter((e) => e.technicalStatus === 'OPERATIONAL').map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.code} — {locale === 'vi' ? e.nameVi : e.nameEn}
-              </option>
-            ))}
-          </Select>
+          <SelectField
+            label={locale === 'vi' ? 'Thiết bị' : 'Equipment'}
+            value={eqId}
+            onChange={setEqId}
+            searchable
+            options={db.equipment
+              .filter((e) => e.technicalStatus === 'OPERATIONAL')
+              .map((e) => ({
+                value: e.id,
+                label: `${e.code} — ${locale === 'vi' ? e.nameVi : e.nameEn}`,
+                badge: e.equipmentType,
+              }))}
+          />
           <Input label={locale === 'vi' ? 'Mô tả' : 'Description'} value={desc} onChange={(e) => setDesc(e.target.value)} />
           <Button
             variant="carbon"
@@ -512,13 +526,11 @@ export const TrainerProfileIssuePage: React.FC = () => {
                   `Báo hỏng từ HLV: ${eqId}`,
                   desc,
                 );
-                soundEngine.play('action.warning');
                 pushToast({
                   kind: 'warning',
                   title: locale === 'vi' ? 'Đã gửi phiếu báo hỏng thiết bị cho Quản lý' : 'Reported equipment issue to Management',
                 });
               } catch (err) {
-                soundEngine.play('action.error');
                 pushToast({
                   kind: 'error',
                   title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),

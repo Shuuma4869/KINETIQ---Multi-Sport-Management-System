@@ -31,6 +31,7 @@ import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { translateStatus } from '../../shared/i18n/translations';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
   Dialog,
@@ -322,47 +323,54 @@ export const MemberExplorePage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-            {locale === 'vi' ? 'Khám phá & Đặt lịch lớp nhóm' : 'Explore & Book Group Classes'}
-          </h1>
-          <p className="text-xs text-[#686D76]">
-            {locale === 'vi'
-              ? 'Kiểm tra quyền lợi gói tập và sức chứa máy Reformer thực tế trước khi giữ chỗ.'
-              : 'Live membership eligibility and machine capacity validated before reserving.'}
-          </p>
-        </div>
+      <PageHeader
+        overline="EXPLORE CLASSES"
+        title={locale === 'vi' ? 'Khám phá & Đặt lịch lớp nhóm' : 'Explore & Book Group Classes'}
+        subtitle={
+          locale === 'vi'
+            ? 'Kiểm tra quyền lợi gói tập và số chỗ thực tế của từng phòng trước khi giữ chỗ.'
+            : 'Live membership eligibility and studio capacity validated before reserving.'
+        }
+      />
 
-        <div className="flex flex-wrap gap-2">
-          <SearchField
-            value={search}
-            onChange={(val) => {
-              setSearch(val);
-              setPage(1);
-            }}
-            placeholder={locale === 'vi' ? 'Tìm lớp hoặc HLV...' : 'Search class or coach...'}
-            className="w-56"
-          />
-          <Select
-            value={discFilter}
-            onChange={(e) => {
-              setDiscFilter(e.target.value);
-              setPage(1);
-            }}
-            className="sm:w-52"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines'}</option>
-            {db.disciplines
+      <FilterBar
+        activeFilterCount={(search.trim() ? 1 : 0) + (discFilter !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setSearch('');
+          setDiscFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={locale === 'vi' ? `${sessions.length} buổi mở` : `${sessions.length} classes`}
+      >
+        <SearchField
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder={locale === 'vi' ? 'Tìm lớp hoặc HLV...' : 'Search class or coach...'}
+          className="flex-1 min-w-[220px]"
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc theo bộ môn' : 'Filter by discipline'}
+          value={discFilter}
+          onChange={(val) => {
+            setDiscFilter(val);
+            setPage(1);
+          }}
+          className="w-full sm:w-56"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines' },
+            ...db.disciplines
               .filter((d) => d.supportedModes.includes('GROUP_CLASS'))
-              .map((d) => (
-                <option key={d.id} value={d.id}>
-                  {locale === 'vi' ? d.nameVi : d.nameEn}
-                </option>
-              ))}
-          </Select>
-        </div>
-      </div>
+              .map((d) => ({
+                value: d.id,
+                label: locale === 'vi' ? d.nameVi : d.nameEn,
+              })),
+          ]}
+        />
+      </FilterBar>
 
       {paged.length === 0 ? (
         <EmptyState
@@ -905,13 +913,19 @@ export const MemberBookingsPage: React.FC = () => {
                         </Button>
                       </div>
                       <span className="text-[11px] text-[#686D76]">
-                        {willRestore
-                          ? locale === 'vi'
-                            ? 'Trong hạn 4h+ · Đổi lịch hoặc hủy được hoàn 100% lượt'
-                            : 'Before 4h cutoff · Reschedule or full credit restore'
-                          : locale === 'vi'
-                            ? 'Đã qua mốc 4h · Không thể đổi lịch miễn phí / Hủy sẽ trừ lượt'
-                            : 'Past 4h cutoff · Reschedule locked / Cancel forfeits'}
+                        {(() => {
+                          const ms = db.memberships.find((m) => m.id === booking.membershipId);
+                          const cutoffH =
+                            ms?.policySnapshot.cancellationDeadlineHours ??
+                            db.settings.cancellationDeadlineHours;
+                          return willRestore
+                            ? locale === 'vi'
+                              ? `Trước hạn ${cutoffH}h · Đổi lịch hoặc hủy được hoàn 100% lượt`
+                              : `Before ${cutoffH}h cutoff · Reschedule or full credit restore`
+                            : locale === 'vi'
+                              ? `Trong ${cutoffH}h cuối · Không thể đổi lịch / Hủy sẽ trừ lượt`
+                              : `Within ${cutoffH}h cutoff · Reschedule locked / Cancel forfeits`;
+                        })()}
                       </span>
                     </div>
                   )}
@@ -1133,21 +1147,23 @@ export const MemberWaitlistPage: React.FC = () => {
         <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
           {locale === 'vi' ? 'Danh sách chờ (Waitlist)' : 'My Waitlist Entries'}
         </h1>
-        <Select
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc trạng thái danh sách chờ' : 'Filter waitlist status'}
           value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
+          onChange={(val) => {
+            setStatusFilter(val);
             setPage(1);
           }}
-          className="w-44"
-        >
-          <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
-          <option value="WAITING">WAITING</option>
-          <option value="OFFERED">OFFERED</option>
-          <option value="ACCEPTED">ACCEPTED</option>
-          <option value="EXPIRED">EXPIRED</option>
-          <option value="LEFT">LEFT</option>
-        </Select>
+          className="w-48"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
+            { value: 'WAITING', label: 'WAITING' },
+            { value: 'OFFERED', label: 'OFFERED' },
+            { value: 'ACCEPTED', label: 'ACCEPTED' },
+            { value: 'EXPIRED', label: 'EXPIRED' },
+            { value: 'LEFT', label: 'LEFT' },
+          ]}
+        />
       </div>
 
       {paged.length === 0 ? (
@@ -1372,7 +1388,6 @@ export const MemberAppointmentsPage: React.FC = () => {
   const handleCancelPt = (bookingId: string) => {
     try {
       const res = serviceGateway.cancelBooking(account, bookingId, 'Member cancelled PT appointment');
-      soundEngine.play('action.success');
       setCancelPtTarget(null);
       pushToast({
         kind: res.policyApplied === 'TIMELY_RESTORED' ? 'success' : 'warning',
@@ -1386,7 +1401,6 @@ export const MemberAppointmentsPage: React.FC = () => {
               : 'Late PT cancellation (1 credit forfeited)',
       });
     } catch (err) {
-      soundEngine.play('action.error');
       setCancelPtTarget(null);
       pushToast({
         kind: 'error',
