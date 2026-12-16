@@ -10,7 +10,10 @@ function makeId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
 }
 
-export function assertBucketInvariants(bucket: CreditBucket): void {
+export function assertBucketInvariants(
+  bucket: CreditBucket,
+  transactions?: EntitlementTransaction[],
+): void {
   if (bucket.model === 'UNLIMITED') {
     if (bucket.availableCredits !== null || bucket.initialCredits !== null) {
       throw new Error(`Unlimited bucket ${bucket.id} must not carry finite credit counts`);
@@ -20,6 +23,12 @@ export function assertBucketInvariants(bucket: CreditBucket): void {
   const avail = bucket.availableCredits ?? 0;
   const init = bucket.initialCredits ?? 0;
   if (
+    !Number.isInteger(avail) ||
+    !Number.isInteger(init) ||
+    !Number.isInteger(bucket.reservedCredits) ||
+    !Number.isInteger(bucket.consumedCredits) ||
+    !Number.isInteger(bucket.forfeitedCredits) ||
+    !Number.isInteger(bucket.expiredCredits) ||
     avail < 0 ||
     bucket.reservedCredits < 0 ||
     bucket.consumedCredits < 0 ||
@@ -27,14 +36,28 @@ export function assertBucketInvariants(bucket: CreditBucket): void {
     bucket.expiredCredits < 0
   ) {
     throw new KinetiqBusinessError('INSUFFICIENT_CREDITS', undefined, {
-      overrideVi: 'Số dư lượt tập không thể âm.',
-      overrideEn: 'Entitlement balance cannot be negative.',
+      overrideVi: 'Số dư lượt tập không hợp lệ hoặc bị âm.',
+      overrideEn: 'Entitlement balance must be a non-negative integer.',
     });
   }
-  // Conservation check: initial + adjustments = available + reserved + consumed + forfeited + expired
-  // Note: ADJUST transactions can alter net pool, so exact conservation holds relative to ledger sum.
   if (init < 0) {
     throw new Error(`Negative initialCredits on bucket ${bucket.id}`);
+  }
+  if (transactions) {
+    const netAdjust = transactions
+      .filter((t) => t.bucketId === bucket.id && t.type === 'ADJUST')
+      .reduce((sum, t) => sum + t.amount, 0);
+    const totalAccounted =
+      avail +
+      bucket.reservedCredits +
+      bucket.consumedCredits +
+      bucket.forfeitedCredits +
+      bucket.expiredCredits;
+    if (totalAccounted !== init + netAdjust) {
+      throw new Error(
+        `Conservation invariant violated on bucket ${bucket.id}: ${totalAccounted} !== ${init} + ${netAdjust}`,
+      );
+    }
   }
 }
 
@@ -101,7 +124,6 @@ export function reserveEntitlementCredit(params: {
 
   bucket.availableCredits = avail - 1;
   bucket.reservedCredits += 1;
-  assertBucketInvariants(bucket);
 
   const reservation: CreditReservation = {
     id: makeId('cres'),
@@ -125,6 +147,7 @@ export function reserveEntitlementCredit(params: {
     idempotencyKey: `reserve:${bookingId}`,
     nowIso,
   });
+  assertBucketInvariants(bucket, transactions);
 
   return reservation;
 }
@@ -149,7 +172,6 @@ export function releaseReservedCredit(params: {
   bucket.availableCredits = (bucket.availableCredits ?? 0) + reservation.amount;
   reservation.status = 'RELEASED';
   reservation.updatedAt = nowIso;
-  assertBucketInvariants(bucket);
 
   appendLedgerTx(transactions, {
     bucket,
@@ -161,6 +183,7 @@ export function releaseReservedCredit(params: {
     idempotencyKey: `release:${bookingId}`,
     nowIso,
   });
+  assertBucketInvariants(bucket, transactions);
 }
 
 export function consumeReservedCredit(params: {
@@ -183,7 +206,6 @@ export function consumeReservedCredit(params: {
   bucket.consumedCredits += reservation.amount;
   reservation.status = 'CONSUMED';
   reservation.updatedAt = nowIso;
-  assertBucketInvariants(bucket);
 
   appendLedgerTx(transactions, {
     bucket,
@@ -195,6 +217,7 @@ export function consumeReservedCredit(params: {
     idempotencyKey: `consume:${bookingId}`,
     nowIso,
   });
+  assertBucketInvariants(bucket, transactions);
 }
 
 export function forfeitReservedCredit(params: {
@@ -217,7 +240,6 @@ export function forfeitReservedCredit(params: {
   bucket.forfeitedCredits += reservation.amount;
   reservation.status = 'FORFEITED';
   reservation.updatedAt = nowIso;
-  assertBucketInvariants(bucket);
 
   appendLedgerTx(transactions, {
     bucket,
@@ -229,6 +251,7 @@ export function forfeitReservedCredit(params: {
     idempotencyKey: `forfeit:${bookingId}`,
     nowIso,
   });
+  assertBucketInvariants(bucket, transactions);
 }
 
 export function adjustBucketCredits(params: {
@@ -260,7 +283,6 @@ export function adjustBucketCredits(params: {
     });
   }
   bucket.availableCredits = current + delta;
-  assertBucketInvariants(bucket);
 
   appendLedgerTx(transactions, {
     bucket,
@@ -270,6 +292,7 @@ export function adjustBucketCredits(params: {
     reason,
     nowIso,
   });
+  assertBucketInvariants(bucket, transactions);
 }
 
 export function expireBucketCredits(params: {
@@ -285,7 +308,6 @@ export function expireBucketCredits(params: {
 
   bucket.availableCredits = 0;
   bucket.expiredCredits += remaining;
-  assertBucketInvariants(bucket);
 
   appendLedgerTx(transactions, {
     bucket,
@@ -296,6 +318,7 @@ export function expireBucketCredits(params: {
     idempotencyKey: `expire:${bucket.id}`,
     nowIso,
   });
+  assertBucketInvariants(bucket, transactions);
 }
 
 export function reconcileBucketNetBalance(

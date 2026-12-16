@@ -415,6 +415,12 @@ export class KinetiqServiceGateway {
     assertMemberReadScope(actor, memberId);
     const member = this.state.members.find((m) => m.id === memberId);
     if (!member) throw new KinetiqBusinessError('NOT_FOUND');
+    if (member.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng, không thể check-in.',
+        overrideEn: 'Member account is suspended or inactive and cannot check in.',
+      });
+    }
 
     const memberships = this.state.memberships.filter((ms) => ms.memberId === memberId);
     const buckets = this.state.creditBuckets.filter((b) => b.memberId === memberId);
@@ -494,6 +500,12 @@ export class KinetiqServiceGateway {
     const draft = cloneState(this.state);
     const member = draft.members.find((m) => m.id === memberId);
     if (!member) throw new KinetiqBusinessError('NOT_FOUND');
+    if (member.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng, không thể check-in.',
+        overrideEn: 'Member account is suspended or inactive and cannot check in.',
+      });
+    }
 
     const prevStatus = member.status;
     Object.assign(member, patch);
@@ -510,6 +522,12 @@ export class KinetiqServiceGateway {
     const draft = cloneState(this.state);
     const member = draft.members.find((m) => m.id === memberId);
     if (!member) throw new KinetiqBusinessError('NOT_FOUND');
+    if (member.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng, không thể check-in.',
+        overrideEn: 'Member account is suspended or inactive and cannot check in.',
+      });
+    }
     member.notes.unshift({
       id: uid('note'),
       authorStaffId: auth.staffId ?? auth.id,
@@ -611,14 +629,34 @@ export class KinetiqServiceGateway {
       assertCapability(actor, 'SELL_MEMBERSHIP');
     }
 
-    if (input.idempotencyKey && this.processedIdempotencyKeys.has(input.idempotencyKey)) {
-      const existingOrderId = this.processedIdempotencyKeys.get(input.idempotencyKey);
-      const existingOrder = this.state.orders.find((o) => o.id === existingOrderId);
-      const existingMs = this.state.memberships.find((m) => m.orderId === existingOrder?.id);
-      const existingInv = this.state.invoices.find((i) => i.orderId === existingOrder?.id);
-      const existingPay = this.state.payments.find((p) => p.orderId === existingOrder?.id);
-      if (existingMs && existingInv && existingPay) {
-        return { membership: existingMs, invoice: existingInv, payment: existingPay };
+    if (input.idempotencyKey) {
+      const existingPay = this.state.payments.find((p) => p.idempotencyKey === input.idempotencyKey);
+      if (existingPay) {
+        const existingOrder = this.state.orders.find((o) => o.id === existingPay.orderId);
+        if (
+          existingOrder &&
+          (existingOrder.memberId !== input.memberId || existingOrder.planId !== input.planId)
+        ) {
+          throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+            overrideVi: 'Idempotency key đã được sử dụng cho giao dịch khác.',
+            overrideEn: 'Idempotency key conflict with a different purchase payload.',
+          });
+        }
+        const existingMs = this.state.memberships.find((m) => m.orderId === existingOrder?.id);
+        const existingInv = this.state.invoices.find((i) => i.id === existingPay.invoiceId);
+        if (existingMs && existingInv) {
+          return { membership: existingMs, invoice: existingInv, payment: existingPay };
+        }
+      }
+      if (this.processedIdempotencyKeys.has(input.idempotencyKey)) {
+        const existingOrderId = this.processedIdempotencyKeys.get(input.idempotencyKey);
+        const existingOrder = this.state.orders.find((o) => o.id === existingOrderId);
+        const existingMs = this.state.memberships.find((m) => m.orderId === existingOrder?.id);
+        const existingInv = this.state.invoices.find((i) => i.orderId === existingOrder?.id);
+        const existingPay = this.state.payments.find((p) => p.orderId === existingOrder?.id);
+        if (existingMs && existingInv && existingPay) {
+          return { membership: existingMs, invoice: existingInv, payment: existingPay };
+        }
       }
     }
 
@@ -626,6 +664,12 @@ export class KinetiqServiceGateway {
     const member = draft.members.find((m) => m.id === input.memberId);
     const plan = draft.plans.find((p) => p.id === input.planId);
     if (!member || !plan) throw new KinetiqBusinessError('NOT_FOUND');
+    if (member.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Hội viên đang bị khóa hoặc tạm ngưng, không thể đăng ký gói mới.',
+        overrideEn: 'Member account is not active and cannot purchase memberships.',
+      });
+    }
 
     const pv = plan.versions.find((v) => v.id === plan.currentVersionId) ?? plan.versions[plan.versions.length - 1];
     const nowIso = draft.demoClockIso;
@@ -1228,14 +1272,24 @@ export class KinetiqServiceGateway {
     return session;
   }
 
-  checkBookingEligibility(actor: UserAccount | null, memberId: string, sessionId: string) {
+  checkBookingEligibility(
+    actor: UserAccount | null,
+    memberId: string,
+    sessionId: string,
+    preferredMembershipId?: string,
+  ) {
     assertMemberReadScope(actor, memberId);
-    return evaluateBookingEligibility(this.state, memberId, sessionId);
+    return evaluateBookingEligibility(this.state, memberId, sessionId, preferredMembershipId);
   }
 
   createBooking(
     actor: UserAccount | null,
-    input: { memberId: string; sessionId: string },
+    input: {
+      memberId: string;
+      sessionId: string;
+      preferredMembershipId?: string;
+      idempotencyKey?: string;
+    },
   ): Booking {
     if (actor?.role === 'MEMBER') {
       assertMemberReadScope(actor, input.memberId);
@@ -1243,8 +1297,26 @@ export class KinetiqServiceGateway {
       assertCapability(actor, 'BOOK_FOR_MEMBER');
     }
 
+    if (input.idempotencyKey) {
+      const existingBk = this.state.bookings.find((b) => b.idempotencyKey === input.idempotencyKey);
+      if (existingBk) {
+        if (existingBk.memberId !== input.memberId || existingBk.sessionId !== input.sessionId) {
+          throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+            overrideVi: 'Idempotency key đã được sử dụng cho đặt chỗ khác.',
+            overrideEn: 'Idempotency key conflict with a different booking payload.',
+          });
+        }
+        return existingBk;
+      }
+    }
+
     const draft = cloneState(this.state);
-    const evalResult = evaluateBookingEligibility(draft, input.memberId, input.sessionId);
+    const evalResult = evaluateBookingEligibility(
+      draft,
+      input.memberId,
+      input.sessionId,
+      input.preferredMembershipId,
+    );
 
     if (!evalResult.eligible || !evalResult.selectedMembership || !evalResult.selectedBucket) {
       const first = evalResult.reasons[0];
@@ -1316,6 +1388,7 @@ export class KinetiqServiceGateway {
       bookedByActorId: actor?.id ?? input.memberId,
       bookedAt: draft.demoClockIso,
       attendanceStatus: 'PENDING',
+      idempotencyKey: input.idempotencyKey,
       version: 1,
     };
 
@@ -1341,12 +1414,33 @@ export class KinetiqServiceGateway {
       serviceId: string;
       trainerId: string;
       startTime: string;
+      idempotencyKey?: string;
     },
   ): { session: ClassSession; booking: Booking } {
     if (actor?.role === 'MEMBER') {
       assertMemberReadScope(actor, input.memberId);
     } else {
       assertCapability(actor, 'BOOK_FOR_MEMBER');
+    }
+
+    if (input.idempotencyKey) {
+      const existingBk = this.state.bookings.find((b) => b.idempotencyKey === input.idempotencyKey);
+      if (existingBk) {
+        const existingSes = this.state.sessions.find((s) => s.id === existingBk.sessionId);
+        if (
+          existingBk.memberId !== input.memberId ||
+          !existingSes ||
+          existingSes.serviceId !== input.serviceId ||
+          existingSes.trainerId !== input.trainerId ||
+          existingSes.startTime !== input.startTime
+        ) {
+          throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+            overrideVi: 'Idempotency key đã được sử dụng cho lịch hẹn PT khác.',
+            overrideEn: 'Idempotency key conflict with a different PT appointment payload.',
+          });
+        }
+        return { session: existingSes, booking: existingBk };
+      }
     }
 
     // Create a temporary session via conflict engine + atomic booking check
@@ -1421,6 +1515,7 @@ export class KinetiqServiceGateway {
       bookedByActorId: actor?.id ?? input.memberId,
       bookedAt: draft.demoClockIso,
       attendanceStatus: 'PENDING',
+      idempotencyKey: input.idempotencyKey,
       version: 1,
     };
     draft.bookings.unshift(booking);
@@ -1536,6 +1631,157 @@ export class KinetiqServiceGateway {
     };
   }
 
+  /**
+   * Atomic rescheduling: only cancels the original booking and commits if the
+   * replacement booking succeeds completely; any failure leaves original booking intact.
+   */
+  rescheduleBooking(
+    actor: UserAccount | null,
+    input: {
+      bookingId: string;
+      targetSessionId: string;
+      preferredMembershipId?: string;
+      reason?: string;
+    },
+  ): { cancelledBooking: Booking; newBooking: Booking } {
+    const draft = cloneState(this.state);
+    const oldBooking = draft.bookings.find((b) => b.id === input.bookingId);
+    if (!oldBooking) throw new KinetiqBusinessError('NOT_FOUND');
+
+    if (actor?.role === 'MEMBER') {
+      assertMemberReadScope(actor, oldBooking.memberId);
+    } else {
+      assertCapability(actor, 'BOOK_FOR_MEMBER');
+    }
+
+    if (oldBooking.status !== 'CONFIRMED') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Chỉ có thể đổi lịch cho đặt chỗ đang ở trạng thái CONFIRMED.',
+        overrideEn: 'Only CONFIRMED bookings can be rescheduled.',
+      });
+    }
+
+    if (oldBooking.sessionId === input.targetSessionId) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Buổi tập đích phải khác buổi tập hiện tại.',
+        overrideEn: 'Target session must differ from the current session.',
+      });
+    }
+
+    const oldSession = draft.sessions.find((s) => s.id === oldBooking.sessionId);
+    const targetSession = draft.sessions.find((s) => s.id === input.targetSessionId);
+    if (!oldSession || !targetSession) throw new KinetiqBusinessError('NOT_FOUND');
+
+    const ms = draft.memberships.find((m) => m.id === oldBooking.membershipId);
+    const deadlineHours =
+      ms?.policySnapshot.cancellationDeadlineHours ?? draft.settings.cancellationDeadlineHours;
+    const cutoffIso = addHoursIso(oldSession.startTime, -deadlineHours);
+    if (parseMs(draft.demoClockIso) > parseMs(cutoffIso)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: `Đã quá hạn chót đổi lịch miễn phí (${deadlineHours} giờ trước giờ tập).`,
+        overrideEn: `Rescheduling cutoff (${deadlineHours}h prior) has passed.`,
+      });
+    }
+
+    // Tentatively release original booking in the draft so same-window rescheduling & credit reuse work cleanly.
+    // If target booking fails below, draft is discarded and original booking remains untouched.
+    oldBooking.status = 'CANCELLED_TIMELY';
+    oldBooking.cancelledAt = draft.demoClockIso;
+    oldBooking.cancellationReason = input.reason ?? `Rescheduled to ${input.targetSessionId}`;
+    oldBooking.version += 1;
+    const oldBucket = draft.creditBuckets.find((b) => b.id === oldBooking.bucketId);
+    const oldRes = draft.creditReservations.find((r) => r.id === oldBooking.creditReservationId);
+    if (oldBucket) {
+      releaseReservedCredit({
+        bucket: oldBucket,
+        reservation: oldRes,
+        bookingId: oldBooking.id,
+        actorId: actor?.id ?? oldBooking.memberId,
+        reason: `Rescheduled to ${input.targetSessionId}`,
+        nowIso: draft.demoClockIso,
+        transactions: draft.entitlementTransactions,
+      });
+    }
+
+    const evalResult = evaluateBookingEligibility(
+      draft,
+      oldBooking.memberId,
+      input.targetSessionId,
+      input.preferredMembershipId ?? oldBooking.membershipId,
+    );
+    if (!evalResult.eligible || !evalResult.selectedMembership || !evalResult.selectedBucket) {
+      const first = evalResult.reasons[0];
+      throw new KinetiqBusinessError(first?.code ?? 'VALIDATION_ERROR', first?.messageVi, {
+        overrideVi: first?.messageVi,
+        overrideEn: first?.messageEn,
+        allReasons: evalResult.reasons,
+      });
+    }
+
+    let allocatedEquipmentId: string | undefined;
+    const srv = draft.services.find((s) => s.id === targetSession.serviceId);
+    const disc = draft.disciplines.find((d) => d.id === targetSession.disciplineId);
+    const reqEqType = srv?.requiresEquipmentType ?? disc?.requiresSpecificEquipmentType;
+    if (reqEqType) {
+      const operationalList = getOperationalEquipmentForSession(draft, targetSession);
+      const alreadyUsedEqIds = new Set(
+        draft.bookings
+          .filter(
+            (b) =>
+              b.sessionId === targetSession.id &&
+              (b.status === 'CONFIRMED' || b.status === 'ATTENDED') &&
+              b.allocatedEquipmentId,
+          )
+          .map((b) => b.allocatedEquipmentId!),
+      );
+      const freeEq = operationalList.find((e) => !alreadyUsedEqIds.has(e.id));
+      if (!freeEq) {
+        throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE');
+      }
+      allocatedEquipmentId = freeEq.id;
+    }
+
+    const newBookingId = uid('bkg');
+    const reservation = reserveEntitlementCredit({
+      bucket: evalResult.selectedBucket,
+      bookingId: newBookingId,
+      actorId: actor?.id ?? oldBooking.memberId,
+      nowIso: draft.demoClockIso,
+      reservations: draft.creditReservations,
+      transactions: draft.entitlementTransactions,
+    });
+
+    const newBooking: Booking = {
+      id: newBookingId,
+      memberId: oldBooking.memberId,
+      sessionId: targetSession.id,
+      membershipId: evalResult.selectedMembership.id,
+      bucketId: evalResult.selectedBucket.id,
+      creditReservationId: reservation?.id,
+      allocatedEquipmentId,
+      status: 'CONFIRMED',
+      bookedByActorId: actor?.id ?? oldBooking.memberId,
+      bookedAt: draft.demoClockIso,
+      attendanceStatus: 'PENDING',
+      version: 1,
+    };
+    draft.bookings.unshift(newBooking);
+
+    this.evaluateWaitlistQueue(draft, oldSession.id);
+    this.addNotification(draft, {
+      recipientActorId: this.findMemberAccountId(draft, oldBooking.memberId),
+      category: 'BOOKING',
+      titleVi: 'Đổi lịch tập thành công',
+      titleEn: 'Booking Rescheduled',
+      bodyVi: `Đã chuyển từ ${oldSession.titleVi} sang ${targetSession.titleVi}.`,
+      bodyEn: `Moved booking from ${oldSession.titleEn} to ${targetSession.titleEn}.`,
+      linkTo: '/member/bookings',
+    });
+    this.addAudit(draft, actor, 'BOOKING_RESCHEDULED', 'Booking', newBooking.id, oldBooking.id, 'CONFIRMED', targetSession.id);
+    this.commit(draft);
+    return { cancelledBooking: oldBooking, newBooking };
+  }
+
   joinWaitlist(actor: UserAccount | null, memberId: string, sessionId: string): WaitlistEntry {
     if (actor?.role === 'MEMBER') {
       assertMemberReadScope(actor, memberId);
@@ -1623,7 +1869,27 @@ export class KinetiqServiceGateway {
     const evalResult = evaluateBookingEligibility(draft, offer.memberId, offer.sessionId);
     if (!evalResult.eligible || !evalResult.selectedMembership || !evalResult.selectedBucket) {
       const first = evalResult.reasons[0];
-      throw new KinetiqBusinessError(first?.code ?? 'VALIDATION_ERROR', first?.messageVi);
+      offer.status = 'CANCELLED';
+      const wl = draft.waitlistEntries.find((w) => w.id === offer.waitlistEntryId);
+      if (wl && wl.status === 'OFFERED') wl.status = 'CANCELLED';
+      const hold = draft.bookingHolds.find((h) => h.id === offer.holdId);
+      if (hold && hold.status === 'ACTIVE') hold.status = 'RELEASED';
+      this.evaluateWaitlistQueue(draft, offer.sessionId);
+      this.addAudit(
+        draft,
+        actor,
+        'WAITLIST_OFFER_INVALIDATED',
+        'WaitlistOffer',
+        offer.id,
+        'PENDING',
+        'CANCELLED',
+        first?.code,
+      );
+      this.commit(draft);
+      throw new KinetiqBusinessError(first?.code ?? 'VALIDATION_ERROR', first?.messageVi, {
+        overrideVi: first?.messageVi,
+        overrideEn: first?.messageEn,
+      });
     }
 
     const session = draft.sessions.find((s) => s.id === offer.sessionId)!;
@@ -1663,6 +1929,40 @@ export class KinetiqServiceGateway {
     this.addAudit(draft, actor, 'WAITLIST_OFFER_ACCEPTED', 'WaitlistOffer', offer.id, 'PENDING', 'ACCEPTED');
     this.commit(draft);
     return booking;
+  }
+
+  rejectWaitlistOffer(
+    actor: UserAccount | null,
+    offerId: string,
+  ): { offer: WaitlistOffer; promotedOffer?: WaitlistOffer } {
+    const draft = cloneState(this.state);
+    const offer = draft.waitlistOffers.find((o) => o.id === offerId);
+    if (!offer) throw new KinetiqBusinessError('NOT_FOUND');
+
+    if (actor?.role === 'MEMBER') {
+      assertMemberReadScope(actor, offer.memberId);
+    } else {
+      assertCapability(actor, 'BOOK_FOR_MEMBER');
+    }
+
+    if (offer.status !== 'PENDING' || parseMs(offer.expiresAt) <= parseMs(draft.demoClockIso)) {
+      if (offer.status === 'PENDING') {
+        this.expireSingleOffer(draft, offer);
+        this.commit(draft);
+      }
+      throw new KinetiqBusinessError('OFFER_EXPIRED');
+    }
+
+    offer.status = 'DECLINED';
+    const wl = draft.waitlistEntries.find((w) => w.id === offer.waitlistEntryId);
+    if (wl && wl.status === 'OFFERED') wl.status = 'LEFT';
+    const hold = draft.bookingHolds.find((h) => h.id === offer.holdId);
+    if (hold && hold.status === 'ACTIVE') hold.status = 'RELEASED';
+
+    const promotedOffer = this.evaluateWaitlistQueue(draft, offer.sessionId);
+    this.addAudit(draft, actor, 'WAITLIST_OFFER_DECLINED', 'WaitlistOffer', offer.id, 'PENDING', 'DECLINED');
+    this.commit(draft);
+    return { offer, promotedOffer };
   }
 
   private evaluateWaitlistQueue(
@@ -1756,6 +2056,12 @@ export class KinetiqServiceGateway {
         m.phone === input.memberIdOrQr.trim(),
     );
     if (!member) throw new KinetiqBusinessError('NOT_FOUND');
+    if (member.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng, không thể check-in.',
+        overrideEn: 'Member account is suspended or inactive and cannot check in.',
+      });
+    }
 
     // Reject duplicate active facility visit
     const activeVisit = draft.visits.find(
@@ -1793,7 +2099,15 @@ export class KinetiqServiceGateway {
     // Optional class arrival marker (does NOT consume group class credit! Only marks ARRIVED)
     if (input.bookingIdToArrive) {
       const bk = draft.bookings.find((b) => b.id === input.bookingIdToArrive && b.memberId === member.id);
-      if (bk && bk.status === 'CONFIRMED') {
+      const ses = bk ? draft.sessions.find((s) => s.id === bk.sessionId) : undefined;
+      if (
+        bk &&
+        bk.status === 'CONFIRMED' &&
+        ses &&
+        ses.status === 'PUBLISHED' &&
+        nowMs >= parseMs(addMinutesIso(ses.startTime, -60)) &&
+        nowMs <= parseMs(ses.endTime)
+      ) {
         bk.attendanceStatus = 'ARRIVED';
       }
     }
@@ -1808,6 +2122,12 @@ export class KinetiqServiceGateway {
     const draft = cloneState(this.state);
     const visit = draft.visits.find((v) => v.id === visitId);
     if (!visit) throw new KinetiqBusinessError('NOT_FOUND');
+    if (visit.status !== 'IN_FACILITY') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Phiên ra vào này đã được check-out trước đó.',
+        overrideEn: 'Facility visit is already checked out.',
+      });
+    }
     visit.status = 'CHECKED_OUT';
     visit.checkedOutAt = draft.demoClockIso;
     this.addAudit(draft, auth, 'FACILITY_CHECK_OUT', 'FacilityVisit', visit.id, 'IN_FACILITY', 'CHECKED_OUT');
@@ -1832,6 +2152,39 @@ export class KinetiqServiceGateway {
 
     // Enforce trainer assignment boundary (DEMO-17)
     assertTrainerSessionScope(auth, session);
+
+    if (session.status === 'CANCELLED' || session.status === 'DRAFT') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể điểm danh buổi tập đã hủy hoặc đang ở trạng thái nháp.',
+        overrideEn: 'Cannot mark attendance on a cancelled or draft session.',
+      });
+    }
+
+    if (
+      booking.status === 'CANCELLED_TIMELY' ||
+      booking.status === 'CANCELLED_LATE' ||
+      booking.status === 'CANCELLED_BY_CENTER'
+    ) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể điểm danh cho đặt chỗ đã hủy.',
+        overrideEn: 'Cannot mark attendance on a cancelled booking.',
+      });
+    }
+
+    const sameOutcomeAlreadySettled =
+      (booking.status === 'ATTENDED' && status === 'PRESENT') ||
+      (booking.status === 'NO_SHOW' && status === 'NO_SHOW') ||
+      (booking.status === 'EXCUSED_ABSENCE' && status === 'EXCUSED_ABSENCE');
+    if (sameOutcomeAlreadySettled) {
+      return booking;
+    }
+
+    if (booking.status !== 'CONFIRMED') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Kết quả điểm danh của đặt chỗ này đã được chốt trước đó.',
+        overrideEn: 'Attendance has already been finalized for this booking.',
+      });
+    }
 
     // Enforce attendance time window
     const nowMs = parseMs(draft.demoClockIso);
@@ -2102,10 +2455,23 @@ export class KinetiqServiceGateway {
 
   processRefund(
     actor: UserAccount | null,
-    input: { paymentId: string; amountVnd: number; reason: string },
+    input: { paymentId: string; amountVnd: number; reason: string; idempotencyKey?: string },
   ): RefundTransaction {
     const auth = assertCapability(actor, 'PROCESS_REFUND');
     assertCapability(actor, 'APPROVE_REFUND');
+
+    if (input.idempotencyKey) {
+      const existingRef = this.state.refunds.find((r) => r.idempotencyKey === input.idempotencyKey);
+      if (existingRef) {
+        if (existingRef.paymentId !== input.paymentId || existingRef.amountVnd !== input.amountVnd) {
+          throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+            overrideVi: 'Idempotency key hoàn tiền xung đột với giao dịch khác.',
+            overrideEn: 'Refund idempotency key conflict.',
+          });
+        }
+        return existingRef;
+      }
+    }
 
     if (!input.reason.trim()) {
       throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
@@ -2156,6 +2522,7 @@ export class KinetiqServiceGateway {
       reason: input.reason.trim(),
       requestedByActorId: auth.id,
       approvalId,
+      idempotencyKey: input.idempotencyKey,
       createdAt: draft.demoClockIso,
     };
     draft.refunds.unshift(refund);
@@ -2165,6 +2532,47 @@ export class KinetiqServiceGateway {
     if (totalRefundedOnPay >= payment.amountVnd) {
       payment.status = 'REFUNDED';
       invoice.status = 'REFUNDED';
+      // Full refund terminates the associated membership and releases future reservations cleanly
+      const ms = draft.memberships.find((m) => m.orderId === payment.orderId);
+      if (ms && ms.status !== 'TERMINATED' && ms.status !== 'CANCELLED') {
+        const futureBks = draft.bookings.filter(
+          (b) =>
+            b.membershipId === ms.id &&
+            b.status === 'CONFIRMED' &&
+            draft.sessions.some((s) => s.id === b.sessionId && parseMs(s.startTime) > parseMs(draft.demoClockIso)),
+        );
+        for (const bk of futureBks) {
+          bk.status = 'CANCELLED_BY_CENTER';
+          bk.cancelledAt = draft.demoClockIso;
+          bk.cancellationReason = `Full refund processed (${refund.id})`;
+          const bkt = draft.creditBuckets.find((b) => b.id === bk.bucketId);
+          const cres = draft.creditReservations.find((r) => r.id === bk.creditReservationId);
+          if (bkt) {
+            releaseReservedCredit({
+              bucket: bkt,
+              reservation: cres,
+              bookingId: bk.id,
+              actorId: auth.id,
+              reason: 'Released due to full membership refund',
+              nowIso: draft.demoClockIso,
+              transactions: draft.entitlementTransactions,
+            });
+          }
+          this.evaluateWaitlistQueue(draft, bk.sessionId);
+        }
+        draft.creditBuckets
+          .filter((b) => b.membershipId === ms.id)
+          .forEach((b) =>
+            expireBucketCredits({
+              bucket: b,
+              actorId: auth.id,
+              nowIso: draft.demoClockIso,
+              transactions: draft.entitlementTransactions,
+            }),
+          );
+        ms.status = 'TERMINATED';
+        ms.version += 1;
+      }
     } else {
       payment.status = 'PARTIALLY_REFUNDED';
       invoice.status = 'PARTIALLY_REFUNDED';
@@ -2229,30 +2637,7 @@ export class KinetiqServiceGateway {
       this.expireSingleOffer(draft, offer);
     }
 
-    // 2. Scheduled Membership Activation
-    for (const ms of draft.memberships) {
-      if (ms.status === 'SCHEDULED' && parseMs(ms.startsAt) <= nowMs && nowMs <= parseMs(ms.endsAt)) {
-        ms.status = 'ACTIVE';
-        this.addAudit(draft, auth, 'MEMBERSHIP_AUTO_ACTIVATED', 'Membership', ms.id, 'SCHEDULED', 'ACTIVE');
-      }
-      // 3. Membership Expiry (idempotent)
-      if (ms.status === 'ACTIVE' && parseMs(ms.endsAt) < nowMs) {
-        ms.status = 'EXPIRED';
-        draft.creditBuckets
-          .filter((b) => b.membershipId === ms.id)
-          .forEach((b) =>
-            expireBucketCredits({
-              bucket: b,
-              actorId: auth.id,
-              nowIso: draft.demoClockIso,
-              transactions: draft.entitlementTransactions,
-            }),
-          );
-        this.addAudit(draft, auth, 'MEMBERSHIP_AUTO_EXPIRED', 'Membership', ms.id, 'ACTIVE', 'EXPIRED');
-      }
-    }
-
-    // 4. Auto-complete past sessions & finalize unresolved bookings after 2h post-class trainer attendance grace window
+    // 2. Auto-complete past sessions & finalize unresolved bookings after 2h post-class grace window
     for (const ses of draft.sessions) {
       if (ses.status === 'PUBLISHED' && parseMs(ses.endTime) + 120 * 60_000 < nowMs) {
         ses.status = 'COMPLETED';
@@ -2282,6 +2667,50 @@ export class KinetiqServiceGateway {
             }
           }
         }
+      }
+    }
+
+    // 3. Scheduled Membership Activation & Idempotent Membership Expiry
+    for (const ms of draft.memberships) {
+      if (ms.status === 'SCHEDULED' && parseMs(ms.startsAt) <= nowMs && nowMs <= parseMs(ms.endsAt)) {
+        ms.status = 'ACTIVE';
+        this.addAudit(draft, auth, 'MEMBERSHIP_AUTO_ACTIVATED', 'Membership', ms.id, 'SCHEDULED', 'ACTIVE');
+      }
+      if (ms.status === 'ACTIVE' && parseMs(ms.endsAt) < nowMs) {
+        // Release any unfinalized/future confirmed bookings backed by this expiring membership first
+        const remainingConfirmed = draft.bookings.filter(
+          (b) => b.membershipId === ms.id && b.status === 'CONFIRMED',
+        );
+        for (const bk of remainingConfirmed) {
+          bk.status = 'CANCELLED_BY_CENTER';
+          bk.cancelledAt = draft.demoClockIso;
+          bk.cancellationReason = 'Membership expired';
+          const bucket = draft.creditBuckets.find((b) => b.id === bk.bucketId);
+          const res = draft.creditReservations.find((r) => r.id === bk.creditReservationId);
+          if (bucket) {
+            releaseReservedCredit({
+              bucket,
+              reservation: res,
+              bookingId: bk.id,
+              actorId: auth.id,
+              reason: 'Released on membership expiration',
+              nowIso: draft.demoClockIso,
+              transactions: draft.entitlementTransactions,
+            });
+          }
+        }
+        ms.status = 'EXPIRED';
+        draft.creditBuckets
+          .filter((b) => b.membershipId === ms.id)
+          .forEach((b) =>
+            expireBucketCredits({
+              bucket: b,
+              actorId: auth.id,
+              nowIso: draft.demoClockIso,
+              transactions: draft.entitlementTransactions,
+            }),
+          );
+        this.addAudit(draft, auth, 'MEMBERSHIP_AUTO_EXPIRED', 'Membership', ms.id, 'ACTIVE', 'EXPIRED');
       }
     }
 

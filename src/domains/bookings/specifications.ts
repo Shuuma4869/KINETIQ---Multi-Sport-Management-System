@@ -15,6 +15,7 @@ export interface EligibilityEvaluation {
   reasons: Array<{ code: BusinessErrorCode; messageVi: string; messageEn: string }>;
   selectedMembership?: Membership;
   selectedBucket?: CreditBucket;
+  eligiblePairs: Array<{ membership: Membership; bucket: CreditBucket }>;
   requiresCreditReservation: boolean;
   effectiveCapacity: number;
   remainingSpots: number;
@@ -26,6 +27,7 @@ export function evaluateBookingEligibility(
   state: KinetiqDatabaseState,
   memberId: string,
   sessionId: string,
+  preferredMembershipId?: string,
 ): EligibilityEvaluation {
   const reasons: EligibilityEvaluation['reasons'] = [];
   const member: Member | undefined = state.members.find((m) => m.id === memberId);
@@ -113,6 +115,7 @@ export function evaluateBookingEligibility(
 
   let selectedMembership: Membership | undefined;
   let selectedBucket: CreditBucket | undefined;
+  const eligiblePairs: Array<{ membership: Membership; bucket: CreditBucket }> = [];
 
   if (validAtSessionTime.length === 0) {
     if (frozenCover.length > 0) {
@@ -136,7 +139,6 @@ export function evaluateBookingEligibility(
     }
   } else {
     // Check discipline & deliveryMode coverage across valid memberships
-    const eligiblePairs: Array<{ membership: Membership; bucket: CreditBucket }> = [];
     let matchedDisciplineNoCredit = false;
 
     for (const ms of validAtSessionTime) {
@@ -177,8 +179,21 @@ export function evaluateBookingEligibility(
         if (b.bucket.model === 'UNLIMITED' && a.bucket.model !== 'UNLIMITED') return 1;
         return parseMs(a.membership.endsAt) - parseMs(b.membership.endsAt);
       });
-      selectedMembership = eligiblePairs[0].membership;
-      selectedBucket = eligiblePairs[0].bucket;
+      const preferredPair = preferredMembershipId
+        ? eligiblePairs.find((p) => p.membership.id === preferredMembershipId)
+        : undefined;
+      selectedMembership = preferredPair?.membership ?? eligiblePairs[0].membership;
+      selectedBucket = preferredPair?.bucket ?? eligiblePairs[0].bucket;
+
+      const advanceLimitMs =
+        nowMs + (selectedMembership.policySnapshot.bookingAdvanceDays ?? 14) * 86_400_000;
+      if (sessionStartMs > advanceLimitMs) {
+        reasons.push({
+          code: 'VALIDATION_ERROR',
+          messageVi: `Chỉ được đặt lịch trước tối đa ${selectedMembership.policySnapshot.bookingAdvanceDays} ngày theo chính sách gói.`,
+          messageEn: `Bookings can only be made up to ${selectedMembership.policySnapshot.bookingAdvanceDays} days in advance.`,
+        });
+      }
     }
   }
 
@@ -221,6 +236,7 @@ export function evaluateBookingEligibility(
     reasons,
     selectedMembership,
     selectedBucket,
+    eligiblePairs,
     requiresCreditReservation: selectedBucket ? selectedBucket.model !== 'UNLIMITED' : false,
     effectiveCapacity: capacity.effectiveCapacity,
     remainingSpots: capacity.remainingSpots,

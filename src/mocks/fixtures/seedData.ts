@@ -332,7 +332,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       capacity: 45,
       exclusiveForGroupClass: false,
       supportedDisciplineIds: ['disc_gym'],
-      floorBounds: { x: 20, y: 20, w: 340, h: 240 },
+      floorBounds: { x: 30, y: 80, w: 450, h: 220 },
       spatial3D: { x: -7.5, z: -4, w: 12, d: 9, color: '#F0F1F3' },
       descriptionVi: '320 m² sàn cao su tiêu chuẩn, 6 giàn rack thi đấu và đường chạy 20m.',
       descriptionEn: '320 sqm strength floor with 6 competition racks and turf sprint lane.',
@@ -347,7 +347,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       capacity: 20,
       exclusiveForGroupClass: true,
       supportedDisciplineIds: ['disc_yoga'],
-      floorBounds: { x: 380, y: 20, w: 220, h: 170 },
+      floorBounds: { x: 495, y: 80, w: 220, h: 220 },
       spatial3D: { x: 4, z: -5.5, w: 8, d: 6, color: '#F1EBF9' },
       descriptionVi: '160 m² sàn gỗ sồi cách âm, cửa kính đón nắng sáng tự nhiên.',
       descriptionEn: '160 sqm acoustic oak studio bathed in natural morning daylight.',
@@ -362,7 +362,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       capacity: 14,
       exclusiveForGroupClass: true,
       supportedDisciplineIds: ['disc_pilates_mat', 'disc_pilates_reformer'],
-      floorBounds: { x: 380, y: 210, w: 220, h: 190 },
+      floorBounds: { x: 30, y: 320, w: 560, h: 220 },
       spatial3D: { x: 4, z: 3, w: 8, d: 7, color: '#F2EEF5' },
       descriptionVi: '140 m² trang bị 8 máy Pilates Reformer đồng bộ và khu thảm chuyên biệt.',
       descriptionEn: '140 sqm studio housing 8 synchronized Pilates Reformers and mat bay.',
@@ -377,7 +377,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       capacity: 22,
       exclusiveForGroupClass: true,
       supportedDisciplineIds: ['disc_dance'],
-      floorBounds: { x: 20, y: 280, w: 210, h: 160 },
+      floorBounds: { x: 730, y: 80, w: 240, h: 220 },
       spatial3D: { x: -8.5, z: 5, w: 8, d: 6.5, color: '#FCECE7' },
       descriptionVi: '150 m² sàn nhảy đàn hồi giảm chấn, tường gương toàn khổ và âm thanh Line-Array.',
       descriptionEn: '150 sqm sprung concrete floor, full-height mirrors, and studio acoustics.',
@@ -392,7 +392,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       capacity: 6,
       exclusiveForGroupClass: false,
       supportedDisciplineIds: ['disc_gym', 'disc_yoga', 'disc_pilates_mat'],
-      floorBounds: { x: 250, y: 280, w: 110, h: 160 },
+      floorBounds: { x: 610, y: 320, w: 360, h: 220 },
       spatial3D: { x: -2.2, z: 5, w: 4, d: 6.5, color: '#EEF0F2' },
       descriptionVi: '80 m² riêng tư dành cho các buổi huấn luyện 1-1, đánh giá thể chất và phục hồi.',
       descriptionEn: '80 sqm dedicated bay for private coaching, assessment, and sled conditioning.',
@@ -1115,6 +1115,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     method: PaymentTransaction['method'];
     preConsumed?: number;
     expiredCredits?: number;
+    expireAllRemaining?: boolean;
   }) {
     const pv = params.plan.versions[0];
     const endsAt = addDaysIso(params.startsAt, pv.durationDays);
@@ -1187,7 +1188,12 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     pv.entitlements.forEach((ent, eIdx) => {
       const bId = `bkt_${params.indexTag}_${eIdx}`;
       const preConsumed = ent.totalCredits !== null ? Math.min(ent.totalCredits, params.preConsumed ?? 0) : 0;
-      const expired = ent.totalCredits !== null ? Math.min(ent.totalCredits - preConsumed, params.expiredCredits ?? 0) : 0;
+      const expired =
+        ent.totalCredits !== null
+          ? params.expireAllRemaining
+            ? ent.totalCredits - preConsumed
+            : Math.min(ent.totalCredits - preConsumed, params.expiredCredits ?? 0)
+          : 0;
       const avail = ent.totalCredits !== null ? ent.totalCredits - preConsumed - expired : null;
 
       const bucket: CreditBucket = {
@@ -1222,6 +1228,17 @@ export function createSeedDatabase(): KinetiqDatabaseState {
           createdAt: params.purchasedAt,
         });
         if (preConsumed > 0) {
+          entitlementTransactions.push({
+            id: `etx_res_hist_${params.indexTag}_${eIdx}`,
+            bucketId: bId,
+            membershipId: msId,
+            memberId: params.memberId,
+            type: 'RESERVE',
+            amount: preConsumed,
+            actorId: params.memberId,
+            reason: 'Historical booking reservation',
+            createdAt: addDaysIso(params.startsAt, 1),
+          });
           entitlementTransactions.push({
             id: `etx_con_${params.indexTag}_${eIdx}`,
             bucketId: bId,
@@ -1352,7 +1369,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       status,
       method,
       preConsumed: status === 'ACTIVE' ? (i % 3) : 0,
-      expiredCredits: status === 'EXPIRED' ? 2 : 0,
+      expireAllRemaining: status === 'EXPIRED',
     });
   }
 
@@ -1540,25 +1557,85 @@ export function createSeedDatabase(): KinetiqDatabaseState {
   }
 
   let bookingSeq = 1;
+  const activeMembershipIds = new Set(memberships.filter((m) => m.status === 'ACTIVE').map((m) => m.id));
+  const activeMemberIds = new Set(members.filter((m) => m.status === 'ACTIVE').map((m) => m.id));
+
+  function findEligibleSeedBucket(
+    memberId: string,
+    disciplineId: string,
+    deliveryMode: ClassSession['deliveryMode'],
+  ): CreditBucket | undefined {
+    return creditBuckets.find(
+      (b) =>
+        b.memberId === memberId &&
+        activeMembershipIds.has(b.membershipId) &&
+        b.disciplineIds.includes(disciplineId) &&
+        b.deliveryModes.includes(deliveryMode) &&
+        (b.model === 'UNLIMITED' || (b.availableCredits ?? 0) >= 1),
+    );
+  }
+
+  function attachSeedReservation(
+    bkt: CreditBucket,
+    bookingId: string,
+    memberId: string,
+    bookedAt: string,
+    settledStatus: Booking['status'],
+  ): string | undefined {
+    if (bkt.model === 'UNLIMITED' || (bkt.availableCredits ?? 0) < 1) return undefined;
+    bkt.availableCredits = (bkt.availableCredits ?? 0) - 1;
+    const cresId = `cres_seed_${bookingId}`;
+    if (settledStatus === 'CONFIRMED') {
+      bkt.reservedCredits += 1;
+      creditReservations.push({
+        id: cresId,
+        bucketId: bkt.id,
+        bookingId,
+        memberId,
+        amount: 1,
+        status: 'RESERVED',
+        createdAt: bookedAt,
+        updatedAt: bookedAt,
+      });
+      entitlementTransactions.push({
+        id: `etx_res_${bookingId}`,
+        bucketId: bkt.id,
+        membershipId: bkt.membershipId,
+        memberId,
+        type: 'RESERVE',
+        amount: 1,
+        bookingId,
+        actorId: memberId,
+        reason: 'Seeded active reservation',
+        idempotencyKey: `reserve:${bookingId}`,
+        createdAt: bookedAt,
+      });
+      return cresId;
+    }
+    return undefined;
+  }
+
   // Seed DEMO-04 session (ses_pilates_demo04): exactly 6 confirmed bookings out of 7 operational machines!
   if (demo04SessionId) {
-    const demo04MemberIds = ['mem_010', 'mem_012', 'mem_015', 'mem_018', 'mem_021', 'mem_024'];
+    const demo04MemberIds = ['mem_007', 'mem_010', 'mem_015', 'mem_018', 'mem_023', 'mem_026'];
     demo04MemberIds.forEach((mId, idx) => {
-      const mInfo = memberBucketMap.get(mId) ?? {
-        membershipId: memberships[0].id,
-        bucket: creditBuckets[0],
-      };
+      const bkt =
+        findEligibleSeedBucket(mId, 'disc_pilates_reformer', 'GROUP_CLASS') ??
+        creditBuckets.find((b) => b.memberId === mId)!;
       const bId = `bkg_demo04_${idx + 1}`;
+      const bookedAt = addDaysIso(nowIso, -1);
+      const cresId = attachSeedReservation(bkt, bId, mId, bookedAt, 'CONFIRMED');
       bookings.push({
         id: bId,
         memberId: mId,
         sessionId: demo04SessionId,
-        membershipId: mInfo.membershipId,
-        bucketId: mInfo.bucket.id,
+        membershipId: bkt.membershipId,
+        bucketId: bkt.id,
+        creditReservationId: cresId,
         allocatedEquipmentId: operationalReformers[idx],
         status: 'CONFIRMED',
         bookedByActorId: mId,
-        bookedAt: addDaysIso(nowIso, -1),
+        bookedAt,
         attendanceStatus: 'PENDING',
         version: 1,
       });
@@ -1568,69 +1645,55 @@ export function createSeedDatabase(): KinetiqDatabaseState {
 
   // Seed DEMO-13/14 session (ses_pilates_demo13 at 08:00 today): 4 confirmed bookings with pending attendance (for trainer marking!)
   if (demo13TrainerSessionId) {
-    const demo13Members = ['mem_001', 'mem_004', 'mem_005', 'mem_030'];
+    const demo13Members = ['mem_001', 'mem_031', 'mem_005', 'mem_034'];
     demo13Members.forEach((mId, idx) => {
-      const pilMs = memberships.find((ms) => ms.memberId === mId && ms.status === 'ACTIVE') ?? memberships[0];
       const bkt =
-        creditBuckets.find((b) => b.membershipId === pilMs.id && b.model !== 'UNLIMITED') ??
-        creditBuckets.find((b) => b.membershipId === pilMs.id)!;
+        findEligibleSeedBucket(mId, 'disc_pilates_reformer', 'GROUP_CLASS') ??
+        creditBuckets.find((b) => b.memberId === mId)!;
       const bId = `bkg_demo13_${idx + 1}`;
-      let cresId: string | undefined;
-      if (bkt.model !== 'UNLIMITED' && (bkt.availableCredits ?? 0) >= 1) {
-        bkt.availableCredits = (bkt.availableCredits ?? 0) - 1;
-        bkt.reservedCredits += 1;
-        cresId = `cres_seed_${bId}`;
-        creditReservations.push({
-          id: cresId,
-          bucketId: bkt.id,
-          bookingId: bId,
-          memberId: mId,
-          amount: 1,
-          status: 'RESERVED',
-          createdAt: addDaysIso(nowIso, -1),
-          updatedAt: addDaysIso(nowIso, -1),
-        });
-        entitlementTransactions.push({
-          id: `etx_res_${bId}`,
-          bucketId: bkt.id,
-          membershipId: pilMs.id,
-          memberId: mId,
-          type: 'RESERVE',
-          amount: 1,
-          bookingId: bId,
-          actorId: mId,
-          reason: 'Seeded reservation for today morning session',
-          createdAt: addDaysIso(nowIso, -1),
-        });
-      }
+      const bookedAt = addDaysIso(nowIso, -1);
+      const cresId = attachSeedReservation(bkt, bId, mId, bookedAt, 'CONFIRMED');
       bookings.push({
         id: bId,
         memberId: mId,
         sessionId: demo13TrainerSessionId,
-        membershipId: pilMs.id,
+        membershipId: bkt.membershipId,
         bucketId: bkt.id,
         creditReservationId: cresId,
         allocatedEquipmentId: operationalReformers[idx],
         status: 'CONFIRMED',
         bookedByActorId: mId,
-        bookedAt: addDaysIso(nowIso, -1),
+        bookedAt,
         attendanceStatus: idx === 0 ? 'ARRIVED' : 'PENDING',
         version: 1,
       });
     });
   }
 
-  // Seed remaining ~1,100 bookings across the 372 sessions using valid members & buckets
+  // Seed remaining ~1,100 bookings across the 372 sessions using valid active members & buckets
   for (const ses of sessions) {
     if (ses.id === demo04SessionId || ses.id === demo13TrainerSessionId || ses.id === 'ses_pt_demo_01') continue;
     const isPast = ses.status === 'COMPLETED';
-    const targetCount = ses.areaId === 'area_pilates' && ses.configuredCapacity === 8 ? 3 : 3;
+    const targetCount = 3;
 
     for (let k = 0; k < targetCount; k++) {
-      const memberIndex = ((bookingSeq * 7 + k * 13) % 580) + 15; // mem_015 .. mem_594
-      const memberId = `mem_${String(memberIndex).padStart(3, '0')}`;
-      const mInfo = memberBucketMap.get(memberId);
-      if (!mInfo) continue;
+      let chosenMemberId = '';
+      let chosenBucket: CreditBucket | undefined;
+      for (let probe = 0; probe < 25; probe++) {
+        const memberIndex = ((bookingSeq * 7 + k * 13 + probe * 17) % 580) + 15; // mem_015 .. mem_594
+        const candidateId = `mem_${String(memberIndex).padStart(3, '0')}`;
+        if (!activeMemberIds.has(candidateId)) continue;
+        if (bookings.some((b) => b.sessionId === ses.id && b.memberId === candidateId)) continue;
+        const bkt = isPast
+          ? memberBucketMap.get(candidateId)?.bucket
+          : findEligibleSeedBucket(candidateId, ses.disciplineId, ses.deliveryMode);
+        if (bkt) {
+          chosenMemberId = candidateId;
+          chosenBucket = bkt;
+          break;
+        }
+      }
+      if (!chosenBucket) continue;
 
       const bId = `bkg_seed_${bookingSeq++}`;
       let status: Booking['status'] = 'CONFIRMED';
@@ -1649,19 +1712,26 @@ export function createSeedDatabase(): KinetiqDatabaseState {
         }
       }
 
+      const bookedAt = addDaysIso(ses.startTime, -2);
+      const cresId =
+        status === 'CONFIRMED'
+          ? attachSeedReservation(chosenBucket, bId, chosenMemberId, bookedAt, 'CONFIRMED')
+          : undefined;
+
       bookings.push({
         id: bId,
-        memberId,
+        memberId: chosenMemberId,
         sessionId: ses.id,
-        membershipId: mInfo.membershipId,
-        bucketId: mInfo.bucket.id,
+        membershipId: chosenBucket.membershipId,
+        bucketId: chosenBucket.id,
+        creditReservationId: cresId,
         allocatedEquipmentId:
           ses.allocatedEquipmentIds.length > 0
             ? ses.allocatedEquipmentIds[k % ses.allocatedEquipmentIds.length]
             : undefined,
         status,
-        bookedByActorId: memberId,
-        bookedAt: addDaysIso(ses.startTime, -2),
+        bookedByActorId: chosenMemberId,
+        bookedAt,
         attendanceStatus: attStatus,
         attendanceMarkedAt: isPast && attStatus !== 'PENDING' ? ses.endTime : undefined,
         attendanceMarkedByStaffId: isPast && attStatus !== 'PENDING' ? 'stf_trn_01' : undefined,
@@ -1673,7 +1743,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
           id: `att_${bId}`,
           bookingId: bId,
           sessionId: ses.id,
-          memberId,
+          memberId: chosenMemberId,
           trainerStaffId: ses.trainerId,
           status: attStatus,
           markedAt: ses.endTime,
