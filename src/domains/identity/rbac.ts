@@ -117,8 +117,11 @@ export function assertCapability(actor: UserAccount | null, capability: Capabili
  * operational staff with VIEW_ALL_MEMBERS or MANAGE_MEMBERS can access any member.
  */
 export function assertMemberReadScope(actor: UserAccount | null, targetMemberId: string): void {
-  if (!actor) {
-    throw new KinetiqBusinessError('PERMISSION_DENIED');
+  if (!actor || actor.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Tài khoản chưa đăng nhập hoặc đã bị khóa, không có quyền truy cập.',
+      overrideEn: 'Active authentication required to access member records.',
+    });
   }
   if (actor.role === 'MEMBER') {
     if (actor.memberId !== targetMemberId) {
@@ -140,8 +143,11 @@ export function assertMemberReadScope(actor: UserAccount | null, targetMemberId:
  * MANAGER / SYSTEM_ADMIN may override.
  */
 export function assertTrainerSessionScope(actor: UserAccount | null, session: ClassSession): void {
-  if (!actor) {
-    throw new KinetiqBusinessError('PERMISSION_DENIED');
+  if (!actor || actor.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Tài khoản huấn luyện viên không hoạt động hoặc đã bị khóa.',
+      overrideEn: 'Active trainer account required.',
+    });
   }
   if (actor.role === 'MANAGER' || actor.role === 'SYSTEM_ADMIN') {
     return;

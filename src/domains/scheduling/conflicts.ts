@@ -1,5 +1,13 @@
 import { KinetiqBusinessError } from '../shared/errors';
-import { addMinutesIso, getVnDayOfWeek, getVnTimeHm, intervalsOverlap } from '../shared/time';
+import {
+  addMinutesIso,
+  getVnDateKey,
+  getVnDayOfWeek,
+  getVnTimeHm,
+  intervalsOverlap,
+  isValidIso,
+  parseMs,
+} from '../shared/time';
 import {
   ClassSession,
   EquipmentItem,
@@ -142,7 +150,70 @@ export function checkScheduleConflicts(
   input: ScheduleConflictCheckInput,
 ): ScheduleConflictResult {
   const conflicts: ScheduleConflictResult['conflicts'] = [];
-  const endWithBuffer = addMinutesIso(input.endTime, input.cleaningBufferMinutes);
+
+  if (!isValidIso(input.startTime) || !isValidIso(input.endTime)) {
+    return {
+      hasConflict: true,
+      conflicts: [
+        {
+          code: 'VALIDATION_ERROR',
+          messageVi: 'Thời gian bắt đầu hoặc kết thúc buổi tập không hợp lệ.',
+          messageEn: 'Malformed session start or end timestamp.',
+        },
+      ],
+      eligibleEquipmentIds: [],
+      effectiveCapacity: 0,
+    };
+  }
+
+  if (parseMs(input.endTime) <= parseMs(input.startTime)) {
+    return {
+      hasConflict: true,
+      conflicts: [
+        {
+          code: 'VALIDATION_ERROR',
+          messageVi: 'Giờ kết thúc phải lớn hơn giờ bắt đầu buổi tập.',
+          messageEn: 'Session end time must be strictly after start time.',
+        },
+      ],
+      eligibleEquipmentIds: [],
+      effectiveCapacity: 0,
+    };
+  }
+
+  if (!Number.isInteger(input.configuredCapacity) || input.configuredCapacity <= 0) {
+    return {
+      hasConflict: true,
+      conflicts: [
+        {
+          code: 'VALIDATION_ERROR',
+          messageVi: 'Sức chứa buổi tập phải là số nguyên dương lớn hơn 0.',
+          messageEn: 'Session configured capacity must be a positive integer.',
+        },
+      ],
+      eligibleEquipmentIds: [],
+      effectiveCapacity: 0,
+    };
+  }
+
+  const endWithBuffer = addMinutesIso(input.endTime, Math.max(0, input.cleaningBufferMinutes));
+
+  // Facility opening hours check (both start and end inside same operating day hours)
+  const startDateKey = getVnDateKey(input.startTime);
+  const endDateKey = getVnDateKey(input.endTime);
+  const startHmGlobal = getVnTimeHm(input.startTime);
+  const endHmGlobal = getVnTimeHm(input.endTime);
+  if (
+    startDateKey !== endDateKey ||
+    startHmGlobal < state.settings.openHour ||
+    endHmGlobal > state.settings.closeHour
+  ) {
+    conflicts.push({
+      code: 'RESOURCE_UNAVAILABLE',
+      messageVi: `Khung giờ ${startHmGlobal}–${endHmGlobal} nằm ngoài giờ hoạt động (${state.settings.openHour}–${state.settings.closeHour}).`,
+      messageEn: `Interval ${startHmGlobal}–${endHmGlobal} exceeds facility hours (${state.settings.openHour}–${state.settings.closeHour}).`,
+    });
+  }
 
   const area: TrainingArea | undefined = state.areas.find((a) => a.id === input.areaId);
   if (!area) {
@@ -221,21 +292,46 @@ export function checkScheduleConflicts(
       });
     }
 
-    // Trainer working hours check
+    // Trainer working hours check (AUD-10: missing shift window means NOT available; enforces shift breaks & leave)
     const dow = getVnDayOfWeek(input.startTime);
     const startHm = getVnTimeHm(input.startTime);
     const endHm = getVnTimeHm(input.endTime);
     const availWindows = state.trainerAvailabilities.filter(
       (av) => av.trainerId === trainer.id && av.dayOfWeek === dow,
     );
-    if (
-      availWindows.length > 0 &&
-      !availWindows.some((av) => startHm >= av.startHour && endHm <= av.endHour)
-    ) {
+    const fitsShiftAndNotOnBreak = availWindows.some((av) => {
+      const insideShift = startHm >= av.startHour && endHm <= av.endHour;
+      if (!insideShift) return false;
+      if (av.breakStartHour && av.breakEndHour) {
+        const overlapsBreak = startHm < av.breakEndHour && av.breakStartHour < endHm;
+        if (overlapsBreak) return false;
+      }
+      return true;
+    });
+    if (availWindows.length === 0 || !fitsShiftAndNotOnBreak) {
       conflicts.push({
         code: 'TRAINER_UNAVAILABLE',
-        messageVi: `Khung giờ ${startHm}–${endHm} nằm ngoài ca làm việc của HLV ${trainer.fullName}.`,
-        messageEn: `Slot ${startHm}–${endHm} is outside trainer ${trainer.fullName}'s configured availability.`,
+        messageVi:
+          availWindows.length === 0
+            ? `HLV ${trainer.fullName} không có ca làm việc vào ngày đã chọn.`
+            : `Khung giờ ${startHm}–${endHm} nằm ngoài ca làm việc hoặc trùng giờ nghỉ của HLV ${trainer.fullName}.`,
+        messageEn:
+          availWindows.length === 0
+            ? `Trainer ${trainer.fullName} has no scheduled shift on this weekday.`
+            : `Slot ${startHm}–${endHm} falls outside shift or inside break hours for ${trainer.fullName}.`,
+      });
+    }
+
+    const trainerLeave = (state.trainerUnavailabilities ?? []).find(
+      (u) =>
+        u.trainerId === trainer.id &&
+        intervalsOverlap(input.startTime, endWithBuffer, u.startTime, u.endTime),
+    );
+    if (trainerLeave) {
+      conflicts.push({
+        code: 'TRAINER_UNAVAILABLE',
+        messageVi: `HLV ${trainer.fullName} đã đăng ký nghỉ/bận (${trainerLeave.reason}).`,
+        messageEn: `Trainer ${trainer.fullName} is marked unavailable (${trainerLeave.reason}).`,
       });
     }
   }

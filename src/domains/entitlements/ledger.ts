@@ -15,7 +15,14 @@ export function assertBucketInvariants(
   transactions?: EntitlementTransaction[],
 ): void {
   if (bucket.model === 'UNLIMITED') {
-    if (bucket.availableCredits !== null || bucket.initialCredits !== null) {
+    if (
+      bucket.availableCredits !== null ||
+      bucket.initialCredits !== null ||
+      bucket.reservedCredits !== 0 ||
+      bucket.consumedCredits !== 0 ||
+      bucket.forfeitedCredits !== 0 ||
+      bucket.expiredCredits !== 0
+    ) {
       throw new Error(`Unlimited bucket ${bucket.id} must not carry finite credit counts`);
     }
     return;
@@ -152,6 +159,32 @@ export function reserveEntitlementCredit(params: {
   return reservation;
 }
 
+function assertValidReservationOwnership(
+  bucket: CreditBucket,
+  reservation: CreditReservation | undefined,
+  bookingId: string,
+): CreditReservation {
+  if (!reservation) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Thiếu bản ghi giữ chỗ credit (CreditReservation) cho đặt chỗ ${bookingId}.`,
+      overrideEn: `Missing CreditReservation record for finite-credit booking ${bookingId}.`,
+    });
+  }
+  if (
+    reservation.bookingId !== bookingId ||
+    reservation.bucketId !== bucket.id ||
+    reservation.memberId !== bucket.memberId ||
+    !Number.isInteger(reservation.amount) ||
+    reservation.amount <= 0
+  ) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Thông tin sở hữu giữ chỗ credit không khớp với đặt chỗ hoặc ví lượt.',
+      overrideEn: 'CreditReservation ownership or amount mismatch.',
+    });
+  }
+  return reservation;
+}
+
 export function releaseReservedCredit(params: {
   bucket: CreditBucket;
   reservation: CreditReservation | undefined;
@@ -162,21 +195,28 @@ export function releaseReservedCredit(params: {
   transactions: EntitlementTransaction[];
 }): void {
   const { bucket, reservation, bookingId, actorId, reason, nowIso, transactions } = params;
-  if (bucket.model === 'UNLIMITED' || !reservation) return;
-  if (reservation.status !== 'RESERVED') return; // Idempotent guard
+  if (bucket.model === 'UNLIMITED') return;
+  const validRes = assertValidReservationOwnership(bucket, reservation, bookingId);
+  if (validRes.status === 'RELEASED') return; // Idempotent guard for same settlement
+  if (validRes.status !== 'RESERVED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Không thể giải phóng giữ chỗ credit đã chốt tiêu thụ hoặc khấu trừ.',
+      overrideEn: `Cannot release credit reservation from terminal state ${validRes.status}.`,
+    });
+  }
 
-  if (bucket.reservedCredits < reservation.amount) {
+  if (bucket.reservedCredits < validRes.amount) {
     throw new Error(`Invalid reserved balance on bucket ${bucket.id}`);
   }
-  bucket.reservedCredits -= reservation.amount;
-  bucket.availableCredits = (bucket.availableCredits ?? 0) + reservation.amount;
-  reservation.status = 'RELEASED';
-  reservation.updatedAt = nowIso;
+  bucket.reservedCredits -= validRes.amount;
+  bucket.availableCredits = (bucket.availableCredits ?? 0) + validRes.amount;
+  validRes.status = 'RELEASED';
+  validRes.updatedAt = nowIso;
 
   appendLedgerTx(transactions, {
     bucket,
     type: 'RELEASE',
-    amount: reservation.amount,
+    amount: validRes.amount,
     bookingId,
     actorId,
     reason,
@@ -196,21 +236,28 @@ export function consumeReservedCredit(params: {
   transactions: EntitlementTransaction[];
 }): void {
   const { bucket, reservation, bookingId, actorId, reason, nowIso, transactions } = params;
-  if (bucket.model === 'UNLIMITED' || !reservation) return;
-  if (reservation.status !== 'RESERVED') return; // Prevent double consumption
+  if (bucket.model === 'UNLIMITED') return;
+  const validRes = assertValidReservationOwnership(bucket, reservation, bookingId);
+  if (validRes.status === 'CONSUMED') return; // Idempotent guard
+  if (validRes.status !== 'RESERVED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Không thể tiêu thụ giữ chỗ credit đã bị hủy hoặc khấu trừ trước đó.',
+      overrideEn: `Cannot consume credit reservation in state ${validRes.status}.`,
+    });
+  }
 
-  if (bucket.reservedCredits < reservation.amount) {
+  if (bucket.reservedCredits < validRes.amount) {
     throw new Error(`Invalid reserved balance on bucket ${bucket.id}`);
   }
-  bucket.reservedCredits -= reservation.amount;
-  bucket.consumedCredits += reservation.amount;
-  reservation.status = 'CONSUMED';
-  reservation.updatedAt = nowIso;
+  bucket.reservedCredits -= validRes.amount;
+  bucket.consumedCredits += validRes.amount;
+  validRes.status = 'CONSUMED';
+  validRes.updatedAt = nowIso;
 
   appendLedgerTx(transactions, {
     bucket,
     type: 'CONSUME',
-    amount: reservation.amount,
+    amount: validRes.amount,
     bookingId,
     actorId,
     reason,
@@ -230,21 +277,28 @@ export function forfeitReservedCredit(params: {
   transactions: EntitlementTransaction[];
 }): void {
   const { bucket, reservation, bookingId, actorId, reason, nowIso, transactions } = params;
-  if (bucket.model === 'UNLIMITED' || !reservation) return;
-  if (reservation.status !== 'RESERVED') return; // Idempotent guard
+  if (bucket.model === 'UNLIMITED') return;
+  const validRes = assertValidReservationOwnership(bucket, reservation, bookingId);
+  if (validRes.status === 'FORFEITED') return; // Idempotent guard
+  if (validRes.status !== 'RESERVED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Không thể khấu trừ giữ chỗ credit không còn ở trạng thái RESERVED.',
+      overrideEn: `Cannot forfeit credit reservation in state ${validRes.status}.`,
+    });
+  }
 
-  if (bucket.reservedCredits < reservation.amount) {
+  if (bucket.reservedCredits < validRes.amount) {
     throw new Error(`Invalid reserved balance on bucket ${bucket.id}`);
   }
-  bucket.reservedCredits -= reservation.amount;
-  bucket.forfeitedCredits += reservation.amount;
-  reservation.status = 'FORFEITED';
-  reservation.updatedAt = nowIso;
+  bucket.reservedCredits -= validRes.amount;
+  bucket.forfeitedCredits += validRes.amount;
+  validRes.status = 'FORFEITED';
+  validRes.updatedAt = nowIso;
 
   appendLedgerTx(transactions, {
     bucket,
     type: 'FORFEIT',
-    amount: reservation.amount,
+    amount: validRes.amount,
     bookingId,
     actorId,
     reason,

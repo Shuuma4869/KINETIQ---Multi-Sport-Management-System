@@ -233,13 +233,29 @@ export interface FacilityClosure {
   reason: string;
 }
 
+export interface AccessWindowRule {
+  allowedStartHm: string; // e.g. "06:00"
+  allowedEndHm: string;   // e.g. "16:00"
+  allowedWeekdays?: number[]; // 0 = Sun .. 6 = Sat
+}
+
 export interface TrainerAvailability {
   id: string;
   trainerId: string;
   dayOfWeek: number; // 0 = Sun .. 6 = Sat
   startHour: string; // "07:00"
   endHour: string; // "20:00"
+  breakStartHour?: string; // e.g. "12:00"
+  breakEndHour?: string;   // e.g. "13:00"
   isAvailableForPT: boolean;
+}
+
+export interface TrainerUnavailability {
+  id: string;
+  trainerId: string;
+  startTime: string;
+  endTime: string;
+  reason: string;
 }
 
 export interface TrainerProfile {
@@ -345,6 +361,7 @@ export interface PlanEntitlement {
   disciplineIds: string[];
   deliveryModes: DeliveryMode[];
   totalCredits: number | null; // null when UNLIMITED
+  accessWindow?: AccessWindowRule;
   labelVi: string;
   labelEn: string;
 }
@@ -420,6 +437,7 @@ export interface CreditBucket {
   consumedCredits: number;
   forfeitedCredits: number;
   expiredCredits: number;
+  accessWindow?: AccessWindowRule;
   validFrom: string;
   validUntil: string;
 }
@@ -563,8 +581,12 @@ export interface ZoneAccess {
   visitId: string;
   memberId: string;
   areaId: string;
+  disciplineId?: string;
+  membershipIdUsed?: string;
   bookingId?: string;
   enteredAt: string;
+  exitedAt?: string;
+  status?: 'IN_ZONE' | 'EXITED';
 }
 
 export interface AttendanceRecord {
@@ -686,6 +708,14 @@ export interface CenterSettings {
   cleaningBufferDefaultMinutes: number;
 }
 
+export type PersistenceStatus =
+  | 'IDLE'
+  | 'SAVING'
+  | 'SAVED'
+  | 'SAVE_FAILED'
+  | 'RECOVERY_REQUIRED'
+  | 'MEMORY_ONLY';
+
 export interface KinetiqDatabaseState {
   schemaVersion: number;
   demoClockIso: string; // Authoritative Asia/Ho_Chi_Minh ISO timestamp
@@ -695,6 +725,7 @@ export interface KinetiqDatabaseState {
   staff: StaffMember[];
   trainers: TrainerProfile[];
   trainerAvailabilities: TrainerAvailability[];
+  trainerUnavailabilities?: TrainerUnavailability[];
   disciplines: Discipline[];
   services: ServiceOffering[];
   areas: TrainingArea[];

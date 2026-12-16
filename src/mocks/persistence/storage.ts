@@ -1,4 +1,5 @@
-import { KinetiqDatabaseState } from '../../domains/shared/types';
+import { isValidIso } from '../../domains/shared/time';
+import { KinetiqDatabaseState, PersistenceStatus } from '../../domains/shared/types';
 import { CURRENT_SCHEMA_VERSION, createSeedDatabase } from '../fixtures/seedData';
 
 const IDB_NAME = 'kinetiq_solar_db';
@@ -6,20 +7,137 @@ const IDB_VERSION = 1;
 const IDB_STORE = 'snapshots';
 const IDB_KEY = 'authoritative_state';
 const LS_FALLBACK_KEY = 'kinetiq_solar_fallback_v1';
+const LS_BACKUP_KEY = 'kinetiq_solar_backup_v1';
 
 export type PersistenceDriver = 'indexeddb' | 'localstorage_fallback' | 'memory_only';
 
-function isValidSnapshot(candidate: unknown): candidate is KinetiqDatabaseState {
-  if (!candidate || typeof candidate !== 'object') return false;
+const REQUIRED_COLLECTION_KEYS: Array<keyof KinetiqDatabaseState> = [
+  'accounts',
+  'staff',
+  'trainers',
+  'trainerAvailabilities',
+  'disciplines',
+  'services',
+  'areas',
+  'equipment',
+  'resourceAllocations',
+  'maintenanceOrders',
+  'maintenanceImpactCases',
+  'closures',
+  'plans',
+  'members',
+  'leads',
+  'memberships',
+  'creditBuckets',
+  'creditReservations',
+  'entitlementTransactions',
+  'freezeRequests',
+  'scheduleSeries',
+  'sessions',
+  'bookings',
+  'bookingHolds',
+  'waitlistEntries',
+  'waitlistOffers',
+  'visits',
+  'zoneAccesses',
+  'attendanceRecords',
+  'orders',
+  'invoices',
+  'payments',
+  'refundApprovals',
+  'refunds',
+  'notifications',
+  'auditLogs',
+];
+
+export function validateSnapshotState(candidate: unknown): {
+  valid: boolean;
+  reason?: string;
+  state?: KinetiqDatabaseState;
+} {
+  if (!candidate || typeof candidate !== 'object') {
+    return { valid: false, reason: 'Snapshot is not an object' };
+  }
   const s = candidate as Partial<KinetiqDatabaseState>;
-  return (
-    s.schemaVersion === CURRENT_SCHEMA_VERSION &&
-    typeof s.demoClockIso === 'string' &&
-    Array.isArray(s.members) &&
-    Array.isArray(s.plans) &&
-    Array.isArray(s.sessions) &&
-    Array.isArray(s.bookings)
-  );
+  if (s.schemaVersion !== CURRENT_SCHEMA_VERSION) {
+    return { valid: false, reason: `Unsupported schemaVersion: ${String(s.schemaVersion)}` };
+  }
+  if (!isValidIso(s.demoClockIso ?? '')) {
+    return { valid: false, reason: 'Invalid or missing demoClockIso' };
+  }
+  if (!s.settings || typeof s.settings.centerName !== 'string') {
+    return { valid: false, reason: 'Missing center settings' };
+  }
+  for (const key of REQUIRED_COLLECTION_KEYS) {
+    if (!Array.isArray(s[key])) {
+      return { valid: false, reason: `Missing or invalid collection: ${String(key)}` };
+    }
+  }
+  // Referential & critical integrity spot checks
+  const memberIds = new Set((s.members ?? []).map((m) => m.id));
+  const msIds = new Set((s.memberships ?? []).map((m) => m.id));
+  const sessionIds = new Set((s.sessions ?? []).map((ses) => ses.id));
+  for (const ms of s.memberships ?? []) {
+    if (!memberIds.has(ms.memberId)) {
+      return { valid: false, reason: `Orphaned membership ${ms.id} referencing unknown member ${ms.memberId}` };
+    }
+  }
+  for (const bk of s.bookings ?? []) {
+    if (!memberIds.has(bk.memberId) || !sessionIds.has(bk.sessionId)) {
+      return { valid: false, reason: `Orphaned booking ${bk.id}` };
+    }
+  }
+  for (const bkt of s.creditBuckets ?? []) {
+    if (!msIds.has(bkt.membershipId) || !memberIds.has(bkt.memberId)) {
+      return { valid: false, reason: `Orphaned creditBucket ${bkt.id}` };
+    }
+    if (bkt.model !== 'UNLIMITED' && (bkt.availableCredits ?? 0) < 0) {
+      return { valid: false, reason: `Negative credit balance on bucket ${bkt.id}` };
+    }
+  }
+  return { valid: true, state: candidate as KinetiqDatabaseState };
+}
+
+export function isValidSnapshot(candidate: unknown): candidate is KinetiqDatabaseState {
+  return validateSnapshotState(candidate).valid;
+}
+
+type StatusListener = (status: PersistenceStatus, errorMessage?: string) => void;
+const statusListeners = new Set<StatusListener>();
+let currentPersistenceStatus: PersistenceStatus = 'IDLE';
+let saveQueue: Promise<PersistenceStatus> = Promise.resolve('IDLE');
+
+export function subscribePersistenceStatus(listener: StatusListener): () => void {
+  statusListeners.add(listener);
+  return () => statusListeners.delete(listener);
+}
+
+function emitPersistenceStatus(status: PersistenceStatus, errorMessage?: string): void {
+  currentPersistenceStatus = status;
+  for (const l of statusListeners) l(status, errorMessage);
+}
+
+export function getPersistenceStatus(): PersistenceStatus {
+  return currentPersistenceStatus;
+}
+
+function savePreRecoveryBackup(raw: unknown): void {
+  if (typeof localStorage === 'undefined' || raw === undefined || raw === null) return;
+  try {
+    const serialized = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    localStorage.setItem(LS_BACKUP_KEY, serialized);
+  } catch {
+    // Best-effort backup without overwriting IDB synchronously
+  }
+}
+
+export function getPreRecoveryBackupRaw(): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    return localStorage.getItem(LS_BACKUP_KEY);
+  } catch {
+    return null;
+  }
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -44,8 +162,8 @@ export async function loadAuthoritativeState(): Promise<{
   state: KinetiqDatabaseState;
   driver: PersistenceDriver;
   recoveredFromCorruption: boolean;
+  recoveryReason?: string;
 }> {
-  // Primary adapter: IndexedDB
   if (typeof indexedDB !== 'undefined') {
     try {
       const db = await openDb();
@@ -64,31 +182,44 @@ export async function loadAuthoritativeState(): Promise<{
         return { state: seeded, driver: 'indexeddb', recoveredFromCorruption: false };
       }
 
-      if (isValidSnapshot(loaded)) {
-        return { state: loaded, driver: 'indexeddb', recoveredFromCorruption: false };
+      const check = validateSnapshotState(loaded);
+      if (check.valid && check.state) {
+        emitPersistenceStatus('SAVED');
+        return { state: check.state, driver: 'indexeddb', recoveredFromCorruption: false };
       }
 
-      // Corrupted or incompatible schema version -> controlled recovery
+      // Preserve pre-recovery backup before resetting corrupted/incomplete snapshot (AUD-34)
+      savePreRecoveryBackup(loaded);
+      emitPersistenceStatus('RECOVERY_REQUIRED', check.reason);
       const recovered = createSeedDatabase();
       await saveAuthoritativeState(recovered);
-      return { state: recovered, driver: 'indexeddb', recoveredFromCorruption: true };
+      return {
+        state: recovered,
+        driver: 'indexeddb',
+        recoveredFromCorruption: true,
+        recoveryReason: check.reason,
+      };
     } catch {
       // Fall through to controlled localStorage fallback
     }
   }
 
-  // Controlled fallback when IndexedDB is unavailable (e.g., unit tests / restricted browser)
   if (typeof localStorage !== 'undefined') {
     try {
       const raw = localStorage.getItem(LS_FALLBACK_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (isValidSnapshot(parsed)) {
-          return { state: parsed, driver: 'localstorage_fallback', recoveredFromCorruption: false };
+        const check = validateSnapshotState(parsed);
+        if (check.valid && check.state) {
+          emitPersistenceStatus('SAVED');
+          return { state: check.state, driver: 'localstorage_fallback', recoveredFromCorruption: false };
         }
+        savePreRecoveryBackup(raw);
+        emitPersistenceStatus('RECOVERY_REQUIRED', check.reason);
       }
       const seeded = createSeedDatabase();
       localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(seeded));
+      emitPersistenceStatus('SAVED');
       return {
         state: seeded,
         driver: 'localstorage_fallback',
@@ -99,6 +230,7 @@ export async function loadAuthoritativeState(): Promise<{
     }
   }
 
+  emitPersistenceStatus('MEMORY_ONLY');
   return {
     state: createSeedDatabase(),
     driver: 'memory_only',
@@ -106,7 +238,7 @@ export async function loadAuthoritativeState(): Promise<{
   };
 }
 
-export async function saveAuthoritativeState(state: KinetiqDatabaseState): Promise<void> {
+async function writeSnapshotNow(state: KinetiqDatabaseState): Promise<PersistenceStatus> {
   if (typeof indexedDB !== 'undefined') {
     try {
       const db = await openDb();
@@ -114,27 +246,70 @@ export async function saveAuthoritativeState(state: KinetiqDatabaseState): Promi
         const tx = db.transaction(IDB_STORE, 'readwrite');
         const store = tx.objectStore(IDB_STORE);
         const req = store.put(state, IDB_KEY);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
+        req.onerror = () => reject(req.error ?? new Error('IndexedDB write failed'));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB tx error'));
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB tx aborted'));
       });
       db.close();
-      return;
+      emitPersistenceStatus('SAVED');
+      return 'SAVED';
     } catch {
-      // Fallback below
+      // Try localStorage fallback below
     }
   }
 
   if (typeof localStorage !== 'undefined') {
     try {
       localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota issues in memory-only environments
+      emitPersistenceStatus('SAVED');
+      return 'SAVED';
+    } catch (err) {
+      emitPersistenceStatus('SAVE_FAILED', String(err));
+      return 'SAVE_FAILED';
     }
   }
+
+  emitPersistenceStatus('MEMORY_ONLY');
+  return 'MEMORY_ONLY';
 }
 
-export async function resetAuthoritativeState(): Promise<KinetiqDatabaseState> {
+export function saveAuthoritativeState(state: KinetiqDatabaseState): Promise<PersistenceStatus> {
+  emitPersistenceStatus('SAVING');
+  saveQueue = saveQueue
+    .catch(() => 'IDLE' as PersistenceStatus)
+    .then(() => writeSnapshotNow(state));
+  return saveQueue;
+}
+
+export async function resetAuthoritativeState(
+  previousState?: KinetiqDatabaseState,
+): Promise<KinetiqDatabaseState> {
+  if (previousState) {
+    savePreRecoveryBackup(previousState);
+  }
   const seeded = createSeedDatabase();
   await saveAuthoritativeState(seeded);
   return seeded;
+}
+
+export async function importValidatedSnapshotJson(
+  rawJson: string,
+  previousState?: KinetiqDatabaseState,
+): Promise<KinetiqDatabaseState> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('Invalid JSON snapshot format');
+  }
+  const check = validateSnapshotState(parsed);
+  if (!check.valid || !check.state) {
+    throw new Error(check.reason ?? 'Snapshot validation failed');
+  }
+  if (previousState) {
+    savePreRecoveryBackup(previousState);
+  }
+  await saveAuthoritativeState(check.state);
+  return check.state;
 }

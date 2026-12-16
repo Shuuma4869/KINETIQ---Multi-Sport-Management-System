@@ -1,7 +1,33 @@
-import { Locale } from './types';
+import { AccessWindowRule, Locale } from './types';
 
 export const BUSINESS_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+export function isValidIso(iso: string): boolean {
+  return typeof iso === 'string' && !Number.isNaN(Date.parse(iso));
+}
+
+export function isWithinAccessWindow(
+  startIso: string,
+  endIso: string,
+  accessWindow?: AccessWindowRule,
+): boolean {
+  if (!accessWindow) return true;
+  const startDow = getVnDayOfWeek(startIso);
+  if (
+    accessWindow.allowedWeekdays &&
+    accessWindow.allowedWeekdays.length > 0 &&
+    !accessWindow.allowedWeekdays.includes(startDow)
+  ) {
+    return false;
+  }
+  const startDate = getVnDateKey(startIso);
+  const endDate = getVnDateKey(endIso);
+  if (startDate !== endDate) return false;
+  const startHm = getVnTimeHm(startIso);
+  const endHm = getVnTimeHm(endIso);
+  return startHm >= accessWindow.allowedStartHm && endHm <= accessWindow.allowedEndHm;
+}
 
 export function parseMs(iso: string): number {
   const ms = Date.parse(iso);

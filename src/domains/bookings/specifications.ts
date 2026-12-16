@@ -1,6 +1,6 @@
 import { computeEffectiveSessionCapacity } from '../scheduling/conflicts';
 import { KinetiqBusinessError } from '../shared/errors';
-import { intervalsOverlap, parseMs } from '../shared/time';
+import { formatVnIso, intervalsOverlap, isWithinAccessWindow, parseMs } from '../shared/time';
 import {
   BusinessErrorCode,
   ClassSession,
@@ -21,6 +21,141 @@ export interface EligibilityEvaluation {
   remainingSpots: number;
   canJoinWaitlist: boolean;
   activeOfferId?: string;
+}
+
+export interface FacilityAccessEvaluation {
+  allowed: boolean;
+  reasons: Array<{ code: BusinessErrorCode; messageVi: string; messageEn: string }>;
+  selectedMembership?: Membership;
+  selectedBucket?: CreditBucket;
+}
+
+/**
+ * Evaluates facility/zone OPEN_ACCESS eligibility at check-in or zone entry time,
+ * respecting member status, opening hours, zone closure, accessWindow (e.g. Off-Peak), and discipline.
+ */
+export function evaluateFacilityAccessEligibility(
+  state: KinetiqDatabaseState,
+  memberId: string,
+  options?: { areaId?: string; atIso?: string },
+): FacilityAccessEvaluation {
+  const reasons: FacilityAccessEvaluation['reasons'] = [];
+  const member = state.members.find((m) => m.id === memberId);
+  if (!member) {
+    throw new KinetiqBusinessError('NOT_FOUND');
+  }
+  if (member.status !== 'ACTIVE') {
+    reasons.push({
+      code: 'PERMISSION_DENIED',
+      messageVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng.',
+      messageEn: 'Member account is suspended or inactive.',
+    });
+  }
+
+  const atIso = options?.atIso ?? state.demoClockIso;
+  const atMs = parseMs(atIso);
+  const accessEndIso = formatVnIso(atMs + 1000);
+  const openingWindow = {
+    allowedStartHm: state.settings.openHour,
+    allowedEndHm: state.settings.closeHour,
+  };
+  if (!isWithinAccessWindow(atIso, accessEndIso, openingWindow)) {
+    reasons.push({
+      code: 'RESOURCE_UNAVAILABLE',
+      messageVi: `Trung tâm chỉ mở cửa từ ${state.settings.openHour} đến ${state.settings.closeHour}.`,
+      messageEn: `Facility operating hours are ${state.settings.openHour}–${state.settings.closeHour}.`,
+    });
+  }
+
+  const area = options?.areaId ? state.areas.find((a) => a.id === options.areaId) : undefined;
+  if (area) {
+    const closed = state.closures.find(
+      (c) => (!c.areaId || c.areaId === area.id) && intervalsOverlap(atIso, accessEndIso, c.startTime, c.endTime),
+    );
+    if (closed) {
+      reasons.push({
+        code: 'RESOURCE_UNAVAILABLE',
+        messageVi: `Khu vực ${area.nameVi} hiện đang đóng cửa: ${closed.titleVi}.`,
+        messageEn: `Area ${area.nameEn} is currently closed: ${closed.titleEn}.`,
+      });
+    }
+  }
+
+  const memberMemberships = state.memberships.filter((m) => m.memberId === memberId);
+  const activeNow = memberMemberships.filter(
+    (m) => m.status === 'ACTIVE' && parseMs(m.startsAt) <= atMs && atMs <= parseMs(m.endsAt),
+  );
+  if (activeNow.length === 0) {
+    const frozen = memberMemberships.some((m) => m.status === 'FROZEN');
+    reasons.push({
+      code: frozen ? 'MEMBERSHIP_FROZEN' : 'MEMBERSHIP_EXPIRED',
+      messageVi: frozen
+        ? 'Gói hội viên đang được bảo lưu, không thể vào cửa.'
+        : 'Không có gói hội viên còn hiệu lực ở thời điểm hiện tại.',
+      messageEn: frozen ? 'Membership is frozen.' : 'No active membership valid at current time.',
+    });
+    return { allowed: false, reasons };
+  }
+
+  let matchedAccessWindowBlock: { start: string; end: string } | null = null;
+  let matchedDisciplineMismatch = false;
+  let selectedMembership: Membership | undefined;
+  let selectedBucket: CreditBucket | undefined;
+
+  for (const ms of activeNow) {
+    const buckets = state.creditBuckets.filter((b) => b.membershipId === ms.id);
+    for (const b of buckets) {
+      if (area) {
+        const coversAreaDisc = b.disciplineIds.some((d) => area.supportedDisciplineIds.includes(d));
+        const coversMode =
+          b.deliveryModes.includes('OPEN_ACCESS') ||
+          (!area.exclusiveForGroupClass && (b.model === 'UNLIMITED' || (b.availableCredits ?? 0) > 0));
+        if (!coversAreaDisc || !coversMode) {
+          matchedDisciplineMismatch = true;
+          continue;
+        }
+      }
+      if (!isWithinAccessWindow(atIso, accessEndIso, b.accessWindow)) {
+        matchedAccessWindowBlock = b.accessWindow
+          ? { start: b.accessWindow.allowedStartHm, end: b.accessWindow.allowedEndHm }
+          : null;
+        continue;
+      }
+      selectedMembership = ms;
+      selectedBucket = b;
+      break;
+    }
+    if (selectedMembership) break;
+  }
+
+  if (!selectedMembership) {
+    if (matchedAccessWindowBlock) {
+      reasons.push({
+        code: 'DISCIPLINE_NOT_ALLOWED',
+        messageVi: `Gói hội viên chỉ cho phép vào khung giờ ${matchedAccessWindowBlock.start}–${matchedAccessWindowBlock.end}.`,
+        messageEn: `Membership access is restricted to ${matchedAccessWindowBlock.start}–${matchedAccessWindowBlock.end}.`,
+      });
+    } else if (area && matchedDisciplineMismatch) {
+      reasons.push({
+        code: 'DISCIPLINE_NOT_ALLOWED',
+        messageVi: `Gói hội viên hiện tại không bao gồm quyền vào khu vực ${area.nameVi}.`,
+        messageEn: `Current memberships do not include access to ${area.nameEn}.`,
+      });
+    } else if (area) {
+      reasons.push({
+        code: 'DISCIPLINE_NOT_ALLOWED',
+        messageVi: `Hội viên không có gói Open Access hoặc lịch đặt hợp lệ cho khu vực ${area.nameVi}.`,
+        messageEn: `No eligible open-access membership or booking for ${area.nameEn}.`,
+      });
+    }
+  }
+
+  return {
+    allowed: reasons.length === 0 && Boolean(selectedMembership),
+    reasons,
+    selectedMembership,
+    selectedBucket,
+  };
 }
 
 export function evaluateBookingEligibility(
@@ -138,8 +273,10 @@ export function evaluateBookingEligibility(
       });
     }
   } else {
-    // Check discipline & deliveryMode coverage across valid memberships
+    // Evaluate all valid memberships and enforce access windows & booking advance windows per entitlement
     let matchedDisciplineNoCredit = false;
+    let blockedByAccessWindow: { start: string; end: string } | null = null;
+    let blockedByAdvanceDays: number | null = null;
 
     for (const ms of validAtSessionTime) {
       const buckets = state.creditBuckets.filter((b) => b.membershipId === ms.id);
@@ -148,9 +285,20 @@ export function evaluateBookingEligibility(
         const supportsMode = b.deliveryModes.includes(session.deliveryMode);
         if (!supportsDisc || !supportsMode) continue;
 
-        if (b.model === 'UNLIMITED') {
-          eligiblePairs.push({ membership: ms, bucket: b });
-        } else if ((b.availableCredits ?? 0) >= 1) {
+        if (!isWithinAccessWindow(session.startTime, session.endTime, b.accessWindow)) {
+          blockedByAccessWindow = b.accessWindow
+            ? { start: b.accessWindow.allowedStartHm, end: b.accessWindow.allowedEndHm }
+            : null;
+          continue;
+        }
+
+        const advanceLimitMs = nowMs + (ms.policySnapshot.bookingAdvanceDays ?? 14) * 86_400_000;
+        if (sessionStartMs > advanceLimitMs) {
+          blockedByAdvanceDays = ms.policySnapshot.bookingAdvanceDays ?? 14;
+          continue;
+        }
+
+        if (b.model === 'UNLIMITED' || (b.availableCredits ?? 0) >= 1) {
           eligiblePairs.push({ membership: ms, bucket: b });
         } else {
           matchedDisciplineNoCredit = true;
@@ -158,12 +306,106 @@ export function evaluateBookingEligibility(
       }
     }
 
-    if (eligiblePairs.length === 0) {
+    // Sort candidate pairs: finite buckets expiring soonest or unlimited access
+    eligiblePairs.sort((a, b) => {
+      if (a.bucket.model === 'UNLIMITED' && b.bucket.model !== 'UNLIMITED') return -1;
+      if (b.bucket.model === 'UNLIMITED' && a.bucket.model !== 'UNLIMITED') return 1;
+      return parseMs(a.membership.endsAt) - parseMs(b.membership.endsAt);
+    });
+
+    if (preferredMembershipId) {
+      // AUD-06: Explicit user selection must NOT silently switch to another membership when invalid
+      const preferredEligible = eligiblePairs.find((p) => p.membership.id === preferredMembershipId);
+      if (preferredEligible) {
+        selectedMembership = preferredEligible.membership;
+        selectedBucket = preferredEligible.bucket;
+      } else {
+        const explicitMs = memberMemberships.find((m) => m.id === preferredMembershipId);
+        if (!explicitMs) {
+          reasons.push({
+            code: 'NOT_FOUND',
+            messageVi: 'Không tìm thấy gói hội viên được chỉ định.',
+            messageEn: 'Explicitly selected membership was not found.',
+          });
+        } else if (explicitMs.status === 'FROZEN') {
+          reasons.push({
+            code: 'MEMBERSHIP_FROZEN',
+            messageVi: `Gói được chọn (${explicitMs.planNameSnapshotVi}) đang ở trạng thái bảo lưu.`,
+            messageEn: `Selected membership (${explicitMs.planNameSnapshotEn}) is frozen.`,
+          });
+        } else if (
+          (explicitMs.status !== 'ACTIVE' && explicitMs.status !== 'SCHEDULED') ||
+          parseMs(explicitMs.startsAt) > sessionStartMs ||
+          sessionStartMs > parseMs(explicitMs.endsAt)
+        ) {
+          reasons.push({
+            code: 'MEMBERSHIP_EXPIRED',
+            messageVi: `Gói được chọn (${explicitMs.planNameSnapshotVi}) không còn hiệu lực tại thời điểm buổi tập.`,
+            messageEn: `Selected membership (${explicitMs.planNameSnapshotEn}) is not valid at session time.`,
+          });
+        } else {
+          const msBuckets = state.creditBuckets.filter((b) => b.membershipId === explicitMs.id);
+          const discMatched = msBuckets.filter(
+            (b) => b.disciplineIds.includes(session.disciplineId) && b.deliveryModes.includes(session.deliveryMode),
+          );
+          if (discMatched.length === 0) {
+            reasons.push({
+              code: 'DISCIPLINE_NOT_ALLOWED',
+              messageVi: `Gói được chọn (${explicitMs.planNameSnapshotVi}) không bao gồm bộ môn/hình thức của lớp này.`,
+              messageEn: `Selected membership (${explicitMs.planNameSnapshotEn}) does not cover this discipline/mode.`,
+            });
+          } else {
+            const winMatched = discMatched.filter((b) =>
+              isWithinAccessWindow(session.startTime, session.endTime, b.accessWindow),
+            );
+            if (winMatched.length === 0) {
+              const w = discMatched[0].accessWindow;
+              reasons.push({
+                code: 'DISCIPLINE_NOT_ALLOWED',
+                messageVi: w
+                  ? `Gói được chọn chỉ áp dụng cho khung giờ ${w.allowedStartHm}–${w.allowedEndHm}.`
+                  : 'Gói được chọn không hợp lệ cho khung giờ này.',
+                messageEn: w
+                  ? `Selected membership is restricted to ${w.allowedStartHm}–${w.allowedEndHm}.`
+                  : 'Selected membership is outside permitted hours.',
+              });
+            } else {
+              const advDays = explicitMs.policySnapshot.bookingAdvanceDays ?? 14;
+              if (sessionStartMs > nowMs + advDays * 86_400_000) {
+                reasons.push({
+                  code: 'VALIDATION_ERROR',
+                  messageVi: `Gói được chọn chỉ cho phép đặt trước tối đa ${advDays} ngày.`,
+                  messageEn: `Selected membership allows booking up to ${advDays} days in advance.`,
+                });
+              } else {
+                reasons.push({
+                  code: 'INSUFFICIENT_CREDITS',
+                  messageVi: `Gói được chọn (${explicitMs.planNameSnapshotVi}) đã hết lượt khả dụng.`,
+                  messageEn: `Selected membership (${explicitMs.planNameSnapshotEn}) has 0 available credits.`,
+                });
+              }
+            }
+          }
+        }
+      }
+    } else if (eligiblePairs.length === 0) {
       if (matchedDisciplineNoCredit) {
         reasons.push({
           code: 'INSUFFICIENT_CREDITS',
           messageVi: 'Gói hội viên phù hợp đã hết lượt tập khả dụng.',
           messageEn: 'Matching membership has 0 available credits.',
+        });
+      } else if (blockedByAccessWindow) {
+        reasons.push({
+          code: 'DISCIPLINE_NOT_ALLOWED',
+          messageVi: `Gói hội viên chỉ áp dụng cho buổi tập hoàn toàn trong khung giờ ${blockedByAccessWindow.start}–${blockedByAccessWindow.end}.`,
+          messageEn: `Membership entitlement restricts sessions to ${blockedByAccessWindow.start}–${blockedByAccessWindow.end}.`,
+        });
+      } else if (blockedByAdvanceDays !== null) {
+        reasons.push({
+          code: 'VALIDATION_ERROR',
+          messageVi: `Chỉ được đặt lịch trước tối đa ${blockedByAdvanceDays} ngày theo chính sách gói.`,
+          messageEn: `Bookings can only be made up to ${blockedByAdvanceDays} days in advance.`,
         });
       } else {
         reasons.push({
@@ -173,27 +415,8 @@ export function evaluateBookingEligibility(
         });
       }
     } else {
-      // Prefer finite buckets expiring soonest, or unlimited if available
-      eligiblePairs.sort((a, b) => {
-        if (a.bucket.model === 'UNLIMITED' && b.bucket.model !== 'UNLIMITED') return -1;
-        if (b.bucket.model === 'UNLIMITED' && a.bucket.model !== 'UNLIMITED') return 1;
-        return parseMs(a.membership.endsAt) - parseMs(b.membership.endsAt);
-      });
-      const preferredPair = preferredMembershipId
-        ? eligiblePairs.find((p) => p.membership.id === preferredMembershipId)
-        : undefined;
-      selectedMembership = preferredPair?.membership ?? eligiblePairs[0].membership;
-      selectedBucket = preferredPair?.bucket ?? eligiblePairs[0].bucket;
-
-      const advanceLimitMs =
-        nowMs + (selectedMembership.policySnapshot.bookingAdvanceDays ?? 14) * 86_400_000;
-      if (sessionStartMs > advanceLimitMs) {
-        reasons.push({
-          code: 'VALIDATION_ERROR',
-          messageVi: `Chỉ được đặt lịch trước tối đa ${selectedMembership.policySnapshot.bookingAdvanceDays} ngày theo chính sách gói.`,
-          messageEn: `Bookings can only be made up to ${selectedMembership.policySnapshot.bookingAdvanceDays} days in advance.`,
-        });
-      }
+      selectedMembership = eligiblePairs[0].membership;
+      selectedBucket = eligiblePairs[0].bucket;
     }
   }
 
@@ -225,10 +448,12 @@ export function evaluateBookingEligibility(
       (w.status === 'WAITING' || w.status === 'OFFERED'),
   );
 
+  // AUD-08: Only allow waitlist join when the ONLY non-capacity failures are absent (cannot waitlist with schedule conflict, expired/wrong-hour plan, or past start)
+  const blockingReasonsOtherThanFull = reasons.filter((r) => r.code !== 'SESSION_FULL');
   const canJoinWaitlist =
     !canUseCapacity &&
     !alreadyOnWaitlist &&
-    !duplicate &&
+    blockingReasonsOtherThanFull.length === 0 &&
     Boolean(selectedMembership && selectedBucket);
 
   return {

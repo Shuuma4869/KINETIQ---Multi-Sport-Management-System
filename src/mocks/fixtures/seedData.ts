@@ -3,7 +3,6 @@ import {
   addMinutesIso,
   buildVnIso,
   getVnDateKey,
-  getVnDayOfWeek,
 } from '../../domains/shared/time';
 import {
   AttendanceRecord,
@@ -79,7 +78,6 @@ function buildName(rng: () => number, index: number): { name: string; gender: 'F
 export function createSeedDatabase(): KinetiqDatabaseState {
   const rng = createRng(20261215);
   const nowIso = DEFAULT_DEMO_CLOCK_ISO;
-  const todayYmd = getVnDateKey(nowIso);
 
   const defaultPolicy: MembershipPolicyVersion = {
     id: 'pol_v1',
@@ -939,6 +937,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               disciplineIds: ['disc_gym'],
               deliveryModes: ['OPEN_ACCESS'],
               totalCredits: null,
+              accessWindow: { allowedStartHm: '06:00', allowedEndHm: '16:00' },
               labelVi: 'Gym Open Access khung 06:00–16:00',
               labelEn: 'Morning Gym Open Access (06:00–16:00)',
             },
@@ -948,6 +947,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               disciplineIds: ['disc_yoga', 'disc_dance'],
               deliveryModes: ['GROUP_CLASS'],
               totalCredits: 8,
+              accessWindow: { allowedStartHm: '06:00', allowedEndHm: '16:00' },
               labelVi: '8 lượt lớp Yoga / Dance giờ thấp điểm',
               labelEn: '8 off-peak Yoga / Dance class credits',
             },
@@ -1210,6 +1210,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
         consumedCredits: preConsumed,
         forfeitedCredits: 0,
         expiredCredits: expired,
+        accessWindow: ent.accessWindow ? { ...ent.accessWindow } : undefined,
         validFrom: params.startsAt,
         validUntil: endsAt,
       };
@@ -1479,7 +1480,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
 
       // Ensure unique session IDs and predictable flagship IDs on today (dayOffset === 0)
       let sesId = `ses_${dayYmd.replace(/-/g, '')}_${sIdx}`;
-      let trainerId = trainers[slot.trainerIdx % trainers.length].id;
+      const trainerId = trainers[slot.trainerIdx % trainers.length].id;
 
       // Flagship DEMO-04/05/06 session: Today 18:00 Pilates Reformer taught by trn_01 (7 machines operational, 6 bookings seeded)
       if (isToday && slot.time === '18:00' && srv.id === 'srv_pilates_ref') {
@@ -1949,6 +1950,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     staff,
     trainers,
     trainerAvailabilities,
+    trainerUnavailabilities: [],
     disciplines,
     services,
     areas,
