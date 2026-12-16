@@ -9,19 +9,20 @@
 
   <p>
     <img src="https://img.shields.io/badge/React-19.0.1-17181C?style=flat-square&logo=react&logoColor=FFD43B" alt="React 19" />
-    <img src="https://img.shields.io/badge/TypeScript-7.0.2-17181C?style=flat-square&logo=typescript&logoColor=FFD43B" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/TypeScript-5.9.3-17181C?style=flat-square&logo=typescript&logoColor=FFD43B" alt="TypeScript" />
     <img src="https://img.shields.io/badge/Vite-8.3-17181C?style=flat-square&logo=vite&logoColor=FFD43B" alt="Vite" />
     <img src="https://img.shields.io/badge/Tailwind_CSS-4.3-17181C?style=flat-square&logo=tailwindcss&logoColor=FFD43B" alt="Tailwind CSS v4" />
     <img src="https://img.shields.io/badge/Zustand-5.1-17181C?style=flat-square" alt="Zustand" />
     <img src="https://img.shields.io/badge/Three.js-0.187-17181C?style=flat-square&logo=threedotjs&logoColor=FFD43B" alt="Three.js" />
     <img src="https://img.shields.io/badge/Vitest-5.1.2-17181C?style=flat-square&logo=vitest&logoColor=FFD43B" alt="Vitest" />
+    <img src="https://img.shields.io/badge/ESLint-10.17-17181C?style=flat-square&logo=eslint&logoColor=FFD43B" alt="ESLint" />
   </p>
 </div>
 
 > **Tác giả & Phát triển (Author & Developer):** **Nguyen Trong Tuan** (Nguyễn Trọng Tuấn) · [github.com/Shuuma4869](https://github.com/Shuuma4869)  
 > **Đề tài:** Phân tích, thiết kế và phát triển phần mềm quản lý trung tâm thể thao đa bộ môn trên nền tảng Web sử dụng kiến trúc Microservices  
 > **Nhánh phát triển hiện tại:** [`nguyen-trong-tuan/frontend-demo`](https://github.com/Shuuma4869/KINETIQ---Multi-Sport-Management-System/tree/nguyen-trong-tuan/frontend-demo)  
-> **Trạng thái hiện tại:** **`Đang phát triển — Frontend Demo (Ready for Owner UAT)`**
+> **Trạng thái hiện tại:** **`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`**
 
 > **Lưu ý về phạm vi và trạng thái hiện tại:**  
 > Phiên bản hiện tại là **bản trình diễn Frontend-first đang tiếp tục hoàn thiện (`Active Frontend Development` / sẵn sàng để chủ dự án kiểm thử thủ công UAT)**. Dự án **chưa đóng băng tính năng**, có thể tiếp tục cập nhật giao diện, trải nghiệm và nghiệp vụ theo phản hồi UAT.  
@@ -267,8 +268,8 @@ Danh sách công nghệ dưới đây được đối chiếu trực tiếp từ
 | **Ngôn ngữ & Build** | `typescript` (`^7.0.2`), `vite` (`^8.3.0`), `@vitejs/plugin-react` (`^6.1.1`), `esbuild` (`^0.28.0`) | Kiểm tra kiểu tĩnh (`tsc --noEmit`), dev server và đóng gói bundle |
 | **Styling & Motion** | `tailwindcss` (`^4.3.3`), `@tailwindcss/vite` (`^4.3.3`), `motion` (`^12.23.24`), `lucide-react` (`^0.546.0`) | Hiện thực Design System *Solar Velocity* và chuyển động tôn trọng `prefers-reduced-motion` |
 | **State & Validation** | `zustand` (`^5.1.0`), `zod` (`^4.6.7`) | Lưu trữ trạng thái reactive phía client và ràng buộc schema |
-| **Không gian 3D & Biểu đồ** | `three` (`^0.187.0`), `recharts` (`^3.11.3`) | Mô hình 3D 5 khu vực & 8 máy Reformer; biểu đồ báo cáo tài chính/vận hành |
-| **Kiểm thử tự động** | `vitest` (`^5.1.2`) | 5 bộ test theo miền (32 test cases) bảo vệ bất biến nghiệp vụ và 24 kịch bản `DEMO-01..DEMO-24` |
+| **Không gian 3D & Biểu đồ** | `three` (`^0.187.0`), `recharts` (`^3.11.3`) | Mô hình 3D 5 khu vực & 8 máy Reformer; biểu đồ báo cáo & `spatialAnalytics.ts` dùng chung cho 3D/2D |
+| **Kiểm thử & Chất lượng mã** | `vitest` (`^5.1.2`), `eslint` (`^10.17.0`), Chrome CDP (`verify-browser.mjs`) | **6 bộ test Vitest (`68 tests` gồm `REG-01..40`)**, ESLint React Hooks và kiểm chứng trình duyệt đa kích thước `320..3840px` |
 
 *(Ghi chú kỹ thuật: `package.json` có khai báo `@google/genai` và `express` từ mẫu cấu hình dự án ban đầu, tuy nhiên ứng dụng frontend hiện tại chạy hoàn toàn độc lập phía client qua Vite).*
 
@@ -322,6 +323,14 @@ Toàn bộ ảnh chụp màn hình bên dưới được chụp trực tiếp t�
 
 </details>
 
+### 12.3. Kiểm chứng Giai đoạn 3: Adaptive Display Scale (`1366..1920px`), Reschedule, PT & Spatial 2.0
+
+Bộ **20 ảnh chụp Phase 3** (`docs/screenshots/phase-3/`, danh mục chi tiết tại [`docs/screenshots/phase-3/INDEX.md`](./docs/screenshots/phase-3/INDEX.md)) xác minh trực quan ở mức thu phóng trình duyệt tự nhiên `100%`:
+
+| Dashboard 1920x1080 (Fluid Workspace) | Member 1-1 PT Calculated Slot Picker | Reception Check-In & Zone Access |
+| :---: | :---: | :---: |
+| ![Management 1920px](./docs/screenshots/phase-3/13-management-dashboard-1920.png) | ![Member PT Slots](./docs/screenshots/phase-3/07-member-pt-slots-1440.png) | ![Reception Zone Control](./docs/screenshots/phase-3/08-reception-checkin-zones-1440.png) |
+
 ---
 
 ## 13. Cấu trúc dự án
@@ -334,17 +343,30 @@ KINETIQ---Multi-Sport-Management-System/
 │   ├── audit/
 │   │   ├── BUSINESS_INTEGRITY_AUDIT.md  # Nhật ký audit & khắc phục lỗi P0/P1
 │   │   ├── CONTINUATION_CHECKPOINT.md   # Trạng thái hoàn thành các giai đoạn
-│   │   ├── FRONTEND_RELEASE_REPORT.md   # Báo cáo nghiệm thu & đánh giá 8 Release Gates
-│   │   └── ROUTE_INVENTORY.md           # Kiểm kê chi tiết toàn bộ routes theo vai trò
-│   ├── screenshots/                     # 18 ảnh chụp màn hình thực tế từ bản chạy Chrome
+│   │   ├── DISPLAY_SCALE_RESPONSIVE_AUDIT.md # Kiểm chứng hiển thị 100% zoom 320..3840px
+│   │   ├── FRONTEND_RELEASE_REPORT.md   # Báo cáo kiểm chứng build & các cổng chất lượng
+│   │   ├── MOTION_SOUND_VERIFICATION.md # Motion 2.0 & Web Audio Sound 2.0 opt-in
+│   │   ├── PHASE_3_AUDIT_REMEDIATION.md # Đối chiếu toàn bộ AUD-01..AUD-35 & AUD-39
+│   │   ├── PHASE_3_DEVELOPMENT_REPORT.md # Tổng kết kỹ thuật Giai đoạn 3
+│   │   ├── PHASE_3_REQUIREMENT_TRACEABILITY.md # Ma trận truy xuất Phase 3
+│   │   ├── ROUTE_INVENTORY.md           # Kiểm kê chi tiết toàn bộ routes theo vai trò
+│   │   └── SPATIAL_EXPERIENCE_AUDIT.md  # Đồng bộ 3D Three.js & 2D SVG
+│   ├── screenshots/
+│   │   ├── phase-3/                     # 20 ảnh xác minh Phase 3 + INDEX.md
+│   │   └── *.png                        # 18 ảnh baseline thực tế từ Chrome
 │   ├── API_CONTRACTS.md                 # Mapping 1-1 Gateway -> REST endpoints & mã lỗi
 │   ├── ARCHITECTURE.md                  # Sơ đồ Microservices, Class, Sequence, State & ER
 │   ├── BUSINESS_RULES.md                # 20 bất biến nghiệp vụ (BR-01..BR-20)
 │   ├── DEMO_GUIDE.md                    # Hướng dẫn trình diễn DEMO-01..DEMO-24
-│   ├── DESIGN_SYSTEM.md                 # Quy chuẩn Solar Velocity, 3D/2D & âm thanh
+│   ├── DESIGN_SYSTEM.md                 # Quy chuẩn Solar Velocity, Scale, 3D/2D & âm thanh
 │   ├── KNOWN_LIMITATIONS.md             # Giới hạn mô phỏng và ranh giới học thuật
+│   ├── PRODUCT_IMPROVEMENT_BACKLOG.md   # Backlog cải tiến mở chờ Owner UAT
 │   ├── PROJECT_SCOPE.md                 # Bối cảnh, tác nhân, phạm vi trong/ngoài đồ án
-│   └── TEST_REPORT.md                   # Báo cáo kiểm thử & Ma trận truy xuất yêu cầu (RTM)
+│   ├── TEST_REPORT.md                   # Báo cáo kiểm thử & Ma trận truy xuất yêu cầu (RTM)
+│   ├── UAT_CHECKLIST.md                 # Danh mục Owner UAT (giữ NOT TESTED)
+│   └── UAT_GUIDE.md                     # Hướng dẫn thao tác Owner UAT
+├── scripts/
+│   └── verify-browser.mjs               # Kịch bản kiểm chứng Chrome CDP đa kích thước
 ├── public/
 │   ├── assets/aistudio/logo_bbff2cd9.png # Logo KINETIQ gốc
 │   └── favicon.svg                      # Biểu tượng KINETIQ SVG
@@ -354,32 +376,34 @@ KINETIQ---Multi-Sport-Management-System/
 │   │   └── router/                      # AppRouter.tsx & RouteGuards.tsx (7 cổng RBAC)
 │   ├── assets/images/                   # 6 ảnh studio/bộ môn phục vụ ứng dụng
 │   ├── domains/                         # Luật nghiệp vụ thuần TypeScript theo Bounded Context
-│   │   ├── bookings/specifications.ts   # Đánh giá điều kiện đặt chỗ & trùng lịch hội viên
+│   │   ├── bookings/specifications.ts   # Đánh giá điều kiện đặt chỗ & AccessWindowRule
 │   │   ├── entitlements/ledger.ts       # CreditBucket invariants & append-only ledger
 │   │   ├── identity/rbac.ts             # Ma trận capability & kiểm soát phạm vi dữ liệu
-│   │   ├── reporting/analytics.ts       # Tính toán KPI vận hành & tài chính thực thu ròng
-│   │   ├── scheduling/conflicts.ts      # Buffer vệ sinh, trùng HLV & sức chứa theo máy
+│   │   ├── reporting/                   # analytics.ts & spatialAnalytics.ts
+│   │   ├── scheduling/conflicts.ts      # Buffer vệ sinh, trùng HLV, ca làm & sức chứa theo máy
 │   │   └── shared/                      # errors.ts, time.ts (ICT +07:00), types.ts
 │   ├── features/
-│   │   ├── checkout/CheckoutGatewayPanel.tsx # Cổng thanh toán 3 bước (VietQR, VNPAY/3DS, Cash POS)
+│   │   ├── checkout/CheckoutGatewayPanel.tsx # Cổng thanh toán 3 bước & attempt idempotency ổn định
 │   │   └── trial-registration/TrialForm.tsx  # Biểu mẫu đăng ký tập thử -> Lead CRM
 │   ├── mocks/
-│   │   ├── fixtures/seedData.ts         # Khởi tạo tất định 600 hội viên, 373 buổi, 28 thiết bị
+│   │   ├── fixtures/seedData.ts         # Khởi tạo tất định 600 hội viên, 373 buổi, 28 thiết bị, 1,120 booking
 │   │   ├── handlers/serviceGateway.ts   # KinetiqServiceGateway thực thi toàn bộ command
-│   │   ├── persistence/storage.ts       # IndexedDB + localStorage fallback + recovery
+│   │   ├── persistence/storage.ts       # IndexedDB + localStorage fallback + backup recovery
 │   │   └── scenarios/scenarios.ts       # 24 kịch bản kiểm chứng (DEMO-01..DEMO-24)
-│   ├── pages/                           # Các màn hình theo 7 vai trò (public, auth, member, reception, trainer, finance, management, admin)
-│   ├── shared/                          # Zustand clientStore, i18n (VI/EN), soundEngine, UI primitives
-│   ├── tests/                           # 5 bộ test Vitest tổ chức theo miền nghiệp vụ (32 tests)
+│   ├── pages/                           # Các màn hình theo 7 vai trò
+│   ├── shared/                          # Zustand clientStore, i18n (VI/EN), Sound 2.0, Motion 2.0, UI primitives
+│   ├── tests/                           # 6 bộ test Vitest (68 tests)
 │   │   ├── attendance-access.test.ts
 │   │   ├── booking-waitlist.test.ts
 │   │   ├── domain.test.ts
 │   │   ├── entitlement-ledger.test.ts
-│   │   └── finance-rbac-persistence.test.ts
+│   │   ├── finance-rbac-persistence.test.ts
+│   │   └── phase3-audit-regressions.test.ts # REG-01..REG-40 cho AUD-01..AUD-35 & AUD-39
 │   ├── widgets/facility-viewer/         # ThreeFacilityScene.tsx (3D) & FloorPlan2D.tsx (2D SVG)
 │   ├── App.tsx
 │   ├── index.css
 │   └── main.tsx
+├── eslint.config.js                     # Cấu hình ESLint flat config (React Hooks + TypeScript)
 ├── index.html
 ├── metadata.json
 ├── package-lock.json                    # Lockfile npm đã giải quyết đồng bộ cây phụ thuộc
@@ -429,8 +453,9 @@ npm run preview
 | `npm run build` | `vite build` | Đóng gói bản build tĩnh vào thư mục `dist/` |
 | `npm run preview` | `vite preview --port=4173 --host=0.0.0.0` | Xem trước bản build production tại cổng `4173` |
 | `npm run typecheck` | `tsc --noEmit` | Kiểm tra kiểu TypeScript tĩnh |
-| `npm run lint` | `tsc --noEmit` | Kiểm tra tĩnh TypeScript (alias của `typecheck`) |
-| `npm run test` | `vitest run` | Chạy toàn bộ 5 bộ test tự động Vitest |
+| `npm run lint` | `eslint src` | Kiểm tra quy tắc React Hooks & TypeScript bằng ESLint (`eslint.config.js`) |
+| `npm run test` | `vitest run` | Chạy toàn bộ 6 bộ test tự động Vitest (`68 tests`) |
+| `npm run test:browser` | `node scripts/verify-browser.mjs` | Kiểm chứng Chrome CDP E2E, đa kích thước (`320..3840px`) & chụp 20 ảnh Phase 3 |
 | `npm run clean` | `node -e "for (const p of ['dist', 'server.js']) require('fs').rmSync(p, { recursive: true, force: true })"` | Xóa thư mục `dist` và `server.js` đa nền tảng |
 
 ---
@@ -476,27 +501,31 @@ Hệ thống tích hợp sẵn **24 kịch bản trình diễn có thể thực 
 # Kiểm tra kiểu tĩnh TypeScript
 npm run typecheck
 
-# Chạy bộ kiểm thử Vitest (domain invariants + 24 demo scenarios)
-npm run test
-
-# Kiểm tra lint (tương đương tsc --noEmit trong package.json)
+# Kiểm tra lint bằng ESLint
 npm run lint
+
+# Chạy toàn bộ 6 bộ kiểm thử Vitest (68 tests gồm REG-01..REG-40 & DEMO-01..24)
+npm run test
 
 # Kiểm tra đóng gói production
 npm run build
+
+# Kiểm chứng trình duyệt Chrome CDP (E2E + đa kích thước 320..3840px + 20 ảnh Phase 3)
+npm run test:browser
 ```
 
 ### Kết quả kiểm chứng quan sát được trực tiếp
 
-Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-demo` (từ commit nền `2c7b311`, môi trường Windows, npm `11.11.0`, cài đặt sạch bằng `npm install` với [`package-lock.json`](./package-lock.json)):
+Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-demo` (sau baseline `3e3160b`, môi trường Windows, npm `11.11.0`, `package-lock.json` đồng bộ chuẩn):
 
 | Hạng mục kiểm tra | Lệnh / Công cụ thực thi | Kết quả quan sát thực tế | Chi tiết ghi nhận |
 | :--- | :--- | :---: | :--- |
-| **Dependency Install** | `npm install` | **PASS (exit 0)** | Cài đặt chuẩn không cần `--legacy-peer-deps` sau khi bổ sung `react-is@^19.0.0` và đồng bộ `esbuild@^0.28.0` |
-| **TypeScript & Lint** | `npm run typecheck` & `npm run lint` | **PASS (0 errors)** | Toàn bộ mã nguồn, layout, domain engine và 5 file test biên dịch sạch |
-| **Vitest Automated Suite** | `npm run test` | **PASS (5/5 files · 34/34 tests, 7.90s)** | Gồm `domain.test.ts` (18 tests, chạy cả `DEMO-01..24`), `entitlement-ledger.test.ts` (khớp `0/808` bucket seed), `booking-waitlist.test.ts` (gồm atomic reschedule & PT 1-1), `attendance-access.test.ts` và `finance-rbac-persistence.test.ts` |
-| **Vite Production Build** | `npm run build` | **PASS (1.30s)** | Đóng gói `2,818` modules ra `dist/`; tối ưu route-level `React.lazy` đưa chunk khởi đầu xuống `695.03 kB` (`210.05 kB` gzip) & tách riêng `ThreeFacilityScene` (`575.15 kB`) |
-| **Browser E2E & Preview** | Chrome CDP (`:3000` & `npm run preview` `:4173`) | **PASS (10/10 bước E2E)** | 0 lỗi console, 0 lỗi mạng, 0 tràn ngang qua `360..1920px`, xác nhận bền vững dữ liệu sau reload `IndexedDB` |
+| **Dependency Install** | `npm install` | **PASS (exit 0)** | Cài đặt chuẩn không cần `--legacy-peer-deps`; giữ `typescript@^5.9.3` tương thích `typescript-eslint@8.76.0` |
+| **TypeScript Static Check** | `npm run typecheck` | **PASS (0 errors)** | Toàn bộ mã nguồn, layout, domain engine và 6 bộ test biên dịch sạch |
+| **ESLint Quality Gate** | `npm run lint` (`eslint src`) | **PASS (0 errors, 0 warnings)** | Flat config với `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks` |
+| **Vitest Automated Suite** | `npm run test` | **PASS (6/6 files · 68/68 tests, ~6.6s)** | Gồm 5 bộ nền (`34` tests) + `phase3-audit-regressions.test.ts` (`34` tests bảo phủ `REG-01..REG-40` & `AUD-01..35`) |
+| **Vite Production Build** | `npm run build` | **PASS (530ms)** | Đóng gói `2,819` modules ra `dist/` (`index` `735.80 kB` / `220.37 kB` gzip; chunk `ThreeFacilityScene` tách riêng `578.73 kB`) |
+| **Browser CDP & Scale** | `npm run test:browser` & `npm run dev` (`HTTP 200`) | **PASS (36 assertions · 20 PNGs)** | `0` console error, `0` page error, `0` lỗi mạng; `0` tràn ngang qua `320..3840px` ở zoom `100%`; xác nhận reload IndexedDB |
 
 > Không tự ý suy diễn độ phủ test (`test coverage`) hoặc trạng thái CI/CD vì repository chưa cấu hình workflow CI hay báo cáo coverage tự động.
 
@@ -521,6 +550,12 @@ Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-d
 | [`docs/audit/ROUTE_INVENTORY.md`](./docs/audit/ROUTE_INVENTORY.md) | Kiểm kê chi tiết toàn bộ routes theo 7 vai trò và trạng thái xác minh |
 | [`docs/audit/BUSINESS_INTEGRITY_AUDIT.md`](./docs/audit/BUSINESS_INTEGRITY_AUDIT.md) | Nhật ký audit nghiệp vụ và chi tiết khắc phục lỗi P0/P1 |
 | [`docs/audit/FRONTEND_RELEASE_REPORT.md`](./docs/audit/FRONTEND_RELEASE_REPORT.md) | Báo cáo kiểm chứng kỹ thuật giai đoạn khôi phục build & sửa lỗi domain |
+| [`docs/audit/PHASE_3_AUDIT_REMEDIATION.md`](./docs/audit/PHASE_3_AUDIT_REMEDIATION.md) | Bảng khắc phục đầy đủ 35 phát hiện kiểm toán `AUD-01..AUD-35` & `AUD-39` |
+| [`docs/audit/PHASE_3_DEVELOPMENT_REPORT.md`](./docs/audit/PHASE_3_DEVELOPMENT_REPORT.md) | Tổng kết kỹ thuật Phase 3 (*Active Frontend Development — Owner UAT Pending*) |
+| [`docs/audit/PHASE_3_REQUIREMENT_TRACEABILITY.md`](./docs/audit/PHASE_3_REQUIREMENT_TRACEABILITY.md) | Ma trận truy xuất nghiệp vụ, UI, Display Scale & QA Giai đoạn 3 |
+| [`docs/audit/DISPLAY_SCALE_RESPONSIVE_AUDIT.md`](./docs/audit/DISPLAY_SCALE_RESPONSIVE_AUDIT.md) | Kiểm chứng bố cục fluid `100%` zoom và 13 kích thước `320..3840px` |
+| [`docs/audit/MOTION_SOUND_VERIFICATION.md`](./docs/audit/MOTION_SOUND_VERIFICATION.md) | Motion 2.0 (`prefersReducedMotion`) & Sound 2.0 opt-in Web Audio |
+| [`docs/audit/SPATIAL_EXPERIENCE_AUDIT.md`](./docs/audit/SPATIAL_EXPERIENCE_AUDIT.md) | Đồng bộ dữ liệu thực 3D/2D qua `spatialAnalytics.ts` |
 | [`docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md`](./docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md) | Đặc tả bàn giao kỹ thuật từ Frontend sang 6 Backend Microservices |
 
 ---
@@ -533,7 +568,7 @@ Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-d
 | :--- | :--- | :--- |
 | **Giai đoạn 1 — Frontend & Domain Core** | Hoàn thiện website, 7 cổng vai trò, 20 bất biến nghiệp vụ, 3D/2D facility twin & 24 kịch bản demo | **Đã thực hiện** |
 | **Giai đoạn 2 — Chuẩn hóa Build, Kiểm chứng Độc lập & Chuẩn bị Owner UAT** | Sửa lockfile `npm`, vá lỗi toàn vẹn P0/P1, tối ưu lazy chunking (`695 kB`), mở rộng 5 bộ test (34 tests), kiểm chứng Chrome E2E & lập bộ tài liệu UAT mở | **Đang hoạt động (Ready for Owner UAT)** |
-| **Giai đoạn 3 — Cải tiến Frontend theo phản hồi Owner UAT** | Hoàn thiện thêm UI/UX và luồng mở rộng theo đánh dấu trong [`PRODUCT_IMPROVEMENT_BACKLOG.md`](./docs/PRODUCT_IMPROVEMENT_BACKLOG.md) | **Mở (Chờ phản hồi UAT)** |
+| **Giai đoạn 3 — Cải thiện nghiệp vụ sâu, Display Scale & Chuẩn bị Owner UAT** | Khắc phục 35 phát hiện `AUD-01..35` (`REG-01..40`), hoàn thiện UI đổi lịch/slot PT/ZoneAccess/Snapshot, Adaptive Scale `320..3840px`, ESLint & 20 ảnh Phase 3 | **Đang hoạt động (`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`)** |
 | **Giai đoạn 4 — Backend Microservices, DB & Event Bus** | Tách 6 service backend (`PostgreSQL per service`, JWT RBAC, Transactional Outbox + RabbitMQ/Kafka, Saga) theo [`FRONTEND_TO_BACKEND_HANDOFF.md`](./docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md) | **Dự kiến (Chưa triển khai)** |
 
 ### Giới hạn đã biết
