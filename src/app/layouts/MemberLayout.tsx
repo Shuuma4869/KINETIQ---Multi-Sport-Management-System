@@ -36,12 +36,12 @@ export const MemberLayout: React.FC = () => {
     <div className="min-h-screen bg-[#F7F8FA] text-[#17181C] flex flex-col pb-20 md:pb-0">
       {/* Consumer Top Header */}
       <header className="sticky top-0 z-40 glass-surface border-b border-[#E2E4E8]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-5">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-4 min-w-0">
             <Link to="/" aria-label="Public Home" className="shrink-0">
               <KinetiqLogo size="sm" />
             </Link>
-            <nav className="hidden md:flex items-center gap-4">
+            <nav className="hidden md:flex items-center gap-3.5 xl:gap-4 min-w-0">
               {navItems.map((item) => (
                 <NavLink
                   key={item.to}
@@ -63,7 +63,7 @@ export const MemberLayout: React.FC = () => {
                   key={s.to}
                   to={s.to}
                   className={({ isActive }) =>
-                    `text-xs font-medium whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                    `hidden xl:inline-block text-xs font-medium whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                       isActive
                         ? 'text-[#17181C] border-[#FFD43B]'
                         : 'text-[#686D76] hover:text-[#17181C] border-transparent'
@@ -77,7 +77,7 @@ export const MemberLayout: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden lg:block">
+            <div className="hidden xl:block">
               <LiveClockBadge locale={locale} compact />
             </div>
             <SoundLocaleBar compact />
@@ -105,6 +105,26 @@ export const MemberLayout: React.FC = () => {
             >
               <LogOut className="w-4 h-4" />
             </button>
+          </div>
+        </div>
+        {/* Tablet secondary bar (visible md..xl so all 9 member sections stay accessible without overflow) */}
+        <div className="hidden md:flex xl:hidden border-t border-[#E9EAEE] bg-[#F7F8FA]/80">
+          <div className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 h-9 flex items-center gap-5 overflow-x-auto">
+            {secondaryLinks.map((s) => (
+              <NavLink
+                key={s.to}
+                to={s.to}
+                className={({ isActive }) =>
+                  `text-[11px] font-semibold whitespace-nowrap shrink-0 py-0.5 border-b-2 transition-colors ${
+                    isActive
+                      ? 'text-[#17181C] border-[#FFD43B]'
+                      : 'text-[#686D76] hover:text-[#17181C] border-transparent'
+                  }`
+                }
+              >
+                {s.label}
+              </NavLink>
+            ))}
           </div>
         </div>
       </header>

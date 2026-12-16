@@ -79,7 +79,7 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
       <div className="w-full overflow-x-auto">
         <svg
           viewBox="0 0 1000 560"
-          className="w-full min-w-[680px] h-auto select-none bg-[#F7F8FA] rounded-[12px] border border-[#E2E4E8]"
+          className="w-full min-w-[600px] h-auto select-none bg-[#F7F8FA] rounded-[12px] border border-[#E2E4E8]"
           role="img"
           aria-label={locale === 'vi' ? 'Sơ đồ 5 phân khu KINETIQ' : 'KINETIQ 5-Zone Floorplan'}
         >
@@ -157,21 +157,25 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                   fill={isSelected ? '#FFD43B' : maintCount > 0 ? '#F5B700' : '#E2E4E8'}
                 />
 
-                <text x={x + 16} y={y + 30} fill="#17181C" fontSize="14" fontWeight="700">
-                  {locale === 'vi' ? area.nameVi : area.nameEn}
+                <text x={x + 14} y={y + 30} fill="#17181C" fontSize="12.5" fontWeight="700">
+                  {(() => {
+                    const name = locale === 'vi' ? area.nameVi : area.nameEn;
+                    const maxNameChars = Math.max(14, Math.floor((w - 100) / 7));
+                    return name.length > maxNameChars ? `${name.slice(0, maxNameChars - 1)}…` : name;
+                  })()}
                 </text>
-                <text x={x + 16} y={y + 48} fill="#686D76" fontSize="11" fontFamily="monospace">
+                <text x={x + 14} y={y + 48} fill="#686D76" fontSize="10.5" fontFamily="monospace">
                   {area.code} · {area.areaSqm} m² · {locale === 'vi' ? 'Tối đa' : 'Cap'} {area.capacity}
                 </text>
 
                 {stats.cap && (
                   <g>
-                    <rect x={x + w - 92} y={y + 18} width={76} height={24} rx={6} fill="#17181C" />
+                    <rect x={x + w - 74} y={y + 14} width={60} height={22} rx={6} fill="#17181C" />
                     <text
-                      x={x + w - 54}
-                      y={y + 34}
+                      x={x + w - 44}
+                      y={y + 29}
                       fill="#FFD43B"
-                      fontSize="11"
+                      fontSize="10.5"
                       fontWeight="700"
                       textAnchor="middle"
                       fontFamily="monospace"
@@ -181,29 +185,45 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                   </g>
                 )}
 
-                {(stats.activeSession || stats.nextSession) && (
-                  <text x={x + 16} y={y + h - 16} fill="#686D76" fontSize="11">
-                    {stats.activeSession
-                      ? `${locale === 'vi' ? 'Đang diễn ra' : 'Live'}: ${
-                          locale === 'vi' ? stats.activeSession.titleVi : stats.activeSession.titleEn
-                        }`
-                      : `${locale === 'vi' ? 'Sắp tới' : 'Next'} ${formatDisplayTime(
-                          stats.nextSession!.startTime,
-                        )}: ${
-                          locale === 'vi' ? stats.nextSession!.titleVi : stats.nextSession!.titleEn
-                        }`}
-                  </text>
-                )}
+                {(stats.activeSession || stats.nextSession) && (() => {
+                  const rawSessionLabel = stats.activeSession
+                    ? `${locale === 'vi' ? 'Đang diễn ra' : 'Live'}: ${
+                        locale === 'vi' ? stats.activeSession.titleVi : stats.activeSession.titleEn
+                      }`
+                    : `${locale === 'vi' ? 'Sắp tới' : 'Next'} ${formatDisplayTime(
+                        stats.nextSession!.startTime,
+                      )}: ${
+                        locale === 'vi' ? stats.nextSession!.titleVi : stats.nextSession!.titleEn
+                      }`;
+                  const maxChars = Math.max(18, Math.floor((w - 32) / 6.2));
+                  const label =
+                    rawSessionLabel.length > maxChars
+                      ? `${rawSessionLabel.slice(0, maxChars - 1)}…`
+                      : rawSessionLabel;
+                  return (
+                    <text x={x + 16} y={y + h - 14} fill="#686D76" fontSize="10.5">
+                      {label}
+                    </text>
+                  );
+                })()}
 
                 {/* Render Equipment Stations inside Zone */}
                 {areaEq.map((eq, idx) => {
-                  const cols = area.id === 'area_pilates' ? 4 : Math.min(4, Math.max(2, Math.ceil(areaEq.length / 2)));
+                  const cols =
+                    area.id === 'area_gym'
+                      ? 5
+                      : area.id === 'area_pilates'
+                        ? 4
+                        : 2;
                   const col = idx % cols;
                   const row = Math.floor(idx / cols);
-                  const cellW = (w - 36) / cols;
-                  const eqX = x + 18 + col * cellW;
-                  const eqY = y + 68 + row * 44;
-                  const eqW = Math.min(82, cellW - 8);
+                  const padX = 16;
+                  const gapX = 10;
+                  const usableW = w - padX * 2;
+                  const cellW = (usableW - gapX * (cols - 1)) / cols;
+                  const eqW = Math.min(120, cellW);
+                  const eqX = x + padX + col * (cellW + gapX);
+                  const eqY = y + 66 + row * 46;
                   const eqSelected = selectedEquipmentId === eq.id;
 
                   const isMaint = eq.technicalStatus !== 'OPERATIONAL';

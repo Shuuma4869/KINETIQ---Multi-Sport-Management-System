@@ -224,11 +224,13 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
             >
               {sidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
-            <div className="flex items-center gap-2 text-xs text-[#686D76] truncate">
-              <span className="font-semibold text-[#17181C] truncate">{db.settings.centerName}</span>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <div className="flex items-center gap-2 text-xs text-[#686D76] min-w-0">
+              <span className="font-semibold text-[#17181C] whitespace-nowrap truncate max-w-[180px] xl:max-w-none">
+                {db.settings.centerName}
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline shrink-0">·</span>
               <span
-                className="font-mono-tabular text-[#17181C] hidden sm:inline"
+                className="font-mono-tabular text-[#17181C] hidden sm:inline whitespace-nowrap shrink-0"
                 title={locale === 'vi' ? 'Đồng hồ nghiệp vụ mô phỏng (DemoClock)' : 'Simulated Business DemoClock'}
               >
                 DemoClock: {formatDisplayDateTime(db.demoClockIso, locale)}

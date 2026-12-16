@@ -481,6 +481,7 @@ export const SessionDetailPage: React.FC = () => {
   const session = db.sessions.find((s) => s.id === id);
   const [newTrainerId, setNewTrainerId] = useState(session?.trainerId ?? 'trn_01');
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
   if (!session) return <EmptyState title="Session not found" />;
 
@@ -564,16 +565,52 @@ export const SessionDetailPage: React.FC = () => {
             <Button
               size="sm"
               variant="danger"
-              onClick={() => {
-                serviceGateway.cancelSessionByCenter(account, session.id, 'Điều chỉnh vận hành từ Quản lý');
-                pushToast({ kind: 'warning', title: locale === 'vi' ? 'Đã hủy lớp & hoàn toàn bộ lượt tập' : 'Session cancelled & credits restored' });
-              }}
+              onClick={() => setConfirmCancelOpen(true)}
             >
               {locale === 'vi' ? 'Hủy lớp (Hoàn 100% lượt)' : 'Cancel Session (Restore Credits)'}
             </Button>
           )}
         </div>
       </Surface>
+
+      <Dialog
+        open={confirmCancelOpen}
+        onClose={() => setConfirmCancelOpen(false)}
+        title={locale === 'vi' ? 'Xác nhận hủy buổi tập từ Trung tâm' : 'Confirm Center Session Cancellation'}
+        subtitle={locale === 'vi' ? session.titleVi : session.titleEn}
+      >
+        <div className="space-y-4 text-xs">
+          <div className="p-3.5 rounded-[10px] bg-[#FDECE9] border border-[#B42318]/25 text-[#B42318]">
+            {locale === 'vi'
+              ? `Thao tác này sẽ hủy toàn bộ ${cap.confirmedBookings} đặt chỗ đã xác nhận, hoàn lại 100% lượt tập cho học viên và gửi thông báo tự động.`
+              : `This will cancel all ${cap.confirmedBookings} confirmed bookings, restore 100% of reserved credits, and notify affected members.`}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setConfirmCancelOpen(false)}>
+              {locale === 'vi' ? 'Giữ lớp' : 'Keep Session'}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setErrMsg(null);
+                try {
+                  serviceGateway.cancelSessionByCenter(account, session.id, 'Điều chỉnh vận hành từ Quản lý');
+                  setConfirmCancelOpen(false);
+                  pushToast({
+                    kind: 'warning',
+                    title: locale === 'vi' ? 'Đã hủy lớp & hoàn toàn bộ lượt tập' : 'Session cancelled & credits restored',
+                  });
+                } catch (err) {
+                  setConfirmCancelOpen(false);
+                  setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                }
+              }}
+            >
+              {locale === 'vi' ? 'Xác nhận hủy lớp' : 'Confirm Cancel'}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <Surface className="lg:col-span-7 p-5 space-y-3">

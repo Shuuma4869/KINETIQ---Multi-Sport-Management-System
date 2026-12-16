@@ -29,6 +29,7 @@ import { translateStatus } from '../../shared/i18n/translations';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
 import {
   Button,
+  Dialog,
   EmptyState,
   ErrorState,
   Input,
@@ -453,6 +454,7 @@ export const MemberClassDetailPage: React.FC = () => {
   const { account, memberId, db } = useMemberContext();
   const pushToast = useToastStore((s) => s.push);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [preferredMembershipId, setPreferredMembershipId] = useState<string>('');
 
   const session = db.sessions.find((s) => s.id === id);
   if (!session) {
@@ -467,7 +469,12 @@ export const MemberClassDetailPage: React.FC = () => {
   const trainer = db.trainers.find((t) => t.id === session.trainerId);
   const area = db.areas.find((a) => a.id === session.areaId);
   const cap = computeEffectiveSessionCapacity(db, session);
-  const evalRes = serviceGateway.checkBookingEligibility(account, memberId, session.id);
+  const evalRes = serviceGateway.checkBookingEligibility(
+    account,
+    memberId,
+    session.id,
+    preferredMembershipId || undefined,
+  );
   const cutoffIso = addHoursIso(session.startTime, -db.settings.cancellationDeadlineHours);
 
   const myBooking = db.bookings.find(
@@ -477,7 +484,11 @@ export const MemberClassDetailPage: React.FC = () => {
   const handleBook = () => {
     setErrMsg(null);
     try {
-      const bk = serviceGateway.createBooking(account, { memberId, sessionId: session.id });
+      const bk = serviceGateway.createBooking(account, {
+        memberId,
+        sessionId: session.id,
+        preferredMembershipId: evalRes.selectedMembership?.id,
+      });
       soundEngine.play('booking.confirmed');
       pushToast({
         kind: 'success',
@@ -578,6 +589,25 @@ export const MemberClassDetailPage: React.FC = () => {
               {formatDisplayDateTime(cutoffIso, locale)}
             </span>
           </p>
+          {evalRes.eligiblePairs.length > 1 && (
+            <div className="pt-2 border-t border-[#E2E4E8]">
+              <Select
+                label={locale === 'vi' ? 'Chọn gói hội viên áp dụng' : 'Select Membership Bucket'}
+                value={evalRes.selectedMembership?.id ?? ''}
+                onChange={(e) => setPreferredMembershipId(e.target.value)}
+              >
+                {evalRes.eligiblePairs.map(({ membership, bucket }) => (
+                  <option key={membership.id} value={membership.id}>
+                    {locale === 'vi' ? membership.planNameSnapshotVi : membership.planNameSnapshotEn} (
+                    {bucket.model === 'UNLIMITED'
+                      ? 'Unlimited'
+                      : `${bucket.availableCredits} ${locale === 'vi' ? 'lượt' : 'credits'}`}
+                    )
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
         </div>
 
         {errMsg && <ErrorState message={errMsg} />}
@@ -628,6 +658,11 @@ export const MemberBookingsPage: React.FC = () => {
   const [filter, setFilter] = useState<'UPCOMING' | 'HISTORY'>('UPCOMING');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [cancelTarget, setCancelTarget] = useState<{
+    bookingId: string;
+    title: string;
+    willRestore: boolean;
+  } | null>(null);
   const pageSize = 10;
 
   const nowMs = parseMs(db.demoClockIso);
@@ -660,6 +695,7 @@ export const MemberBookingsPage: React.FC = () => {
   const handleCancel = (bookingId: string) => {
     try {
       const res = serviceGateway.cancelBooking(account, bookingId, 'Member self-cancel');
+      setCancelTarget(null);
       pushToast({
         kind: res.policyApplied === 'TIMELY_RESTORED' ? 'success' : 'warning',
         title:
@@ -754,7 +790,17 @@ export const MemberBookingsPage: React.FC = () => {
 
                   {booking.status === 'CONFIRMED' && parseMs(session.startTime) > nowMs && (
                     <div className="flex flex-col sm:items-end gap-1">
-                      <Button size="sm" variant="outline" onClick={() => handleCancel(booking.id)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setCancelTarget({
+                            bookingId: booking.id,
+                            title: locale === 'vi' ? session.titleVi : session.titleEn,
+                            willRestore,
+                          })
+                        }
+                      >
                         {locale === 'vi' ? 'Hủy đặt chỗ' : 'Cancel booking'}
                       </Button>
                       <span className="text-[11px] text-[#686D76]">
@@ -781,6 +827,42 @@ export const MemberBookingsPage: React.FC = () => {
           />
         </Surface>
       )}
+
+      <Dialog
+        open={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        title={locale === 'vi' ? 'Xác nhận hủy đặt chỗ' : 'Confirm Booking Cancellation'}
+        subtitle={cancelTarget?.title}
+      >
+        <div className="space-y-4 text-xs">
+          <div
+            className={`p-3.5 rounded-[10px] border ${
+              cancelTarget?.willRestore
+                ? 'bg-[#E8F5EB] border-[#15803D]/25 text-[#15803D]'
+                : 'bg-[#FDECE9] border-[#B42318]/25 text-[#B42318]'
+            }`}
+          >
+            {cancelTarget?.willRestore
+              ? locale === 'vi'
+                ? `Hủy trước hạn ${db.settings.cancellationDeadlineHours} giờ: Hệ thống sẽ hoàn lại 100% lượt đã giữ về ví gói của bạn.`
+                : `Before ${db.settings.cancellationDeadlineHours}h cutoff: 100% of your reserved credit will be restored.`
+              : locale === 'vi'
+                ? `Đã quá mốc ${db.settings.cancellationDeadlineHours} giờ trước giờ tập: Hủy muộn sẽ khấu trừ 1 lượt theo chính sách giữ chỗ.`
+                : `Within ${db.settings.cancellationDeadlineHours}h cutoff: Late cancellation forfeits 1 reserved credit per policy.`}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setCancelTarget(null)}>
+              {locale === 'vi' ? 'Giữ lại lịch' : 'Keep Booking'}
+            </Button>
+            <Button
+              variant={cancelTarget?.willRestore ? 'carbon' : 'danger'}
+              onClick={() => cancelTarget && handleCancel(cancelTarget.bookingId)}
+            >
+              {locale === 'vi' ? 'Xác nhận hủy' : 'Confirm Cancel'}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 };
@@ -820,8 +902,9 @@ export const MemberWaitlistPage: React.FC = () => {
           <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
           <option value="WAITING">WAITING</option>
           <option value="OFFERED">OFFERED</option>
-          <option value="CONVERTED">CONVERTED</option>
+          <option value="ACCEPTED">ACCEPTED</option>
           <option value="EXPIRED">EXPIRED</option>
+          <option value="LEFT">LEFT</option>
         </Select>
       </div>
 
@@ -860,28 +943,55 @@ export const MemberWaitlistPage: React.FC = () => {
 
                   <div className="flex items-center gap-2">
                     {offer && (
-                      <Button
-                        size="sm"
-                        variant="solar"
-                        onClick={() => {
-                          try {
-                            serviceGateway.acceptWaitlistOffer(account, offer.id);
-                            pushToast({
-                              kind: 'success',
-                              title: locale === 'vi' ? 'Đã xác nhận giữ chỗ!' : 'Spot confirmed!',
-                            });
-                          } catch (err) {
-                            pushToast({
-                              kind: 'error',
-                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
-                            });
-                          }
-                        }}
-                      >
-                        {locale === 'vi' ? 'Nhận chỗ ngay' : 'Accept Offer'}
-                      </Button>
+                      <>
+                        <Button
+                          size="sm"
+                          variant="solar"
+                          onClick={() => {
+                            try {
+                              serviceGateway.acceptWaitlistOffer(account, offer.id);
+                              soundEngine.play('booking.confirmed');
+                              pushToast({
+                                kind: 'success',
+                                title: locale === 'vi' ? 'Đã xác nhận giữ chỗ!' : 'Spot confirmed!',
+                              });
+                            } catch (err) {
+                              soundEngine.play('action.error');
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Nhận chỗ ngay' : 'Accept Offer'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            try {
+                              serviceGateway.rejectWaitlistOffer(account, offer.id);
+                              pushToast({
+                                kind: 'info',
+                                title:
+                                  locale === 'vi'
+                                    ? 'Đã từ chối đề nghị — Chuyển suất cho người kế tiếp'
+                                    : 'Offer declined — Next candidate evaluated',
+                              });
+                            } catch (err) {
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Từ chối' : 'Decline'}
+                        </Button>
+                      </>
                     )}
-                    {(wl.status === 'WAITING' || wl.status === 'OFFERED') && (
+                    {wl.status === 'WAITING' && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -927,11 +1037,43 @@ export const MemberAppointmentsPage: React.FC = () => {
   const [dateStr, setDateStr] = useState('2026-12-16');
   const [timeStr, setTimeStr] = useState('14:00');
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [cancelPtTarget, setCancelPtTarget] = useState<{
+    bookingId: string;
+    title: string;
+    willRestore: boolean;
+  } | null>(null);
+  const nowMs = parseMs(db.demoClockIso);
 
   const myPtBookings = db.bookings
     .filter((b) => b.memberId === memberId)
     .map((b) => ({ booking: b, session: db.sessions.find((s) => s.id === b.sessionId) }))
     .filter((x) => x.session?.deliveryMode === 'APPOINTMENT');
+
+  const handleCancelPt = (bookingId: string) => {
+    try {
+      const res = serviceGateway.cancelBooking(account, bookingId, 'Member cancelled PT appointment');
+      soundEngine.play('action.success');
+      setCancelPtTarget(null);
+      pushToast({
+        kind: res.policyApplied === 'TIMELY_RESTORED' ? 'success' : 'warning',
+        title:
+          res.policyApplied === 'TIMELY_RESTORED'
+            ? locale === 'vi'
+              ? 'Đã hủy lịch PT và hoàn lại 1 lượt'
+              : 'PT appointment cancelled & 1 credit restored'
+            : locale === 'vi'
+              ? 'Đã hủy lịch PT trễ hạn (khấu trừ 1 lượt)'
+              : 'Late PT cancellation (1 credit forfeited)',
+      });
+    } catch (err) {
+      soundEngine.play('action.error');
+      setCancelPtTarget(null);
+      pushToast({
+        kind: 'error',
+        title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+      });
+    }
+  };
 
   const handleBookPt = (e: React.FormEvent) => {
     e.preventDefault();
@@ -969,7 +1111,17 @@ export const MemberAppointmentsPage: React.FC = () => {
             <Select
               label={locale === 'vi' ? 'Dịch vụ 1-1' : 'PT Service'}
               value={serviceId}
-              onChange={(e) => setServiceId(e.target.value)}
+              onChange={(e) => {
+                const nextSrvId = e.target.value;
+                setServiceId(nextSrvId);
+                const nextSrv = ptServices.find((s) => s.id === nextSrvId);
+                const nextEligible = db.trainers.filter((t) =>
+                  t.qualifiedDisciplineIds.includes(nextSrv?.disciplineId ?? 'disc_pt'),
+                );
+                if (nextEligible.length > 0 && !nextEligible.some((t) => t.id === trainerId)) {
+                  setTrainerId(nextEligible[0].id);
+                }
+              }}
             >
               {ptServices.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -1016,23 +1168,86 @@ export const MemberAppointmentsPage: React.FC = () => {
             <EmptyState title={locale === 'vi' ? 'Chưa có lịch hẹn 1-1' : 'No PT appointments yet'} />
           ) : (
             <div className="divide-y divide-[#E9EAEE]">
-              {myPtBookings.map(({ booking, session }) => (
-                <div key={booking.id} className="py-3 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-[#17181C]">
-                      {session ? (locale === 'vi' ? session.titleVi : session.titleEn) : booking.id}
-                    </p>
-                    <p className="font-mono-tabular text-xs text-[#686D76]">
-                      {session ? formatDisplayDateTime(session.startTime, locale) : ''}
-                    </p>
+              {myPtBookings.map(({ booking, session }) => {
+                const canCancel =
+                  booking.status === 'CONFIRMED' &&
+                  session &&
+                  parseMs(session.startTime) > nowMs;
+                const cutoffMs = session
+                  ? parseMs(addHoursIso(session.startTime, -db.settings.cancellationDeadlineHours))
+                  : 0;
+                const willRestore = nowMs <= cutoffMs;
+                return (
+                  <div key={booking.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-[#17181C]">
+                        {session ? (locale === 'vi' ? session.titleVi : session.titleEn) : booking.id}
+                      </p>
+                      <p className="font-mono-tabular text-xs text-[#686D76]">
+                        {session ? formatDisplayDateTime(session.startTime, locale) : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={booking.status} locale={locale} />
+                      {canCancel && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setCancelPtTarget({
+                              bookingId: booking.id,
+                              title: session ? (locale === 'vi' ? session.titleVi : session.titleEn) : booking.id,
+                              willRestore,
+                            })
+                          }
+                        >
+                          {locale === 'vi' ? 'Hủy lịch' : 'Cancel'}
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                  <StatusBadge status={booking.status} locale={locale} />
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Surface>
       </div>
+
+      <Dialog
+        open={Boolean(cancelPtTarget)}
+        onClose={() => setCancelPtTarget(null)}
+        title={locale === 'vi' ? 'Xác nhận hủy lịch PT 1-1' : 'Confirm PT Cancellation'}
+        subtitle={cancelPtTarget?.title}
+      >
+        <div className="space-y-4 text-xs">
+          <div
+            className={`p-3.5 rounded-[10px] border ${
+              cancelPtTarget?.willRestore
+                ? 'bg-[#E8F5EB] border-[#15803D]/25 text-[#15803D]'
+                : 'bg-[#FDECE9] border-[#B42318]/25 text-[#B42318]'
+            }`}
+          >
+            {cancelPtTarget?.willRestore
+              ? locale === 'vi'
+                ? `Hủy trước hạn ${db.settings.cancellationDeadlineHours} giờ: Hệ thống sẽ hoàn lại 100% lượt PT đã giữ về ví gói của bạn.`
+                : `Before ${db.settings.cancellationDeadlineHours}h cutoff: 100% of your reserved PT credit will be restored.`
+              : locale === 'vi'
+                ? `Đã quá mốc ${db.settings.cancellationDeadlineHours} giờ trước giờ hẹn: Hủy muộn sẽ khấu trừ 1 lượt theo chính sách giữ chỗ.`
+                : `Within ${db.settings.cancellationDeadlineHours}h cutoff: Late cancellation forfeits 1 reserved credit per policy.`}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setCancelPtTarget(null)}>
+              {locale === 'vi' ? 'Giữ lại lịch' : 'Keep Appointment'}
+            </Button>
+            <Button
+              variant={cancelPtTarget?.willRestore ? 'carbon' : 'danger'}
+              onClick={() => cancelPtTarget && handleCancelPt(cancelPtTarget.bookingId)}
+            >
+              {locale === 'vi' ? 'Xác nhận hủy' : 'Confirm Cancel'}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 };
