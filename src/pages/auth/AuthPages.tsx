@@ -76,7 +76,6 @@ export const LoginPage: React.FC = () => {
     setErrorMsg(null);
     try {
       const acc = loginWithCredentials(email, password);
-      soundEngine.play('action.success');
       pushToast({
         kind: 'success',
         title: locale === 'vi' ? `Xin chào, ${acc.displayName}` : `Signed in as ${acc.displayName}`,
@@ -91,7 +90,6 @@ export const LoginPage: React.FC = () => {
 
   const quickLogin = (accountId: string) => {
     const acc = loginAsDemoAccount(accountId);
-    soundEngine.play('action.success');
     pushToast({
       kind: 'success',
       title: locale === 'vi' ? `Đã chuyển sang ${acc.displayName}` : `Switched to ${acc.displayName}`,

@@ -56,6 +56,38 @@ export const ASSET_MANIFEST: Record<string, AssetEntry> = {
     aspect: '16:9',
     category: 'facility',
   },
+  pt: {
+    key: 'pt',
+    src: '/src/assets/images/facility_pt_lounge_1797328184115.jpg',
+    altVi: 'Khu vực Huấn luyện cá nhân 1-1 và đường chạy chức năng tại KINETIQ',
+    altEn: 'Private 1-on-1 personal training turf lane at KINETIQ',
+    aspect: '16:9',
+    category: 'facility',
+  },
+  timetableHero: {
+    key: 'timetableHero',
+    src: '/src/assets/images/hero_timetable_class_1797441104874.jpg',
+    altVi: 'Không khí lớp tập nhóm KINETIQ với ánh sáng tự nhiên buổi sáng',
+    altEn: 'KINETIQ sunlit group studio class in motion',
+    aspect: '16:9',
+    category: 'hero',
+  },
+  trainersHero: {
+    key: 'trainersHero',
+    src: '/src/assets/images/hero_trainers_coaching_1797441113483.jpg',
+    altVi: 'Huấn luyện viên chuyên môn KINETIQ đồng hành hướng dẫn kỹ thuật trực tiếp',
+    altEn: 'Certified KINETIQ coaches guiding form during session',
+    aspect: '16:9',
+    category: 'hero',
+  },
+  plansHero: {
+    key: 'plansHero',
+    src: '/src/assets/images/hero_plans_membership_1797441124680.jpg',
+    altVi: 'Không gian sảnh đón tiếp và lounge hội viên KINETIQ',
+    altEn: 'KINETIQ concierge reception and athletic member lounge',
+    aspect: '16:9',
+    category: 'hero',
+  },
 };
 
 export function getAssetForKey(key?: string): AssetEntry {

@@ -143,10 +143,10 @@ export const HomePage: React.FC = () => {
               </div>
               <div>
                 <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#17181C]">
-                  {db.members.length}
+                  {totalReformers} {locale === 'vi' ? 'máy' : 'units'}
                 </p>
                 <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">
-                  {locale === 'vi' ? 'Hội viên mô phỏng' : 'Demo members'}
+                  {locale === 'vi' ? 'Pilates Reformer gỗ sồi' : 'Oak Pilates Reformers'}
                 </p>
               </div>
               <div>
@@ -252,7 +252,23 @@ export const HomePage: React.FC = () => {
           <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-xs font-mono-tabular text-[#686D76]">
-                <span>{activeDiscipline.supportedModes.join(' · ')}</span>
+                <span>
+                  {activeDiscipline.supportedModes
+                    .map((m) =>
+                      m === 'OPEN_ACCESS'
+                        ? locale === 'vi'
+                          ? 'Tập tự do'
+                          : 'Open Floor'
+                        : m === 'GROUP_CLASS'
+                          ? locale === 'vi'
+                            ? 'Lớp nhóm'
+                            : 'Group Studio'
+                          : locale === 'vi'
+                            ? 'HLV 1-1'
+                            : 'Private Coaching',
+                    )
+                    .join(' · ')}
+                </span>
               </div>
               <h3 className="font-display font-bold text-2xl sm:text-3xl text-[#17181C]">
                 {locale === 'vi' ? activeDiscipline.nameVi : activeDiscipline.nameEn}
@@ -295,38 +311,44 @@ export const HomePage: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E9EAEE] border border-[#E2E4E8] rounded-[14px]">
             <div className="p-6 space-y-2.5">
-              <p className="font-mono-tabular text-xs text-[#686D76]">OPEN_ACCESS</p>
+              <p className="font-mono-tabular text-xs uppercase text-[#686D76]">
+                {locale === 'vi' ? '01 · Tự do linh hoạt' : '01 · Open Access'}
+              </p>
               <h3 className="text-lg font-bold text-[#17181C]">
                 {locale === 'vi' ? 'Tập luyện tự do không giới hạn' : 'Open-Access Strength Floor'}
               </h3>
               <p className="text-sm text-[#686D76] leading-relaxed">
                 {locale === 'vi'
-                  ? 'Check-in QR bất kỳ khung giờ mở cửa 06:00–22:00 để sử dụng toàn bộ khu Gym 320m² mà không cần giữ chỗ trước.'
-                  : 'QR entry anytime between 06:00–22:00 across our 320 sqm strength and conditioning floor without pre-booking.'}
+                  ? `Check-in QR bất kỳ khung giờ mở cửa ${db.settings.openHour}–${db.settings.closeHour} để sử dụng toàn bộ khu Gym sức mạnh mà không cần giữ chỗ trước.`
+                  : `QR entry anytime between ${db.settings.openHour}–${db.settings.closeHour} across our strength and conditioning floor without pre-booking.`}
               </p>
             </div>
 
             <div className="p-6 space-y-2.5">
-              <p className="font-mono-tabular text-xs text-[#686D76]">GROUP_CLASS</p>
+              <p className="font-mono-tabular text-xs uppercase text-[#686D76]">
+                {locale === 'vi' ? '02 · Lớp nhóm studio' : '02 · Studio Classes'}
+              </p>
               <h3 className="text-lg font-bold text-[#17181C]">
-                {locale === 'vi' ? 'Lớp nhóm kiểm soát sức chứa' : 'Capacity-Controlled Group Classes'}
+                {locale === 'vi' ? 'Lớp nhóm giới hạn sức chứa' : 'Capacity-Controlled Group Classes'}
               </h3>
               <p className="text-sm text-[#686D76] leading-relaxed">
                 {locale === 'vi'
-                  ? '12–18 lớp mỗi ngày cho Yoga, Pilates Mat, Pilates Reformer và Shuffle Dance với danh sách chờ 30 phút tự động.'
-                  : '12–18 daily classes across Yoga, Pilates Mat, Reformer, and Shuffle Dance with automated 30-min waitlist offers.'}
+                  ? `Các lớp Yoga, Pilates Mat, Pilates Reformer và Shuffle Dance mỗi ngày với danh sách chờ giữ chỗ tự động ${db.settings.waitlistOfferDurationMinutes} phút.`
+                  : `Daily Yoga, Pilates Mat, Reformer, and Shuffle Dance classes with automated ${db.settings.waitlistOfferDurationMinutes}-min waitlist offers.`}
               </p>
             </div>
 
             <div className="p-6 space-y-2.5">
-              <p className="font-mono-tabular text-xs text-[#686D76]">APPOINTMENT</p>
+              <p className="font-mono-tabular text-xs uppercase text-[#686D76]">
+                {locale === 'vi' ? '03 · Cá nhân hóa 1-1' : '03 · Private Coaching'}
+              </p>
               <h3 className="text-lg font-bold text-[#17181C]">
                 {locale === 'vi' ? 'Huấn luyện cá nhân 1-1 (PT)' : '1-on-1 Personal Appointments'}
               </h3>
               <p className="text-sm text-[#686D76] leading-relaxed">
                 {locale === 'vi'
-                  ? 'Đặt lịch riêng theo ca trống thực tế của Huấn luyện viên cho Gym, Yoga hoặc Pilates Reformer phục hồi.'
-                  : 'Book private sessions matched directly against trainer availability across Strength, Yoga, or Reformer.'}
+                  ? 'Đặt lịch riêng theo khung giờ trống thực tế của Huấn luyện viên cho Gym, Yoga hoặc Pilates Reformer phục hồi.'
+                  : 'Book private sessions matched directly against real trainer availability across Strength, Yoga, or Reformer.'}
               </p>
             </div>
           </div>
@@ -715,28 +737,28 @@ export const HomePage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
             {[
               {
-                name: 'Hoàng Gia Linh (Demo Persona)',
-                contextVi: 'Hội viên All Access + Pilates 8',
+                name: 'Hoàng Gia Linh',
+                contextVi: 'Hội viên All Access & Pilates Reformer',
                 quoteVi:
-                  'Tôi có thể kiểm tra ngay trước khi đặt lớp xem lượt tập sẽ trích từ gói All Access hay gói Pilates 8 và khi nào được hủy hoàn lượt.',
+                  `Trước khi bấm đặt lịch, tôi luôn thấy rõ buổi tập sẽ dùng lượt từ gói nào và mốc hủy hoàn lượt trước ${db.settings.cancellationDeadlineHours} giờ.`,
                 quoteEn:
-                  'Before tapping reserve, I always know which membership bucket will be used and the exact 4-hour refund cutoff.',
+                  `Before confirming a spot, I always see which membership covers it and the exact ${db.settings.cancellationDeadlineHours}-hour free cancellation window.`,
               },
               {
-                name: 'Lê Bảo Ngọc (Demo Coach)',
+                name: 'Lê Bảo Ngọc',
                 contextVi: 'HLV Pilates Reformer & Yoga',
                 quoteVi:
-                  'Sức chứa lớp tự động giới hạn 7/8 khi máy REF-08 bảo trì giúp không bao giờ xảy ra tình trạng học viên đến lớp mà thiếu máy.',
+                  'Sức chứa lớp tự động giới hạn theo đúng số máy sẵn sàng hoạt động giúp buổi tập luôn chuẩn xác và không bao giờ thiếu thiết bị.',
                 quoteEn:
-                  'Automatic 7/8 capacity capping during REF-08 maintenance prevents overbooked Reformer sessions completely.',
+                  'Automatic capacity capping matched to operational equipment guarantees every registered member gets a dedicated station.',
               },
               {
-                name: 'Trần Thảo Vy (Demo Reception)',
+                name: 'Trần Thảo Vy',
                 contextVi: 'Điều phối viên Lễ tân',
                 quoteVi:
-                  'Màn hình chia đôi giúp tra cứu hội viên, check-in QR, chuyển đổi khách tập thử và bán gói mới chỉ trong một luồng thao tác.',
+                  'Quầy lễ tân xử lý check-in QR, hẹn buổi tập thử và đăng ký gói mới liền mạch cho hội viên ngay khi bước vào sảnh.',
                 quoteEn:
-                  'The split-pane desk connects QR check-in, lead conversion, and membership checkout without switching tools.',
+                  'The reception desk handles QR check-ins, trial scheduling, and new memberships seamlessly in one flow.',
               },
             ].map((item) => (
               <div key={item.name} className="space-y-2 border-t border-[#E9EAEE] pt-3">
@@ -809,7 +831,7 @@ export const HomePage: React.FC = () => {
                 {locale === 'vi' ? 'Đăng ký trải nghiệm miễn phí' : 'Register for a Free Trial'}
               </h2>
               <span className="inline-flex items-center gap-1 text-xs font-mono-tabular text-[#686D76]">
-                <Clock className="w-3.5 h-3.5" /> DEMO-01
+                <Clock className="w-3.5 h-3.5" /> {db.settings.openHour}–{db.settings.closeHour}
               </span>
             </div>
             <TrialForm />

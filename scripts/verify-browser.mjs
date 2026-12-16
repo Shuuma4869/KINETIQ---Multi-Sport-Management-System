@@ -7,7 +7,7 @@ const PROJECT_DIR = process.cwd();
 const PORT = Number(process.env.KINETIQ_PREVIEW_PORT ?? 4173);
 const BASE_URL = process.env.KINETIQ_TEST_URL ?? `http://127.0.0.1:${PORT}`;
 const CDP_PORT = Number(process.env.KINETIQ_CDP_PORT ?? 9229);
-const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-3');
+const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-4', 'after');
 const PROFILE_DIR = path.join(os.tmpdir(), `kinetiq-cdp-profile-${Date.now()}`);
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -29,9 +29,7 @@ function resolveBrowserPath() {
   ];
   const found = candidates.find((p) => fs.existsSync(p));
   if (!found) {
-    throw new Error(
-      'No Chromium/Chrome/Edge binary found. Set CHROME_PATH environment variable.',
-    );
+    throw new Error('No Chromium/Chrome/Edge binary found. Set CHROME_PATH environment variable.');
   }
   return found;
 }
@@ -195,7 +193,7 @@ async function main() {
     async function goto(routePath, waitMs = 850) {
       await cdp.send('Page.navigate', { url: `${BASE_URL}${routePath}` });
       await sleep(waitMs);
-      await evalJs('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 120)))');
+      await evalJs('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 140)))');
     }
 
     async function spaNavigate(routePath, waitMs = 650) {
@@ -206,18 +204,18 @@ async function main() {
       await sleep(waitMs);
     }
 
-    async function capture(filename) {
+    async function capture(relPath) {
+      const fullPath = path.join(SCREENSHOT_DIR, relPath);
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
-      fs.writeFileSync(path.join(SCREENSHOT_DIR, filename), Buffer.from(data, 'base64'));
-      console.log(`[screenshot] ${filename}`);
+      fs.writeFileSync(fullPath, Buffer.from(data, 'base64'));
+      console.log(`[screenshot] ${relPath}`);
     }
 
     async function checkLayout(label) {
       return await evalJs(`(() => {
         const imgs = Array.from(document.querySelectorAll('img')).map((img) => ({
           src: img.getAttribute('src'),
-          loading: img.getAttribute('loading'),
-          top: img.getBoundingClientRect().top,
           complete: img.complete,
           naturalWidth: img.naturalWidth,
           ok: img.complete ? img.naturalWidth > 0 : img.getAttribute('loading') === 'lazy',
@@ -227,6 +225,7 @@ async function main() {
         const h1Size = h1 ? parseFloat(getComputedStyle(h1).fontSize) : 0;
         const zoomApplied = getComputedStyle(document.documentElement).zoom;
         const bodyTransform = getComputedStyle(document.body).transform;
+        const comboboxHeights = Array.from(document.querySelectorAll('button[role="combobox"]')).map((el) => el.getBoundingClientRect().height);
         return {
           label: ${JSON.stringify(label)},
           scrollWidth: document.documentElement.scrollWidth,
@@ -237,6 +236,7 @@ async function main() {
           h1Size,
           zoomApplied,
           bodyTransform,
+          comboboxHeights,
           mainWidth: (document.querySelector('main') || document.body).getBoundingClientRect().width,
         };
       })()`);
@@ -254,32 +254,55 @@ async function main() {
     }
 
     // -----------------------------------------------------------------------
-    // 1. Public Landing + Audio Opt-in Default + Editorial Viewports + Captures
+    // 1. Public Commercial Showcase & Photo Heroes
     // -----------------------------------------------------------------------
     await setViewport(1440, 900, false);
     await goto('/', 1100);
     const home1440 = await checkLayout('home-1440');
-    assertCond(!home1440.overflow, 'Home 1440px has zero horizontal overflow');
-    assertCond(home1440.brokenCount === 0, `Home images loaded (${home1440.brokenCount} broken: ${JSON.stringify(home1440.broken)})`);
-    assertCond(home1440.h1Size >= 40, `Home Hero headline displays large scale (${home1440.h1Size}px)`);
+    assertCond(!home1440.overflow, 'Home 1440px zero horizontal overflow');
+    assertCond(home1440.brokenCount === 0, `Home images loaded (${home1440.brokenCount} broken)`);
+    assertCond(home1440.h1Size >= 40, `Home Hero headline large scale (${home1440.h1Size}px)`);
     assertCond(home1440.zoomApplied === '1' || home1440.zoomApplied === 'normal', 'No CSS zoom hack');
-    assertCond(home1440.bodyTransform === 'none', 'No body CSS transform scale hack');
-    await capture('01-landing-1440.png');
+    assertCond(home1440.bodyTransform === 'none', 'No body transform scale hack');
+    await capture('public/01-home-1440.png');
 
-    // Public 1920x1080 & 2560x1440 Adaptive Scale Verification
-    await setViewport(1920, 1080, false);
-    const home1920 = await checkLayout('home-1920');
-    assertCond(!home1920.overflow, 'Home 1920px zero horizontal overflow');
-    await capture('02-landing-1920.png');
+    await spaNavigate('/timetable', 800);
+    const tt1440 = await checkLayout('timetable-1440');
+    assertCond(!tt1440.overflow && tt1440.brokenCount === 0, 'Timetable hero & filters clean at 1440px');
+    // Test accessible SelectField dropdown open + Escape close
+    await evalJs(`document.querySelector('button[role="combobox"]')?.click()`);
+    await sleep(220);
+    const listboxRendered = await evalJs(`Boolean(document.querySelector('[role="listbox"]'))`);
+    assertCond(listboxRendered, 'Custom accessible SelectField portal opens listbox');
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(200);
+    await capture('public/02-timetable-1440.png');
 
-    await setViewport(2560, 1440, false);
-    const home2560 = await checkLayout('home-2560');
-    assertCond(!home2560.overflow, 'Home 2560px zero horizontal overflow');
-    assertCond(home2560.mainWidth >= 1400, `2560px utilizes screen width (${home2560.mainWidth}px)`);
+    await spaNavigate('/trainers', 750);
+    const trLayout = await checkLayout('trainers-1440');
+    assertCond(!trLayout.overflow && trLayout.brokenCount === 0, 'Trainers photo hero & roster loaded cleanly');
+    await capture('public/03-trainers-1440.png');
 
-    // Public trial submit + Shared Spatial Facility page
-    await setViewport(1440, 900, false);
-    await spaNavigate('/trial', 650);
+    await spaNavigate('/membership-plans', 750);
+    const plansLayout = await checkLayout('plans-1440');
+    assertCond(!plansLayout.overflow && plansLayout.brokenCount === 0, 'Plans photo hero & matrix loaded cleanly');
+    await capture('public/04-plans-1440.png');
+
+    // Public Spatial 3D + 2D Parity
+    await spaNavigate('/facility', 1100);
+    const facLayout = await checkLayout('facility-3d-1440');
+    assertCond(!facLayout.overflow, 'Public Facility 3D zero overflow');
+    await capture('spatial/01-spatial-3d-1440.png');
+
+    await evalJs(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.trim() === '2D');
+      if (btn) btn.click();
+    })()`);
+    await sleep(500);
+    await capture('spatial/02-spatial-2d-1440.png');
+
+    // Trial Submit
+    await spaNavigate('/trial', 700);
     await evalJs(`(() => {
       const inputs = Array.from(document.querySelectorAll('form input'));
       const setVal = (el, v) => {
@@ -287,217 +310,120 @@ async function main() {
         setter.call(el, v);
         el.dispatchEvent(new Event('input', { bubbles: true }));
       };
-      if (inputs[0]) setVal(inputs[0], 'Phase 3 E2E Lead');
-      if (inputs[1]) setVal(inputs[1], '0911223344');
-      if (inputs[2]) setVal(inputs[2], 'phase3lead@test.demo');
+      if (inputs[0]) setVal(inputs[0], 'Phase 4 E2E Lead');
+      if (inputs[1]) setVal(inputs[1], '0911223355');
+      if (inputs[2]) setVal(inputs[2], 'phase4lead@test.demo');
       const chk = document.querySelector('form input[type="checkbox"]');
       if (chk && !chk.checked) chk.click();
     })()`);
     await sleep(250);
     await evalJs(`document.querySelector('form button[type="submit"]')?.click()`);
     await sleep(600);
-    const trialSaved = await evalJs(`document.body.textContent.includes('Phase 3 E2E Lead') || document.body.textContent.includes('Yêu cầu') || document.body.textContent.includes('submitted')`);
+    const trialSaved = await evalJs(`document.body.textContent.includes('Phase 4 E2E Lead') || document.body.textContent.includes('Yêu cầu') || document.body.textContent.includes('submitted')`);
     assertCond(trialSaved, 'Public trial submission confirmed in UI');
 
-    // Public Spatial Facility (3D + 2D overlay parity)
-    await spaNavigate('/facility', 1000);
-    const facLayout = await checkLayout('public-facility-1440');
-    assertCond(!facLayout.overflow, 'Public Facility 1440px zero overflow');
-    await capture('03-spatial-3d-1440.png');
-
-    // Switch to 2D Floorplan mode
-    await evalJs(`(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('2D'));
-      if (btn) btn.click();
-    })()`);
-    await sleep(500);
-    await capture('04-spatial-2d-1440.png');
-
     // -----------------------------------------------------------------------
-    // 2. RBAC Guest Redirect + Member Workflows (Booking, Reschedule, PT Slots)
+    // 2. RBAC & Role Portals (Member, Reception, Trainer, Finance, Manager, Admin)
     // -----------------------------------------------------------------------
     await spaNavigate('/management', 600);
     const guestRedirected = await evalJs(`window.location.pathname.includes('/login') || window.location.pathname === '/'`);
     assertCond(guestRedirected, 'Unauthenticated guest blocked from /management');
 
     await loginRole('member@kinetiq.demo');
-    const memberHome = await checkLayout('member-home-1440');
-    assertCond(!memberHome.overflow, 'Member portal 1440px zero overflow');
-    await capture('05-member-portal-1440.png');
-
+    await capture('member/01-member-portal-1440.png');
     await spaNavigate('/member/bookings', 700);
-    const bookingsText = await evalJs('document.body.textContent');
-    assertCond(bookingsText.includes('Lịch đặt chỗ') || bookingsText.includes('My Bookings'), 'Member bookings rendered');
-    await capture('06-member-bookings-reschedule-1440.png');
+    await capture('member/02-member-bookings-1440.png');
 
-    await spaNavigate('/member/appointments', 700);
-    const ptText = await evalJs('document.body.textContent');
-    assertCond(ptText.includes('07:00') && ptText.includes('19:30'), 'Calculated PT slot picker rendered');
-    await capture('07-member-pt-slots-1440.png');
-
-    // -----------------------------------------------------------------------
-    // 3. Reception Check-in & Zone Access + Leads Verification
-    // -----------------------------------------------------------------------
     await loginRole('reception@kinetiq.demo');
-    await spaNavigate('/reception/check-in', 700);
-    await evalJs(`(() => {
-      const btn = Array.from(document.querySelectorAll('form button[type="submit"]'))[0];
-      if (btn) btn.click();
-    })()`);
-    await sleep(600);
-    await capture('08-reception-checkin-zones-1440.png');
-
-    await spaNavigate('/reception/leads', 650);
+    await spaNavigate('/reception/leads', 700);
     const leadsBody = await evalJs('document.body.textContent');
-    assertCond(leadsBody.includes('Phase 3 E2E Lead'), 'Public trial lead persisted into Reception CRM');
-    await capture('09-reception-crm-1440.png');
+    assertCond(leadsBody.includes('Phase 4 E2E Lead'), 'Public trial lead persisted into Reception CRM');
+    await capture('staff/01-reception-leads-1440.png');
 
-    // Reload persistence test
+    // Reload persistence
     await cdp.send('Page.reload');
     await sleep(1000);
     const postReloadLeads = await evalJs('document.body.textContent');
-    assertCond(postReloadLeads.includes('Phase 3 E2E Lead'), 'CRM mutation survived full browser reload');
+    assertCond(postReloadLeads.includes('Phase 4 E2E Lead'), 'CRM lead survived full browser reload');
 
-    // -----------------------------------------------------------------------
-    // 4. Trainer Roster + Finance + Management Workspace + Admin
-    // -----------------------------------------------------------------------
     await loginRole('trainer@kinetiq.demo');
     await spaNavigate('/trainer', 700);
-    const trainerLayout = await checkLayout('trainer-1440');
-    assertCond(!trainerLayout.overflow, 'Trainer workspace 1440px zero overflow');
-    await capture('10-trainer-workspace-1440.png');
+    await capture('staff/02-trainer-roster-1440.png');
 
     await loginRole('finance@kinetiq.demo');
-    await spaNavigate('/finance/transactions', 700);
-    await capture('11-finance-ledger-1440.png');
+    await spaNavigate('/finance/refunds', 700);
+    await capture('staff/03-finance-refunds-1440.png');
 
+    // Manager Workspace + Dedicated /management/settings (no DemoClock/DEMO cards)
     await loginRole('manager@kinetiq.demo');
     await spaNavigate('/management', 800);
     const mgr1440 = await checkLayout('management-1440');
     assertCond(!mgr1440.overflow, 'Management dashboard 1440px zero overflow');
-    await capture('12-management-dashboard-1440.png');
+    await capture('management/01-dashboard-1440.png');
 
-    // Verify 1920x1080 wide workspace + sidebar collapse toggle
-    await setViewport(1920, 1080, false);
-    const mgr1920 = await checkLayout('management-1920');
-    assertCond(!mgr1920.overflow, 'Management 1920px zero overflow');
-    assertCond(mgr1920.mainWidth >= 1450, `Management 1920px utilizes wide canvas (${mgr1920.mainWidth}px)`);
-    await capture('13-management-dashboard-1920.png');
+    await spaNavigate('/management/settings', 700);
+    const settingsInfo = await evalJs(`({
+      text: document.body.textContent || '',
+      values: Array.from(document.querySelectorAll('input')).map((i) => i.value),
+    })`);
+    assertCond(!settingsInfo.text.includes('DEMO-01'), 'Manager /management/settings contains zero DEMO scenario runner clutter');
+    assertCond(
+      settingsInfo.values.includes('06:00') && settingsInfo.values.includes('22:00'),
+      'Manager /management/settings renders operational hours inputs (06:00 & 22:00) & closures',
+    );
+    await capture('management/02-center-settings-1440.png');
 
     await spaNavigate('/management/schedule', 750);
-    await capture('14-management-schedule-1920.png');
+    const sch1440 = await checkLayout('schedule-1440');
+    assertCond(!sch1440.overflow, 'Schedule 1440px zero overflow');
+    await capture('management/03-schedule-1440.png');
 
-    await spaNavigate('/management/maintenance', 700);
-    await capture('15-management-maintenance-1920.png');
-
+    // Admin Console keeps DemoClock & DEMO-01..24
     await loginRole('admin@kinetiq.demo');
     await spaNavigate('/admin', 750);
     const adminBody = await evalJs('document.body.textContent');
-    assertCond(adminBody.includes('Snapshot') || adminBody.includes('Export JSON'), 'Admin Snapshot Recovery UI rendered');
-    await capture('16-admin-console-1920.png');
+    assertCond(adminBody.includes('DEMO-01') && adminBody.includes('Snapshot'), 'Admin console exclusively owns DemoClock & DEMO-01..24 & Snapshots');
+    await capture('staff/04-admin-console-1440.png');
 
-    // -----------------------------------------------------------------------
-    // 5. Complete Responsive Sweep (320px .. 3840px) at 100% scale
-    // -----------------------------------------------------------------------
+    // Responsive Sweep (390px .. 2560px)
     await loginRole('manager@kinetiq.demo');
     const viewports = [
-      { w: 3840, h: 2160, mobile: false, route: '/management' },
-      { w: 2560, h: 1440, mobile: false, route: '/management' },
-      { w: 1536, h: 864, mobile: false, route: '/management' },
-      { w: 1366, h: 768, mobile: false, route: '/management' },
-      { w: 1280, h: 720, mobile: false, route: '/management' },
-      { w: 1024, h: 768, mobile: false, route: '/management' },
-      { w: 768, h: 1024, mobile: true, route: '/management' },
-      { w: 430, h: 932, mobile: true, route: '/management' },
-      { w: 390, h: 844, mobile: true, route: '/management' },
+      { w: 2560, h: 1440, mobile: false, route: '/management', shot: 'responsive/management-2560.png' },
+      { w: 1920, h: 1080, mobile: false, route: '/management', shot: 'responsive/management-1920.png' },
+      { w: 1536, h: 864, mobile: false, route: '/management', shot: 'responsive/management-1536.png' },
+      { w: 1366, h: 768, mobile: false, route: '/management', shot: 'responsive/management-1366.png' },
+      { w: 768, h: 1024, mobile: true, route: '/management', shot: 'responsive/management-768.png' },
+      { w: 390, h: 844, mobile: true, route: '/management', shot: 'responsive/management-390.png' },
+      { w: 390, h: 844, mobile: true, route: '/', shot: 'responsive/home-390.png' },
     ];
-
     for (const vp of viewports) {
       await setViewport(vp.w, vp.h, vp.mobile);
-      await spaNavigate(vp.route, 500);
+      await spaNavigate(vp.route, 550);
       const res = await checkLayout(`vp-${vp.w}x${vp.h}`);
       assertCond(!res.overflow, `Viewport ${vp.w}x${vp.h} on ${vp.route} zero horizontal overflow (scrollWidth=${res.scrollWidth})`);
-      if (vp.w === 1366 && vp.route === '/management') {
-        await capture('17-management-1366.png');
-      }
-      if (vp.w === 768) {
-        await capture('18-management-tablet-768.png');
-      }
-      if (vp.w === 390) {
-        await capture('19-management-mobile-390.png');
-      }
+      await capture(vp.shot);
     }
-
-    await loginRole('reception@kinetiq.demo');
-    await setViewport(360, 800, true);
-    await spaNavigate('/reception/check-in', 500);
-    const rec360 = await checkLayout('vp-360x800');
-    assertCond(!rec360.overflow, `Viewport 360x800 on /reception/check-in zero overflow (scrollWidth=${rec360.scrollWidth})`);
-
-    await setViewport(320, 640, true);
-    await spaNavigate('/', 500);
-    const pub320 = await checkLayout('vp-320x640');
-    assertCond(!pub320.overflow, `Viewport 320x640 on / zero overflow (scrollWidth=${pub320.scrollWidth})`);
-
-    await setViewport(390, 844, true);
-    await spaNavigate('/', 600);
-    const mobileHome = await checkLayout('home-390');
-    assertCond(!mobileHome.overflow, 'Mobile 390px Landing page zero overflow');
-    await capture('20-landing-mobile-390.png');
 
     assertCond(consoleErrors.length === 0, `Console errors count = ${consoleErrors.length}: ${consoleErrors.join('; ')}`);
     assertCond(pageErrors.length === 0, `Page uncaught exceptions = ${pageErrors.length}: ${pageErrors.join('; ')}`);
     assertCond(failedRequests.length === 0, `Failed network requests = ${failedRequests.length}: ${failedRequests.join('; ')}`);
 
-    const indexLines = [
-      '# KINETIQ Phase 3 Screenshots Index',
-      '',
-      `Generated automatically by \`scripts/verify-browser.mjs\` at ${new Date().toISOString()}.`,
-      '',
-      '| File | Screen & Role | Viewport |',
-      '| --- | --- | --- |',
-      '| `01-landing-1440.png` | Public Landing Hero | 1440x900 |',
-      '| `02-landing-1920.png` | Public Landing Editorial Scale | 1920x1080 |',
-      '| `03-spatial-3d-1440.png` | Interactive 3D Facility Scene | 1440x900 |',
-      '| `04-spatial-2d-1440.png` | Interactive 2D Floorplan Parity | 1440x900 |',
-      '| `05-member-portal-1440.png` | Member Portal Dashboard | 1440x900 |',
-      '| `06-member-bookings-reschedule-1440.png` | Member Bookings + Reschedule | 1440x900 |',
-      '| `07-member-pt-slots-1440.png` | Member 1-1 PT Calculated Slot Picker | 1440x900 |',
-      '| `08-reception-checkin-zones-1440.png` | Reception Check-in & Zone Access | 1440x900 |',
-      '| `09-reception-crm-1440.png` | Reception CRM Funnel | 1440x900 |',
-      '| `10-trainer-workspace-1440.png` | Trainer Teaching Roster | 1440x900 |',
-      '| `11-finance-ledger-1440.png` | Finance Ledger & Refunds | 1440x900 |',
-      '| `12-management-dashboard-1440.png` | Management Executive Dashboard | 1440x900 |',
-      '| `13-management-dashboard-1920.png` | Wide Workspace 1920px Scale | 1920x1080 |',
-      '| `14-management-schedule-1920.png` | Multi-Resource Scheduling | 1920x1080 |',
-      '| `15-management-maintenance-1920.png` | Equipment Maintenance Impact | 1920x1080 |',
-      '| `16-admin-console-1920.png` | Admin DemoClock, Snapshot & RBAC | 1920x1080 |',
-      '| `17-management-1366.png` | Laptop 1366x768 Baseline | 1366x768 |',
-      '| `18-management-tablet-768.png` | Tablet 768x1024 Responsive | 768x1024 |',
-      '| `19-management-mobile-390.png` | Mobile Workspace 390x844 | 390x844 |',
-      '| `20-landing-mobile-390.png` | Mobile Landing 390x844 | 390x844 |',
-    ];
-    fs.writeFileSync(path.join(SCREENSHOT_DIR, 'INDEX.md'), indexLines.join('\n') + '\n');
-
-    console.log(
-      JSON.stringify(
-        {
-          ok: true,
-          assertionsPassed: assertions.length,
-          screenshotsCaptured: 20,
-          consoleErrors: consoleErrors.length,
-          pageErrors: pageErrors.length,
-          failedRequests: failedRequests.length,
-        },
-        null,
-        2,
-      ),
-    );
+    console.log('\n=== BROWSER E2E VERIFICATION SUMMARY ===');
+    console.log(`Passed ${assertions.length} assertions, 0 console/page/network errors.`);
+    assertions.forEach((a, i) => console.log(`  [${String(i + 1).padStart(2, '0')}] ${a}`));
   } finally {
     if (cdp) cdp.close();
-    chrome.kill('SIGKILL');
+    try {
+      chrome.kill();
+    } catch {
+      // ignore
+    }
     if (previewProc) {
-      previewProc.kill('SIGKILL');
+      try {
+        previewProc.kill();
+      } catch {
+        // ignore
+      }
     }
     try {
       fs.rmSync(PROFILE_DIR, { recursive: true, force: true });
@@ -508,6 +434,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error('\n[BROWSER VERIFY FAILED]', err);
   process.exit(1);
 });

@@ -202,6 +202,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
         setStep(3);
         pushToast({
           kind: 'success',
+          silent: true,
           title: locale === 'vi' ? 'Thanh toán & Kích hoạt thành công' : 'Payment & Activation Confirmed',
           detail: `${res.invoice.invoiceNumber} · ${formatVnd(res.payment.amountVnd)}`,
         });
@@ -214,6 +215,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
         setGatewayError(msg);
         pushToast({
           kind: 'error',
+          silent: true,
           title: locale === 'vi' ? 'Cổng thanh toán từ chối giao dịch' : 'Gateway Declined Transaction',
           detail: msg,
         });
@@ -435,8 +437,8 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                 </h2>
                 <p className="text-xs text-[#686D76]">
                   {locale === 'vi'
-                    ? 'Chỉ kích hoạt gói hội viên và phát hành CreditBucket khi cổng xác nhận SUCCEEDED.'
-                    : 'Membership & CreditBuckets only activate upon SUCCEEDED gateway verification.'}
+                    ? 'Chỉ kích hoạt thẻ hội viên và cộng lượt tập ngay khi cổng thanh toán xác nhận thành công.'
+                    : 'Membership and training credits activate strictly after verified gateway confirmation.'}
                 </p>
               </div>
               <div className="px-3 py-1.5 rounded-[8px] bg-[#FFF4D5] border border-[#A16207]/25 text-xs font-mono-tabular font-semibold text-[#A16207]">

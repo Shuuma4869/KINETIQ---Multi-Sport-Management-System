@@ -97,11 +97,11 @@ export const AdminAndDemoControlPage: React.FC = () => {
       soundEngine.play('clock.tick');
       pushToast({
         kind: 'info',
+        silent: true,
         title: `DemoClock ${label}`,
         detail: formatDisplayDateTime(next.demoClockIso, locale),
       });
     } catch (err) {
-      soundEngine.play('action.error');
       const msg = err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err);
       pushToast({ kind: 'error', title: msg });
     }
@@ -113,11 +113,11 @@ export const AdminAndDemoControlPage: React.FC = () => {
       soundEngine.play('clock.tick');
       pushToast({
         kind: 'success',
+        silent: true,
         title: locale === 'vi' ? 'Đã đồng bộ DemoClock theo giờ thực' : 'DemoClock synced to real time',
         detail: formatDisplayDateTime(next.demoClockIso, locale),
       });
     } catch (err) {
-      soundEngine.play('action.error');
       const msg = err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err);
       pushToast({ kind: 'error', title: msg });
     }
@@ -127,7 +127,6 @@ export const AdminAndDemoControlPage: React.FC = () => {
     if (role && account?.role !== role) {
       const accId = getAccountIdForRole(role);
       const switched = loginAsDemoAccount(accId);
-      soundEngine.play('action.success');
       pushToast({
         kind: 'info',
         title:
@@ -393,8 +392,6 @@ export const AdminAndDemoControlPage: React.FC = () => {
                   variant="solar"
                   onClick={() => {
                     const out = sc.run(serviceGateway);
-                    if (out.success) soundEngine.play('action.success');
-                    else soundEngine.play('action.error');
                     setLastResult({
                       id: sc.code,
                       ok: out.success,

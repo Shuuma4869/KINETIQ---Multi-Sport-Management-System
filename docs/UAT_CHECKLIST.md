@@ -2,7 +2,7 @@
 
 > **Dự án:** KINETIQ — Multi-Sport Management System (Solar Velocity Edition)  
 > **Chủ dự án / Người nghiệm thu:** Nguyen Trong Tuan (Nguyễn Trọng Tuấn) · [github.com/Shuuma4869](https://github.com/Shuuma4869)  
-> **Nhánh kiểm thử:** `nguyen-trong-tuan/frontend-demo` (Phase 3 Checkpoint)  
+> **Nhánh kiểm thử:** `nguyen-trong-tuan/frontend-demo` (Phase 4 Active Checkpoint)  
 > **Trạng thái hiện tại:** `ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`  
 > **Quy ước kết quả:** Chỉ có chủ dự án mới đánh dấu `PASS` / `FAIL` / `NEEDS IMPROVEMENT` / `BLOCKED`. Toàn bộ mục hiện được giữ nguyên trạng thái **`NOT TESTED`**.
 

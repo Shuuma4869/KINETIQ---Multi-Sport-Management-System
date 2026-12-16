@@ -19,6 +19,7 @@ import { Invoice } from '../../domains/shared/types';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
+import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
   Dialog,
@@ -159,22 +160,33 @@ export const InvoicesPage: React.FC = () => {
   }, [db.invoices, search, statusFilter, memberMap]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-          {locale === 'vi' ? `Danh sách Hóa đơn (${filtered.length})` : `Invoices (${filtered.length})`}
-        </h1>
-        <p className="text-xs text-[#686D76]">
-          {locale === 'vi'
-            ? 'Tra cứu hóa đơn theo số chứng từ, mã hội viên và trạng thái thu/hoàn tiền.'
-            : 'Filter and paginate across all issued invoices and settlement balances.'}
-        </p>
-      </div>
+      <PageHeader
+        overline="BILLING & INVOICES"
+        title={locale === 'vi' ? `Danh sách Hóa đơn (${filtered.length})` : `Invoices (${filtered.length})`}
+        subtitle={
+          locale === 'vi'
+            ? 'Tra cứu hóa đơn theo số chứng từ, mã hội viên và trạng thái thu / hoàn tiền.'
+            : 'Filter and paginate across all issued invoices and settlement balances.'
+        }
+      />
 
-      <Surface className="p-4 flex flex-wrap items-center gap-3">
+      <FilterBar
+        activeFilterCount={(search.trim() ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setSearch('');
+          setStatusFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={
+          locale === 'vi' ? `${filtered.length} / ${db.invoices.length} hóa đơn` : `${filtered.length} / ${db.invoices.length}`
+        }
+      >
         <SearchField
           value={search}
           onChange={(v) => {
@@ -184,22 +196,23 @@ export const InvoicesPage: React.FC = () => {
           placeholder={locale === 'vi' ? 'Tìm số hóa đơn, tên hội viên, KNTQ-...' : 'Search invoice #, member name...'}
           className="flex-1 min-w-[220px]"
         />
-        <div className="w-48">
-          <Select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All Statuses'}</option>
-            <option value="PAID">PAID</option>
-            <option value="PARTIALLY_REFUNDED">PARTIALLY_REFUNDED</option>
-            <option value="REFUNDED">REFUNDED</option>
-            <option value="FAILED">FAILED</option>
-          </Select>
-        </div>
-      </Surface>
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Trạng thái hóa đơn' : 'Invoice Status'}
+          value={statusFilter}
+          onChange={(v) => {
+            setStatusFilter(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-52"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All Statuses' },
+            { value: 'PAID', label: 'PAID' },
+            { value: 'PARTIALLY_REFUNDED', label: 'PARTIALLY_REFUNDED' },
+            { value: 'REFUNDED', label: 'REFUNDED' },
+            { value: 'FAILED', label: 'FAILED' },
+          ]}
+        />
+      </FilterBar>
 
       <Surface className="overflow-x-auto">
         <table className="w-full text-left text-xs">
@@ -386,7 +399,18 @@ export const PaymentsCollectionPage: React.FC = () => {
         ]}
       />
 
-      <Surface className="p-4 flex flex-wrap items-center gap-3">
+      <FilterBar
+        activeFilterCount={(search.trim() ? 1 : 0) + (methodFilter !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setSearch('');
+          setMethodFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={
+          locale === 'vi' ? `${filtered.length} / ${db.payments.length} giao dịch` : `${filtered.length} / ${db.payments.length}`
+        }
+      >
         <SearchField
           value={search}
           onChange={(v) => {
@@ -396,22 +420,23 @@ export const PaymentsCollectionPage: React.FC = () => {
           placeholder={locale === 'vi' ? 'Tìm mã GD, số hóa đơn, tên hội viên...' : 'Search tx ID, invoice #, member...'}
           className="flex-1 min-w-[220px]"
         />
-        <div className="w-52">
-          <Select
-            value={methodFilter}
-            onChange={(e) => {
-              setMethodFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả phương thức' : 'All Payment Channels'}</option>
-            <option value="ONLINE_DEMO_SUCCESS">ONLINE_DEMO_SUCCESS</option>
-            <option value="BANK_TRANSFER">BANK_TRANSFER (VietQR)</option>
-            <option value="CASH">CASH (POS)</option>
-            <option value="ONLINE_DEMO_FAIL">ONLINE_DEMO_FAIL</option>
-          </Select>
-        </div>
-      </Surface>
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Kênh thanh toán' : 'Payment Channel'}
+          value={methodFilter}
+          onChange={(v) => {
+            setMethodFilter(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-56"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả phương thức' : 'All Payment Channels' },
+            { value: 'ONLINE_DEMO_SUCCESS', label: 'ONLINE_DEMO_SUCCESS' },
+            { value: 'BANK_TRANSFER', label: 'BANK_TRANSFER (VietQR)' },
+            { value: 'CASH', label: 'CASH (POS)' },
+            { value: 'ONLINE_DEMO_FAIL', label: 'ONLINE_DEMO_FAIL' },
+          ]}
+        />
+      </FilterBar>
 
       {paged.length === 0 ? (
         <EmptyState title={locale === 'vi' ? 'Không có giao dịch khớp bộ lọc' : 'No matching payment records'} />
@@ -565,6 +590,7 @@ export const RefundManagementPage: React.FC = () => {
       setPage(1);
       pushToast({
         kind: 'success',
+        silent: true,
         title: locale === 'vi' ? 'Đã duyệt & thực hiện hoàn tiền' : 'Refund approved & executed',
       });
     } catch (err) {
@@ -575,24 +601,23 @@ export const RefundManagementPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="font-mono-tabular text-xs uppercase text-[#686D76]">
-            {locale === 'vi' ? 'KIỂM SOÁT HOÀN TIỀN & PHÊ DUYỆT KÉP' : 'REFUND APPROVALS & IMMUTABLE LEDGER'}
-          </p>
-          <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-            {locale === 'vi' ? 'Quản lý Hoàn tiền' : 'Refund Management'}
-          </h1>
-        </div>
-        <div className="flex items-center gap-3">
-          <Surface className="px-4 py-2 text-xs">
+      <PageHeader
+        overline={locale === 'vi' ? 'KIỂM SOÁT HOÀN TIỀN & SỔ CÁI TÀI CHÍNH' : 'REFUND CONTROL & IMMUTABLE LEDGER'}
+        title={locale === 'vi' ? 'Quản lý Hoàn tiền' : 'Refund Management'}
+        subtitle={
+          locale === 'vi'
+            ? 'Hoàn tiền giới hạn theo số tiền thực thu còn lại; hoàn 100% sẽ chấm dứt gói hội viên tương ứng và giải phóng lịch đặt.'
+            : 'Refunds are strictly capped at remaining collected balance; a 100% refund terminates the linked membership.'
+        }
+        actions={
+          <Surface className="px-4 py-2.5 text-xs">
             <span className="text-[#686D76] mr-2">{locale === 'vi' ? 'Tổng tiền đã hoàn:' : 'Total Refunded:'}</span>
             <span className="font-mono-tabular font-extrabold text-[#B42318]">
               -{formatVnd(totalRefundedSum, locale)}
             </span>
           </Surface>
-        </div>
-      </div>
+        }
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs

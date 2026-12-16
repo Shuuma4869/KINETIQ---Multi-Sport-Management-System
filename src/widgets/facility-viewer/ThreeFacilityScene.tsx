@@ -2,19 +2,20 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Eye, Layers, Maximize2, Minimize2, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Eye, Maximize2, Minimize2, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { computeSpatialAreaMetrics, SpatialOverlayMode } from '../../domains/reporting/spatialAnalytics';
 import { EquipmentItem, Locale, TrainingArea } from '../../domains/shared/types';
 import { useKinetiqStore } from '../../shared/api/clientStore';
+import { prefersReducedMotion } from '../../shared/motion/presets';
+import { areaIdToPreset, CAMERA_PRESETS, CameraPresetKey, SpatialCameraController } from './spatial/CameraController';
+import { buildArchitecturalFacility, BuiltFacilityResources } from './spatial/geometryBuilders';
 
 interface ThreeFacilitySceneProps {
   selectedAreaId: string | null;
   selectedEquipmentId: string | null;
   onSelectArea: (area: TrainingArea) => void;
   onSelectEquipment: (eq: EquipmentItem) => void;
-  showHeatmap: boolean;
   overlayMode: SpatialOverlayMode;
-  onToggleHeatmap: () => void;
   onFallbackTo2D: () => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
@@ -43,9 +44,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   selectedEquipmentId,
   onSelectArea,
   onSelectEquipment,
-  showHeatmap,
   overlayMode,
-  onToggleHeatmap,
   onFallbackTo2D,
   isFullscreen = false,
   onToggleFullscreen,
@@ -58,13 +57,11 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     return !detectSoftwareWebGL(document.createElement('canvas')).supported;
   });
   const [dockOpen, setDockOpen] = useState(true);
-  const [presetView, setPresetView] = useState<'OVERVIEW' | 'PILATES' | 'GYM'>('OVERVIEW');
+  const [presetView, setPresetView] = useState<CameraPresetKey>('OVERVIEW');
 
-  const controlsRef = useRef<OrbitControls | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const camControllerRef = useRef<SpatialCameraController | null>(null);
   const requestRenderRef = useRef<() => void>(() => {});
-  const areaMeshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
-  const eqMeshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
+  const resourcesRef = useRef<BuiltFacilityResources | null>(null);
 
   const onSelectAreaRef = useRef(onSelectArea);
   const onSelectEqRef = useRef(onSelectEquipment);
@@ -108,7 +105,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1.5 : 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = !isSoftwareGl;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -123,24 +120,21 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     roomEnv.dispose();
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 200);
-    camera.position.set(22, 20, 26);
-    cameraRef.current = camera;
+    camera.position.copy(CAMERA_PRESETS.OVERVIEW.position);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.maxPolarAngle = Math.PI / 2.15;
+    controls.maxPolarAngle = Math.PI / 2.12;
     controls.minDistance = 7;
     controls.maxDistance = 52;
-    controls.target.set(0, 0.5, 0);
+    controls.target.copy(CAMERA_PRESETS.OVERVIEW.target);
     controls.update();
-    controlsRef.current = controls;
 
-    // Architectural Daylight Studio Lighting
     const hemi = new THREE.HemisphereLight('#FFFFFF', '#D2D5DC', 1.15);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#FFF7E0', 1.65);
+    const sun = new THREE.DirectionalLight('#FFF7E0', 1.6);
     sun.position.set(16, 28, 14);
     if (!isSoftwareGl) {
       sun.castShadow = true;
@@ -148,213 +142,30 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     }
     scene.add(sun);
 
-    const geometries: THREE.BufferGeometry[] = [];
-    const materials: THREE.Material[] = [];
+    const built = buildArchitecturalFacility(scene, db.areas, db.equipment, isSoftwareGl);
+    resourcesRef.current = built;
 
-    // Main Slab Floor (~850 m² scale)
-    const baseGeo = new THREE.BoxGeometry(36, 0.4, 24);
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: '#FFFFFF',
-      roughness: 0.78,
-      metalness: 0.04,
-    });
-    geometries.push(baseGeo);
-    materials.push(baseMat);
-    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.set(0, -0.22, 0);
-    baseMesh.receiveShadow = true;
-    scene.add(baseMesh);
-
-    // Subtle Grid Helper
-    const grid = new THREE.GridHelper(36, 36, '#D2D5DC', '#E2E4E8');
-    grid.position.y = 0.01;
-    scene.add(grid);
-
-    // Reception Spine & Portal Entry Arch
-    const spineGeo = new THREE.BoxGeometry(34, 1.0, 1.4);
-    const spineMat = new THREE.MeshStandardMaterial({
-      color: '#17181C',
-      roughness: 0.42,
-      metalness: 0.2,
-    });
-    geometries.push(spineGeo);
-    materials.push(spineMat);
-    const spineMesh = new THREE.Mesh(spineGeo, spineMat);
-    spineMesh.position.set(0, 0.5, -10.0);
-    scene.add(spineMesh);
-
-    const solarBeaconGeo = new THREE.BoxGeometry(8.5, 0.22, 0.32);
-    const solarBeaconMat = new THREE.MeshStandardMaterial({
-      color: '#FFD43B',
-      emissive: '#F5B700',
-      emissiveIntensity: 0.25,
-      roughness: 0.3,
-    });
-    geometries.push(solarBeaconGeo);
-    materials.push(solarBeaconMat);
-    const beaconMesh = new THREE.Mesh(solarBeaconGeo, solarBeaconMat);
-    beaconMesh.position.set(-10, 1.08, -10.0);
-    scene.add(beaconMesh);
-
-    // Architectural Glass Divider Material
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: '#DCE4EE',
-      roughness: 0.15,
-      metalness: 0.1,
-      transparent: true,
-      opacity: 0.34,
-    });
-    materials.push(glassMat);
-
-    // 5 Architectural Zone Pads + Glass Studio Partitions
-    const interactiveMeshes: THREE.Object3D[] = [];
-    areaMeshesRef.current.clear();
-    eqMeshesRef.current.clear();
-
-    db.areas.forEach((area) => {
-      const { x, z, w, d } = area.spatial3D;
-      const padGeo = new THREE.BoxGeometry(w, 0.16, d);
-      const padMat = new THREE.MeshStandardMaterial({
-        color: '#F7F8FA',
-        roughness: 0.65,
-        metalness: 0.05,
-      });
-      geometries.push(padGeo);
-      materials.push(padMat);
-
-      const pad = new THREE.Mesh(padGeo, padMat);
-      pad.position.set(x, 0.08, z);
-      pad.receiveShadow = true;
-      pad.userData = { kind: 'AREA', area };
-      scene.add(pad);
-      interactiveMeshes.push(pad);
-      areaMeshesRef.current.set(area.id, pad);
-
-      // Rear Graphite Spine Wall
-      const wallGeo = new THREE.BoxGeometry(w, 1.5, 0.14);
-      const wallMat = new THREE.MeshStandardMaterial({
-        color: '#25272C',
-        roughness: 0.5,
-        metalness: 0.15,
-      });
-      geometries.push(wallGeo);
-      materials.push(wallMat);
-      const backWall = new THREE.Mesh(wallGeo, wallMat);
-      backWall.position.set(x, 0.75, z - d / 2);
-      scene.add(backWall);
-
-      // Glass studio side partition for enclosed studios (Yoga / Pilates / Dance)
-      if (area.exclusiveForGroupClass) {
-        const sideGlassGeo = new THREE.BoxGeometry(0.08, 1.65, d);
-        geometries.push(sideGlassGeo);
-        const sideGlass = new THREE.Mesh(sideGlassGeo, glassMat);
-        sideGlass.position.set(x - w / 2, 0.9, z);
-        scene.add(sideGlass);
-      }
-
-      const accentGeo = new THREE.BoxGeometry(w, 0.1, 0.18);
-      const accentMat = new THREE.MeshStandardMaterial({
-        color: '#858A93',
-        roughness: 0.4,
-      });
-      geometries.push(accentGeo);
-      materials.push(accentMat);
-      const accentWall = new THREE.Mesh(accentGeo, accentMat);
-      accentWall.position.set(x, 1.56, z - d / 2);
-      scene.add(accentWall);
-    });
-
-    // Shared detailed procedural equipment parts
-    const reformerFrameGeo = new THREE.BoxGeometry(0.9, 0.24, 2.0);
-    const reformerCarriageGeo = new THREE.BoxGeometry(0.72, 0.14, 0.95);
-    const rackPostGeo = new THREE.BoxGeometry(0.12, 1.75, 0.12);
-    const rackBarGeo = new THREE.CylinderGeometry(0.035, 0.035, 1.45, 10);
-    const defaultEqGeo = new THREE.BoxGeometry(0.92, 0.55, 1.45);
-    const woodRailMat = new THREE.MeshStandardMaterial({ color: '#B58B61', roughness: 0.55, metalness: 0.05 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: '#25272C', roughness: 0.35, metalness: 0.6 });
-    geometries.push(reformerFrameGeo, reformerCarriageGeo, rackPostGeo, rackBarGeo, defaultEqGeo);
-    materials.push(woodRailMat, steelMat);
-
-    db.equipment.forEach((eq) => {
-      const isReformer = eq.equipmentType === 'PILATES_REFORMER';
-      const isRack = eq.equipmentType === 'SQUAT_RACK' || eq.equipmentType === 'PT_CAGE';
-      const isMaint = eq.technicalStatus !== 'OPERATIONAL';
-
-      const primaryMat = new THREE.MeshStandardMaterial({
-        color: isMaint ? '#B42318' : isReformer ? '#17181C' : '#3A3E46',
-        roughness: 0.42,
-        metalness: 0.25,
-      });
-      materials.push(primaryMat);
-
-      let hitTarget: THREE.Mesh;
-      if (isReformer) {
-        // Recognizable Pilates Reformer: wood rail frame + sliding dark carriage + status spring bar
-        const baseFrame = new THREE.Mesh(reformerFrameGeo, woodRailMat);
-        baseFrame.position.set(eq.spatialPos.x, 0.22, eq.spatialPos.z);
-        if (eq.spatialPos.rotY) baseFrame.rotation.y = eq.spatialPos.rotY;
-        baseFrame.castShadow = !isSoftwareGl;
-        scene.add(baseFrame);
-
-        const carriage = new THREE.Mesh(reformerCarriageGeo, primaryMat);
-        carriage.position.set(0, 0.18, -0.1);
-        carriage.castShadow = !isSoftwareGl;
-        carriage.userData = { kind: 'EQUIPMENT', equipment: eq };
-        baseFrame.add(carriage);
-        hitTarget = carriage;
-      } else if (isRack) {
-        // Recognizable Squat / Power Rack: 2 upright posts + barbell
-        const padBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 1.15), primaryMat);
-        geometries.push(padBase.geometry);
-        padBase.position.set(eq.spatialPos.x, 0.16, eq.spatialPos.z);
-        padBase.userData = { kind: 'EQUIPMENT', equipment: eq };
-        scene.add(padBase);
-
-        [-0.5, 0.5].forEach((ox) => {
-          const post = new THREE.Mesh(rackPostGeo, steelMat);
-          post.position.set(ox, 0.88, -0.32);
-          padBase.add(post);
-        });
-        const bar = new THREE.Mesh(rackBarGeo, primaryMat);
-        bar.rotation.z = Math.PI / 2;
-        bar.position.set(0, 1.35, -0.2);
-        padBase.add(bar);
-        hitTarget = padBase;
-      } else {
-        const mesh = new THREE.Mesh(defaultEqGeo, primaryMat);
-        mesh.position.set(eq.spatialPos.x, 0.42, eq.spatialPos.z);
-        if (eq.spatialPos.rotY) mesh.rotation.y = eq.spatialPos.rotY;
-        mesh.castShadow = !isSoftwareGl;
-        mesh.userData = { kind: 'EQUIPMENT', equipment: eq };
-        scene.add(mesh);
-        hitTarget = mesh;
-      }
-
-      interactiveMeshes.push(hitTarget);
-      eqMeshesRef.current.set(eq.id, hitTarget);
-
-      // Status strip on top of each station
-      const stripGeo = new THREE.BoxGeometry(0.68, 0.08, 0.18);
-      const stripMat = new THREE.MeshStandardMaterial({
-        color: isMaint ? '#B42318' : eq.allocationStatus === 'RESERVED' ? '#F5B700' : '#15803D',
-        emissive: isMaint ? '#B42318' : '#000000',
-        emissiveIntensity: isMaint ? 0.35 : 0,
-      });
-      geometries.push(stripGeo);
-      materials.push(stripMat);
-      const strip = new THREE.Mesh(stripGeo, stripMat);
-      strip.position.set(0, isRack ? 1.72 : 0.15, 0.25);
-      hitTarget.add(strip);
-    });
-
-    // Demand-driven render loop with damping settling
     let rafId = 0;
     let renderRequested = false;
+    const startMs = performance.now();
+    const reduced = prefersReducedMotion();
+
     const requestRender = () => {
       if (renderRequested) return;
       renderRequested = true;
       rafId = requestAnimationFrame(() => {
         renderRequested = false;
+        const elapsedSec = reduced ? 0 : (performance.now() - startMs) * 0.001;
+        built.areaSurfaceMats.forEach((m) => {
+          m.uniforms.uTime.value = elapsedSec;
+        });
+        built.areaRimMats.forEach((m) => {
+          m.uniforms.uTime.value = elapsedSec;
+        });
+        built.stripeMats.forEach((m) => {
+          m.uniforms.uTime.value = elapsedSec;
+        });
+
         const dampingActive = controls.update();
         renderer.render(scene, camera);
         if (dampingActive) requestRender();
@@ -362,9 +173,11 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     };
     requestRenderRef.current = requestRender;
     controls.addEventListener('change', requestRender);
+
+    const camCtrl = new SpatialCameraController(camera, controls, requestRender, reduced);
+    camControllerRef.current = camCtrl;
     requestRender();
 
-    // Raycasting on pointer click (ignore drag gestures)
     const raycaster = new THREE.Raycaster();
     const pointerDownPos = { x: 0, y: 0 };
     const onPointerDown = (e: PointerEvent) => {
@@ -380,7 +193,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       raycaster.setFromCamera(ndc, camera);
-      const hits = raycaster.intersectObjects(interactiveMeshes, false);
+      const hits = raycaster.intersectObjects(built.interactiveMeshes, false);
       if (hits.length > 0) {
         const hitData = hits[0].object.userData;
         if (hitData.kind === 'EQUIPMENT') {
@@ -414,31 +227,44 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.removeEventListener('change', requestRender);
+      camCtrl.dispose();
       controls.dispose();
       envTarget.dispose();
       pmremGenerator.dispose();
-      geometries.forEach((g) => g.dispose());
-      materials.forEach((m) => m.dispose());
+      built.geometries.forEach((g) => g.dispose());
+      built.materials.forEach((m) => m.dispose());
       renderer.dispose();
+      resourcesRef.current = null;
+      camControllerRef.current = null;
     };
   }, [db.areas, db.equipment, webglFailed]);
 
-  // Synchronize visual selection & SHARED spatial analytics overlay (AUD-31 & AUD-32 — zero hard-coding!)
+  // Synchronize GLSL overlay metrics & non-overwriting selection rim highlight
   useEffect(() => {
-    areaMeshesRef.current.forEach((mesh, areaId) => {
-      const mat = mesh.material as THREE.MeshStandardMaterial;
+    const built = resourcesRef.current;
+    if (!built) return;
+    const isOverlay = overlayMode !== 'STANDARD';
+
+    built.areaSurfaceMats.forEach((shaderMat, areaId) => {
       const area = db.areas.find((a) => a.id === areaId);
-      if (areaId === selectedAreaId) {
-        mat.color.set('#FFF4D5');
-      } else if (showHeatmap && area) {
+      if (!area) return;
+      shaderMat.uniforms.uBaseColor.value.set(area.spatial3D.color || '#F7F8FA');
+      if (isOverlay) {
         const metric = computeSpatialAreaMetrics(db, area, overlayMode);
-        mat.color.set(metric.colorHex);
+        shaderMat.uniforms.uOverlayColor.value.set(metric.colorHex);
+        shaderMat.uniforms.uOverlayMix.value = metric.hasData ? 0.92 : 0.35;
+        shaderMat.uniforms.uRatio.value = Math.max(0, Math.min(1, metric.ratioPercent / 100));
       } else {
-        mat.color.set('#F7F8FA');
+        shaderMat.uniforms.uOverlayMix.value = 0;
+        shaderMat.uniforms.uRatio.value = 0;
       }
     });
 
-    eqMeshesRef.current.forEach((mesh, eqId) => {
+    built.areaRimMats.forEach((rimMat, areaId) => {
+      rimMat.uniforms.uActive.value = areaId === selectedAreaId ? 1.0 : 0.0;
+    });
+
+    built.eqMeshes.forEach((mesh, eqId) => {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       const eq = db.equipment.find((e) => e.id === eqId);
       if (!eq) return;
@@ -449,30 +275,16 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       } else if (eq.equipmentType === 'PILATES_REFORMER') {
         mat.color.set('#17181C');
       } else {
-        mat.color.set('#3A3E46');
+        mat.color.set('#353840');
       }
     });
 
     requestRenderRef.current();
-  }, [selectedAreaId, selectedEquipmentId, showHeatmap, overlayMode, db]);
+  }, [selectedAreaId, selectedEquipmentId, overlayMode, db]);
 
-  const applyCameraPreset = (preset: 'OVERVIEW' | 'PILATES' | 'GYM') => {
+  const applyCameraPreset = (preset: CameraPresetKey) => {
     setPresetView(preset);
-    const cam = cameraRef.current;
-    const ctrl = controlsRef.current;
-    if (!cam || !ctrl) return;
-    if (preset === 'OVERVIEW') {
-      cam.position.set(22, 20, 26);
-      ctrl.target.set(0, 0.5, 0);
-    } else if (preset === 'PILATES') {
-      cam.position.set(16, 11, 13);
-      ctrl.target.set(4, 0.5, 3);
-    } else {
-      cam.position.set(-15, 11, 13);
-      ctrl.target.set(-7.5, 0.5, 0);
-    }
-    ctrl.update();
-    requestRenderRef.current();
+    camControllerRef.current?.flyTo(preset);
   };
 
   if (webglFailed) {
@@ -496,7 +308,6 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
 
   return (
     <div className="relative rounded-[16px] overflow-hidden border border-[#E2E4E8] bg-[#EEF0F4]">
-      {/* Expanded WebGL Canvas Container */}
       <div
         ref={containerRef}
         className={`w-full cursor-grab active:cursor-grabbing ${
@@ -505,28 +316,29 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
         aria-label={locale === 'vi' ? 'Mô hình 3D trung tâm KINETIQ' : 'KINETIQ 3D Facility Scene'}
       />
 
-      {/* Minimal Top-Left Static Orientation Label */}
-      <div className="absolute top-3.5 left-3.5 bg-[#17181C] text-white px-3.5 py-2 rounded-[10px] border border-[#25272C] pointer-events-none">
+      {/* Minimal Orientation Pill */}
+      <div className="absolute top-3.5 left-3.5 bg-[#17181C]/92 backdrop-blur-sm text-white px-3.5 py-2 rounded-[10px] border border-[#25272C] pointer-events-none">
         <p className="font-mono-tabular text-xs font-semibold text-[#FFD43B]">
-          KINETIQ 3D DIGITAL TWIN · ~850 m²
+          KINETIQ STUDIO · ~850 m²
         </p>
         <p className="text-[11px] text-[#C4C8D0]">
           {locale === 'vi'
-            ? 'Kéo để xoay · Cuộn để phóng to · Nhấp vùng hoặc thiết bị'
-            : 'Drag to orbit · Scroll to zoom · Click zones or equipment stations'}
+            ? 'Kéo để xoay · Cuộn để thu phóng · Nhấp phòng hoặc máy tập'
+            : 'Drag to orbit · Scroll to zoom · Click studio or equipment'}
         </p>
       </div>
 
-      {/* Collapsible Bottom Control Dock */}
+      {/* Collapsible Bottom Camera Dock */}
       <div className="absolute bottom-3.5 left-3.5 right-3.5 flex items-end justify-between gap-2 pointer-events-none">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-[#17181C] border border-[#25272C] rounded-[12px] p-2 text-white">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-[#17181C]/95 backdrop-blur-sm border border-[#25272C] rounded-[12px] p-2 text-white">
           <button
             type="button"
             onClick={() => setDockOpen((v) => !v)}
+            aria-expanded={dockOpen}
             className="h-8 px-3 rounded-[8px] bg-[#25272C] hover:bg-[#34373F] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#FFD43B]" />
-            <span>{locale === 'vi' ? 'Góc nhìn 3D' : '3D Controls'}</span>
+            <span>{locale === 'vi' ? 'Góc máy 3D' : 'Camera'}</span>
           </button>
 
           {dockOpen && (
@@ -535,7 +347,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
                 type="button"
                 onClick={() => applyCameraPreset('OVERVIEW')}
                 className={`h-8 px-3 rounded-[8px] text-xs font-medium cursor-pointer ${
-                  presetView === 'OVERVIEW' ? 'bg-[#FFD43B] text-[#17181C]' : 'hover:bg-[#25272C]'
+                  presetView === 'OVERVIEW' ? 'bg-[#FFD43B] text-[#17181C] font-semibold' : 'hover:bg-[#25272C]'
                 }`}
               >
                 {locale === 'vi' ? 'Toàn cảnh' : 'Overview'}
@@ -544,36 +356,36 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
                 type="button"
                 onClick={() => applyCameraPreset('PILATES')}
                 className={`h-8 px-3 rounded-[8px] text-xs font-medium cursor-pointer ${
-                  presetView === 'PILATES' ? 'bg-[#FFD43B] text-[#17181C]' : 'hover:bg-[#25272C]'
+                  presetView === 'PILATES' ? 'bg-[#FFD43B] text-[#17181C] font-semibold' : 'hover:bg-[#25272C]'
                 }`}
               >
-                Pilates Reformer
+                Pilates
               </button>
               <button
                 type="button"
                 onClick={() => applyCameraPreset('GYM')}
                 className={`h-8 px-3 rounded-[8px] text-xs font-medium cursor-pointer ${
-                  presetView === 'GYM' ? 'bg-[#FFD43B] text-[#17181C]' : 'hover:bg-[#25272C]'
+                  presetView === 'GYM' ? 'bg-[#FFD43B] text-[#17181C] font-semibold' : 'hover:bg-[#25272C]'
                 }`}
               >
                 Gym &amp; PT
               </button>
-              <button
-                type="button"
-                onClick={onToggleHeatmap}
-                className={`h-8 px-3 rounded-[8px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
-                  showHeatmap ? 'bg-[#FFD43B] text-[#17181C]' : 'hover:bg-[#25272C]'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>{locale === 'vi' ? 'Lớp phủ dữ liệu' : 'Data Overlay'}</span>
-              </button>
+              {selectedAreaId && (
+                <button
+                  type="button"
+                  onClick={() => applyCameraPreset(areaIdToPreset(selectedAreaId))}
+                  className="h-8 px-3 rounded-[8px] text-xs font-medium hover:bg-[#25272C] text-[#FFD43B] cursor-pointer"
+                >
+                  {locale === 'vi' ? 'Focus vùng chọn' : 'Focus Selected'}
+                </button>
+              )}
             </>
           )}
 
           <button
             type="button"
             onClick={() => applyCameraPreset('OVERVIEW')}
+            aria-label={locale === 'vi' ? 'Đặt lại góc nhìn' : 'Reset camera'}
             title={locale === 'vi' ? 'Đặt lại góc nhìn' : 'Reset camera'}
             className="h-8 px-2.5 rounded-[8px] hover:bg-[#25272C] text-xs inline-flex items-center gap-1 cursor-pointer"
           >
@@ -584,6 +396,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
             <button
               type="button"
               onClick={onToggleFullscreen}
+              aria-label={isFullscreen ? (locale === 'vi' ? 'Thu nhỏ' : 'Exit fullscreen') : (locale === 'vi' ? 'Toàn màn hình' : 'Fullscreen')}
               title={isFullscreen ? (locale === 'vi' ? 'Thu nhỏ' : 'Exit fullscreen') : (locale === 'vi' ? 'Toàn màn hình' : 'Fullscreen')}
               className="h-8 px-2.5 rounded-[8px] hover:bg-[#25272C] text-xs inline-flex items-center gap-1 cursor-pointer"
             >
@@ -594,10 +407,11 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
           <button
             type="button"
             onClick={onFallbackTo2D}
+            aria-label={locale === 'vi' ? 'Chuyển sang Sơ đồ 2D' : 'Switch to 2D Floorplan'}
             className="h-8 px-3 rounded-[8px] bg-white text-[#17181C] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Eye className="w-3.5 h-3.5" />
-            <span>2D</span>
+            <span>2D Plan</span>
           </button>
         </div>
       </div>

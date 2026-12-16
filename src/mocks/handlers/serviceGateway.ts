@@ -28,8 +28,13 @@ import {
   addHoursIso,
   addMinutesIso,
   buildVnIso,
+  formatVnIso,
   getVnDateKey,
   getVnDayOfWeek,
+  getVnTimeHm,
+  intervalsOverlap,
+  isValidIso,
+  isWithinAccessWindow,
   parseMs,
 } from '../../domains/shared/time';
 import {
@@ -37,6 +42,7 @@ import {
   AuditLogEntry,
   Booking,
   BookingHold,
+  CenterSettings,
   ClassSession,
   CreditBucket,
   Discipline,
@@ -258,6 +264,13 @@ export class KinetiqServiceGateway {
       });
     }
     const draft = cloneState(this.state);
+    const disc = draft.disciplines.find((d) => d.id === input.interestedDisciplineId);
+    if (!disc || !disc.isActive) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Bộ môn tập thử được chọn hiện không còn hoạt động.',
+        overrideEn: 'Selected trial discipline is currently inactive.',
+      });
+    }
     const emailNorm = input.email.trim().toLowerCase();
     const phoneNorm = input.phone.trim();
 
@@ -317,6 +330,8 @@ export class KinetiqServiceGateway {
     nextStatus: LeadStatus,
     note: string,
     trialSessionId?: string,
+    trialScheduledAt?: string,
+    trialAssignedTrainerId?: string,
   ): Lead {
     const auth = assertCapability(actor, 'MANAGE_LEADS');
     const draft = cloneState(this.state);
@@ -330,23 +345,61 @@ export class KinetiqServiceGateway {
         overrideEn: `Invalid lead status transition from ${prev} to ${nextStatus}.`,
       });
     }
-    if (nextStatus === 'TRIAL_SCHEDULED' && trialSessionId) {
-      const ses = draft.sessions.find((s) => s.id === trialSessionId && s.status === 'PUBLISHED');
-      if (!ses) {
-        throw new KinetiqBusinessError('NOT_FOUND', undefined, {
-          overrideVi: 'Không tìm thấy buổi tập thử hợp lệ.',
-          overrideEn: 'Selected trial session is unavailable.',
+    if (nextStatus === 'TRIAL_SCHEDULED') {
+      if (!trialSessionId && !trialScheduledAt) {
+        throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+          overrideVi: 'Vui lòng chọn buổi tập thử hoặc ngày giờ hẹn cụ thể để xếp lịch.',
+          overrideEn: 'A published trial session or scheduled trial date/time is required.',
         });
       }
-      const cap = computeEffectiveSessionCapacity(draft, ses);
-      if (cap.remainingSpots <= 0) {
-        throw new KinetiqBusinessError('SESSION_FULL');
+      if (trialSessionId) {
+        const ses = draft.sessions.find((s) => s.id === trialSessionId && s.status === 'PUBLISHED');
+        if (!ses) {
+          throw new KinetiqBusinessError('NOT_FOUND', undefined, {
+            overrideVi: 'Không tìm thấy buổi tập thử hợp lệ.',
+            overrideEn: 'Selected trial session is unavailable.',
+          });
+        }
+        if (!ses.isTrialEligible) {
+          throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+            overrideVi: 'Buổi tập được chọn không mở cho khách tập thử.',
+            overrideEn: 'Selected session does not allow trial visitors.',
+          });
+        }
+        const cap = computeEffectiveSessionCapacity(draft, ses);
+        if (cap.remainingSpots <= 0) {
+          throw new KinetiqBusinessError('SESSION_FULL');
+        }
+        lead.trialSessionId = ses.id;
+        lead.trialScheduledAt = ses.startTime;
+        lead.trialAssignedTrainerId = ses.trainerId;
+      } else if (trialScheduledAt) {
+        if (!isValidIso(trialScheduledAt)) {
+          throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+            overrideVi: 'Thời gian hẹn tập thử không hợp lệ.',
+            overrideEn: 'Invalid trial schedule timestamp.',
+          });
+        }
+        const trialEnd = addMinutesIso(trialScheduledAt, 45);
+        if (
+          !isWithinAccessWindow(trialScheduledAt, trialEnd, {
+            allowedStartHm: draft.settings.openHour,
+            allowedEndHm: draft.settings.closeHour,
+          })
+        ) {
+          throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+            overrideVi: `Khung giờ hẹn tập thử nằm ngoài giờ mở cửa (${draft.settings.openHour}–${draft.settings.closeHour}).`,
+            overrideEn: `Trial slot exceeds opening hours (${draft.settings.openHour}–${draft.settings.closeHour}).`,
+          });
+        }
+        lead.trialSessionId = undefined;
+        lead.trialScheduledAt = trialScheduledAt;
+        if (trialAssignedTrainerId) lead.trialAssignedTrainerId = trialAssignedTrainerId;
       }
     }
 
     lead.status = nextStatus;
     lead.updatedAt = draft.demoClockIso;
-    if (trialSessionId) lead.trialSessionId = trialSessionId;
     lead.activities.unshift({
       id: uid('lact'),
       actorId: auth.id,
@@ -595,11 +648,61 @@ export class KinetiqServiceGateway {
     const draft = cloneState(this.state);
     const acc = draft.accounts.find((a) => a.id === accountId);
     if (!acc) throw new KinetiqBusinessError('NOT_FOUND');
+
+    if (acc.id === auth.id && newRole !== 'SYSTEM_ADMIN') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể tự hạ quyền Quản trị viên đang đăng nhập.',
+        overrideEn: 'Cannot demote your own currently active SYSTEM_ADMIN account.',
+      });
+    }
+    if (acc.role === 'SYSTEM_ADMIN' && newRole !== 'SYSTEM_ADMIN') {
+      const activeAdmins = draft.accounts.filter((a) => a.role === 'SYSTEM_ADMIN' && a.status === 'ACTIVE');
+      if (activeAdmins.length <= 1 && activeAdmins.some((a) => a.id === acc.id)) {
+        throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+          overrideVi: 'Không thể hạ quyền Quản trị viên hệ thống hoạt động cuối cùng.',
+          overrideEn: 'Cannot demote the last active SYSTEM_ADMIN account.',
+        });
+      }
+    }
+    if (newRole === 'MEMBER' && !acc.memberId) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Tài khoản này chưa gắn với hồ sơ hội viên nên không thể chuyển sang vai trò MEMBER.',
+        overrideEn: 'Account has no linked memberId profile for MEMBER role.',
+      });
+    }
+    if (newRole === 'TRAINER' && !acc.trainerId) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Tài khoản nhân sự chưa gắn hồ sơ huấn luyện viên (trainerId).',
+        overrideEn: 'Account has no linked trainerId profile for TRAINER role.',
+      });
+    }
+    if (newRole === 'PUBLIC') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể gán vai trò PUBLIC cho tài khoản nội bộ.',
+        overrideEn: 'Cannot assign PUBLIC role to a user account.',
+      });
+    }
+
     const prev = acc.role;
     acc.role = newRole;
+    if (acc.staffId && newRole !== 'MEMBER') {
+      const st = draft.staff.find((s) => s.id === acc.staffId);
+      if (st) st.role = newRole;
+    }
     this.addAudit(draft, auth, 'ACCOUNT_ROLE_UPDATED', 'UserAccount', acc.id, prev, newRole);
     this.commit(draft);
     return acc;
+  }
+
+  updatePlanStatus(actor: UserAccount | null, planId: string, isActive: boolean): void {
+    const auth = assertCapability(actor, 'EDIT_PLANS');
+    const draft = cloneState(this.state);
+    const plan = draft.plans.find((p) => p.id === planId);
+    if (!plan) throw new KinetiqBusinessError('NOT_FOUND');
+    const prev = String(plan.isActive);
+    plan.isActive = isActive;
+    this.addAudit(draft, auth, 'PLAN_STATUS_UPDATED', 'MembershipPlan', plan.id, prev, String(isActive));
+    this.commit(draft);
   }
 
   // =========================================================================
@@ -698,11 +801,13 @@ export class KinetiqServiceGateway {
       const existingPay = this.state.payments.find((p) => p.idempotencyKey === input.idempotencyKey);
       if (existingPay) {
         const existingOrder = this.state.orders.find((o) => o.id === existingPay.orderId);
+        const existingMs = this.state.memberships.find((m) => m.orderId === existingOrder?.id);
         if (
           existingOrder &&
           (existingOrder.memberId !== input.memberId ||
             existingOrder.planId !== input.planId ||
-            existingPay.method !== input.paymentMethod)
+            existingPay.method !== input.paymentMethod ||
+            (input.startsAt && existingMs && parseMs(existingMs.startsAt) !== parseMs(input.startsAt)))
         ) {
           throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
             overrideVi: 'Idempotency key đã được sử dụng cho giao dịch khác.',
@@ -716,7 +821,6 @@ export class KinetiqServiceGateway {
             paymentId: existingPay.id,
           });
         }
-        const existingMs = this.state.memberships.find((m) => m.orderId === existingOrder?.id);
         const existingInv = this.state.invoices.find((i) => i.id === existingPay.invoiceId);
         if (existingMs && existingInv) {
           return { membership: existingMs, invoice: existingInv, payment: existingPay };
@@ -744,6 +848,12 @@ export class KinetiqServiceGateway {
     const member = draft.members.find((m) => m.id === input.memberId);
     const plan = draft.plans.find((p) => p.id === input.planId);
     if (!member || !plan) throw new KinetiqBusinessError('NOT_FOUND');
+    if (!plan.isActive) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Gói hội viên này đã ngừng mở bán.',
+        overrideEn: 'Selected membership plan is currently inactive.',
+      });
+    }
     if (member.status !== 'ACTIVE') {
       throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
         overrideVi: 'Hội viên đang bị khóa hoặc tạm ngưng, không thể đăng ký gói mới.',
@@ -1125,6 +1235,13 @@ export class KinetiqServiceGateway {
     const draft = cloneState(this.state);
     const srv = draft.services.find((s) => s.id === input.serviceId);
     if (!srv) throw new KinetiqBusinessError('NOT_FOUND');
+    const disc = draft.disciplines.find((d) => d.id === srv.disciplineId);
+    if (!srv.isActive || !disc?.isActive) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Bộ môn hoặc dịch vụ của buổi tập đang tạm ngừng hoạt động.',
+        overrideEn: 'Discipline or service offering for this session is currently inactive.',
+      });
+    }
 
     const endTime = addMinutesIso(input.startTime, srv.durationMinutes);
     const conflictCheck = assertNoScheduleConflicts(draft, {
@@ -1181,6 +1298,13 @@ export class KinetiqServiceGateway {
     const draft = cloneState(this.state);
     const srv = draft.services.find((s) => s.id === input.serviceId);
     if (!srv) throw new KinetiqBusinessError('NOT_FOUND');
+    const disc = draft.disciplines.find((d) => d.id === srv.disciplineId);
+    if (!srv.isActive || !disc?.isActive) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Bộ môn hoặc dịch vụ của buổi tập đang tạm ngừng hoạt động.',
+        overrideEn: 'Discipline or service offering for this session is currently inactive.',
+      });
+    }
 
     const series: ScheduleSeries = {
       id: uid('ser'),
@@ -1508,7 +1632,11 @@ export class KinetiqServiceGateway {
     if (input.idempotencyKey) {
       const existingBk = this.state.bookings.find((b) => b.idempotencyKey === input.idempotencyKey);
       if (existingBk) {
-        if (existingBk.memberId !== input.memberId || existingBk.sessionId !== input.sessionId) {
+        if (
+          existingBk.memberId !== input.memberId ||
+          existingBk.sessionId !== input.sessionId ||
+          (input.preferredMembershipId && existingBk.membershipId !== input.preferredMembershipId)
+        ) {
           throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
             overrideVi: 'Idempotency key đã được sử dụng cho đặt chỗ khác.',
             overrideEn: 'Idempotency key conflict with a different booking payload.',
@@ -1679,6 +1807,13 @@ export class KinetiqServiceGateway {
     const member = draft.members.find((m) => m.id === input.memberId);
     const trainer = draft.trainers.find((t) => t.id === input.trainerId);
     if (!srv || !member || !trainer) throw new KinetiqBusinessError('NOT_FOUND');
+    const disc = draft.disciplines.find((d) => d.id === srv.disciplineId);
+    if (!srv.isActive || !disc?.isActive) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Dịch vụ huấn luyện cá nhân hoặc bộ môn đang tạm ngừng hoạt động.',
+        overrideEn: 'Personal training service or discipline is currently inactive.',
+      });
+    }
 
     const areaId = srv.requiresEquipmentType === 'PILATES_REFORMER' ? 'area_pilates' : 'area_pt';
     const endTime = addMinutesIso(input.startTime, srv.durationMinutes);
@@ -2545,16 +2680,52 @@ export class KinetiqServiceGateway {
 
     let matchedBookingId: string | undefined = input.bookingId;
     let membershipIdUsed: string | undefined;
+    const nowIso = draft.demoClockIso;
+    const nowMs = parseMs(nowIso);
+    const accessEndIso = formatVnIso(nowMs + 1000);
+    const member = draft.members.find((m) => m.id === visit.memberId);
+    if (!member || member.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng, không thể vào khu vực.',
+        overrideEn: 'Member account is inactive or suspended.',
+      });
+    }
+    if (
+      !isWithinAccessWindow(nowIso, accessEndIso, {
+        allowedStartHm: draft.settings.openHour,
+        allowedEndHm: draft.settings.closeHour,
+      })
+    ) {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: `Trung tâm chỉ mở cửa từ ${draft.settings.openHour} đến ${draft.settings.closeHour}.`,
+        overrideEn: `Facility operating hours are ${draft.settings.openHour}–${draft.settings.closeHour}.`,
+      });
+    }
+    const zoneClosure = draft.closures.find(
+      (c) => (!c.areaId || c.areaId === area.id) && intervalsOverlap(nowIso, accessEndIso, c.startTime, c.endTime),
+    );
+    if (zoneClosure) {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: `Khu vực ${area.nameVi} hiện đang đóng cửa: ${zoneClosure.titleVi}.`,
+        overrideEn: `Zone ${area.nameEn} is currently closed: ${zoneClosure.titleEn}.`,
+      });
+    }
 
     if (input.bookingId) {
       const bk = draft.bookings.find(
         (b) => b.id === input.bookingId && b.memberId === visit.memberId && b.status === 'CONFIRMED',
       );
       const ses = bk ? draft.sessions.find((s) => s.id === bk.sessionId && s.areaId === area.id) : undefined;
-      if (!bk || !ses) {
+      if (!bk || !ses || ses.status !== 'PUBLISHED') {
         throw new KinetiqBusinessError('DISCIPLINE_NOT_ALLOWED', undefined, {
           overrideVi: `Đặt chỗ không hợp lệ cho phân khu ${area.nameVi}.`,
           overrideEn: `Booking is not valid for zone ${area.nameEn}.`,
+        });
+      }
+      if (nowMs < parseMs(addMinutesIso(ses.startTime, -60)) || nowMs > parseMs(ses.endTime)) {
+        throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+          overrideVi: `Đặt chỗ lớp ${ses.titleVi} chưa mở hoặc đã hết khung giờ check-in vào khu vực.`,
+          overrideEn: `Session ${ses.titleEn} is outside the valid zone entry arrival window.`,
         });
       }
       membershipIdUsed = bk.membershipId;
@@ -2563,7 +2734,6 @@ export class KinetiqServiceGateway {
         areaId: area.id,
       });
       if (!zoneAccessEval.allowed || !zoneAccessEval.selectedMembership) {
-        const nowMs = parseMs(draft.demoClockIso);
         const matchingBk = draft.bookings.find((b) => {
           if (b.memberId !== visit.memberId || b.status !== 'CONFIRMED') return false;
           const ses = draft.sessions.find((s) => s.id === b.sessionId && s.areaId === area.id);
@@ -2586,6 +2756,24 @@ export class KinetiqServiceGateway {
         membershipIdUsed = zoneAccessEval.selectedMembership.id;
       }
     }
+
+    // Physical occupancy semantics: one member occupies one physical zone at a time; auto-exit previous zone(s) on transition
+    draft.zoneAccesses
+      .filter((z) => z.visitId === visit.id && z.areaId !== area.id && z.status !== 'EXITED')
+      .forEach((prevZone) => {
+        prevZone.status = 'EXITED';
+        prevZone.exitedAt = draft.demoClockIso;
+        this.addAudit(
+          draft,
+          auth,
+          'ZONE_AUTO_EXITED_ON_SWITCH',
+          'ZoneAccess',
+          prevZone.id,
+          'IN_ZONE',
+          'EXITED',
+          `Moved to ${area.code}`,
+        );
+      });
 
     const za: ZoneAccess = {
       id: uid('zna'),
@@ -3161,7 +3349,11 @@ export class KinetiqServiceGateway {
     if (input.idempotencyKey) {
       const existingRef = this.state.refunds.find((r) => r.idempotencyKey === input.idempotencyKey);
       if (existingRef) {
-        if (existingRef.paymentId !== input.paymentId || existingRef.amountVnd !== input.amountVnd) {
+        if (
+          existingRef.paymentId !== input.paymentId ||
+          existingRef.amountVnd !== input.amountVnd ||
+          existingRef.reason !== input.reason.trim()
+        ) {
           throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
             overrideVi: 'Idempotency key hoàn tiền xung đột với giao dịch khác.',
             overrideEn: 'Refund idempotency key conflict.',
@@ -3406,6 +3598,23 @@ export class KinetiqServiceGateway {
     const draft = cloneState(this.state);
     const acc = draft.accounts.find((a) => a.id === accountId);
     if (!acc) throw new KinetiqBusinessError('NOT_FOUND');
+
+    if (status !== 'ACTIVE' && acc.id === auth.id) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể tự khóa tài khoản quản trị đang đăng nhập.',
+        overrideEn: 'Cannot suspend or deactivate your own currently active account.',
+      });
+    }
+    if (acc.role === 'SYSTEM_ADMIN' && acc.status === 'ACTIVE' && status !== 'ACTIVE') {
+      const activeAdmins = draft.accounts.filter((a) => a.role === 'SYSTEM_ADMIN' && a.status === 'ACTIVE');
+      if (activeAdmins.length <= 1) {
+        throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+          overrideVi: 'Không thể tạm khóa Quản trị viên hệ thống hoạt động cuối cùng.',
+          overrideEn: 'Cannot suspend the last active SYSTEM_ADMIN account.',
+        });
+      }
+    }
+
     const prev = acc.status;
     acc.status = status;
     if (acc.staffId) {
@@ -3417,20 +3626,230 @@ export class KinetiqServiceGateway {
     return acc;
   }
 
+  previewCenterSettingsImpact(patch: Partial<Pick<CenterSettings, 'openHour' | 'closeHour'>>) {
+    const nextOpen = patch.openHour ?? this.state.settings.openHour;
+    const nextClose = patch.closeHour ?? this.state.settings.closeHour;
+    const nowMs = parseMs(this.state.demoClockIso);
+    const impactedSessions = this.state.sessions.filter((s) => {
+      if (s.status === 'CANCELLED' || parseMs(s.endTime) < nowMs) return false;
+      const startHm = getVnTimeHm(s.startTime);
+      const endHm = getVnTimeHm(s.endTime);
+      return startHm < nextOpen || endHm > nextClose;
+    });
+    const impactedBookingCount = impactedSessions.reduce(
+      (sum, s) =>
+        sum +
+        this.state.bookings.filter((b) => b.sessionId === s.id && b.status === 'CONFIRMED').length,
+      0,
+    );
+    return {
+      impactedSessionsCount: impactedSessions.length,
+      impactedBookingCount,
+      sampleSessionIds: impactedSessions.slice(0, 5).map((s) => s.id),
+    };
+  }
+
+  updateCenterSettings(
+    actor: UserAccount | null,
+    patch: Partial<Omit<CenterSettings, 'timezone'>>,
+  ): CenterSettings {
+    const auth = assertCapability(actor, 'MANAGE_CENTER_SETTINGS');
+    const nextSettings: CenterSettings = {
+      ...this.state.settings,
+      ...patch,
+      timezone: 'Asia/Ho_Chi_Minh',
+    };
+    const hmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!hmRegex.test(nextSettings.openHour) || !hmRegex.test(nextSettings.closeHour)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Giờ mở/đóng cửa phải đúng định dạng HH:mm (24h).',
+        overrideEn: 'Opening and closing hours must follow HH:mm (24h) format.',
+      });
+    }
+    if (nextSettings.openHour >= nextSettings.closeHour) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Giờ đóng cửa phải lớn hơn giờ mở cửa.',
+        overrideEn: 'Closing hour must be strictly after opening hour.',
+      });
+    }
+    const intFields: Array<[keyof CenterSettings, string]> = [
+      ['cancellationDeadlineHours', 'Hạn chót hủy lịch'],
+      ['waitlistOfferDurationMinutes', 'Thời hạn Offer danh sách chờ'],
+      ['attendanceOpenBeforeMinutes', 'Cửa sổ mở điểm danh'],
+      ['noShowFinalizeAfterMinutes', 'Mốc chốt vắng mặt'],
+      ['cleaningBufferDefaultMinutes', 'Thời gian vệ sinh mặc định'],
+    ];
+    for (const [key, label] of intFields) {
+      const val = nextSettings[key] as number;
+      if (!Number.isInteger(val) || val < 0 || val > 1440) {
+        throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+          overrideVi: `${label} phải là số nguyên từ 0 đến 1440.`,
+          overrideEn: `${String(key)} must be an integer between 0 and 1440.`,
+        });
+      }
+    }
+    if (!nextSettings.centerName.trim() || !nextSettings.addressVi.trim()) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Tên trung tâm và địa chỉ không được để trống.',
+        overrideEn: 'Center name and address are required.',
+      });
+    }
+
+    const draft = cloneState(this.state);
+    const prevSummary = `${draft.settings.openHour}-${draft.settings.closeHour} | cancel=${draft.settings.cancellationDeadlineHours}h`;
+    draft.settings = nextSettings;
+    const nextSummary = `${nextSettings.openHour}-${nextSettings.closeHour} | cancel=${nextSettings.cancellationDeadlineHours}h`;
+    this.addAudit(draft, auth, 'CENTER_SETTINGS_UPDATED', 'CenterSettings', 'settings', prevSummary, nextSummary);
+    this.commit(draft);
+    return nextSettings;
+  }
+
+  previewFacilityClosureImpact(input: { areaId?: string; startTime: string; endTime: string }) {
+    if (!isValidIso(input.startTime) || !isValidIso(input.endTime)) {
+      return { affectedSessions: [], affectedBookingsCount: 0, affectedHoldsCount: 0 };
+    }
+    const affectedSessions = this.state.sessions.filter(
+      (s) =>
+        s.status !== 'CANCELLED' &&
+        s.status !== 'COMPLETED' &&
+        (!input.areaId || s.areaId === input.areaId) &&
+        intervalsOverlap(s.startTime, addMinutesIso(s.endTime, s.cleaningBufferMinutes), input.startTime, input.endTime),
+    );
+    const sessionIdSet = new Set(affectedSessions.map((s) => s.id));
+    const affectedBookingsCount = this.state.bookings.filter(
+      (b) => sessionIdSet.has(b.sessionId) && b.status === 'CONFIRMED',
+    ).length;
+    const affectedHoldsCount = this.state.bookingHolds.filter(
+      (h) => sessionIdSet.has(h.sessionId) && h.status === 'ACTIVE',
+    ).length;
+    return {
+      affectedSessions,
+      affectedBookingsCount,
+      affectedHoldsCount,
+    };
+  }
+
   createFacilityClosure(
     actor: UserAccount | null,
-    input: Omit<FacilityClosure, 'id'>,
-  ): FacilityClosure {
+    input: Omit<FacilityClosure, 'id'> & {
+      handleAffectedSessions?: 'CANCEL_AND_RESTORE' | 'BLOCK_IF_CONFLICT';
+    },
+  ): FacilityClosure & { cancelledSessionIds: string[] } {
     const auth = assertCapability(actor, 'MANAGE_SCHEDULE');
-    if (parseMs(input.endTime) <= parseMs(input.startTime)) {
-      throw new KinetiqBusinessError('VALIDATION_ERROR');
+    if (!input.titleVi.trim() || !isValidIso(input.startTime) || !isValidIso(input.endTime)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Vui lòng nhập tiêu đề và mốc thời gian đóng cửa hợp lệ.',
+        overrideEn: 'Valid closure title, startTime, and endTime are required.',
+      });
     }
+    if (parseMs(input.endTime) <= parseMs(input.startTime)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Thời điểm kết thúc đóng cửa phải sau thời điểm bắt đầu.',
+        overrideEn: 'Closure endTime must be after startTime.',
+      });
+    }
+
     const draft = cloneState(this.state);
-    const closure: FacilityClosure = { id: uid('cls'), ...input };
+    const affectedSessions = draft.sessions.filter(
+      (s) =>
+        s.status !== 'CANCELLED' &&
+        s.status !== 'COMPLETED' &&
+        (!input.areaId || s.areaId === input.areaId) &&
+        intervalsOverlap(s.startTime, addMinutesIso(s.endTime, s.cleaningBufferMinutes), input.startTime, input.endTime),
+    );
+
+    if (input.handleAffectedSessions === 'BLOCK_IF_CONFLICT' && affectedSessions.length > 0) {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: `Có ${affectedSessions.length} buổi tập đang chồng lấn lịch đóng cửa. Chọn phương án xử lý trước khi áp dụng.`,
+        overrideEn: `${affectedSessions.length} session(s) overlap with the closure window.`,
+      });
+    }
+
+    const cancelledSessionIds: string[] = [];
+    if (input.handleAffectedSessions === 'CANCEL_AND_RESTORE') {
+      for (const ses of affectedSessions) {
+        ses.status = 'CANCELLED';
+        ses.notes = `Facility closure: ${input.titleVi}`;
+        ses.version += 1;
+        cancelledSessionIds.push(ses.id);
+
+        const activeBookings = draft.bookings.filter((b) => b.sessionId === ses.id && b.status === 'CONFIRMED');
+        for (const bk of activeBookings) {
+          bk.status = 'CANCELLED_BY_CENTER';
+          bk.cancelledAt = draft.demoClockIso;
+          bk.cancellationReason = `Facility closure: ${input.titleVi}`;
+          const bkt = draft.creditBuckets.find((b) => b.id === bk.bucketId);
+          const cres = draft.creditReservations.find((r) => r.id === bk.creditReservationId);
+          if (bkt) {
+            releaseReservedCredit({
+              bucket: bkt,
+              reservation: cres,
+              bookingId: bk.id,
+              actorId: auth.id,
+              reason: `Closure cancellation: ${input.titleEn}`,
+              nowIso: draft.demoClockIso,
+              transactions: draft.entitlementTransactions,
+            });
+          }
+          this.addNotification(draft, {
+            recipientActorId: this.findMemberAccountId(draft, bk.memberId),
+            category: 'SCHEDULE',
+            titleVi: 'Thông báo đóng cửa khu vực — Hoàn lượt tập',
+            titleEn: 'Facility Closure Notice — Credit Restored',
+            bodyVi: `Lớp ${ses.titleVi} hủy do "${input.titleVi}". Lượt tập đã được hoàn đầy đủ.`,
+            bodyEn: `${ses.titleEn} cancelled due to "${input.titleEn}". Your credit has been restored.`,
+            linkTo: '/member/bookings',
+          });
+        }
+        draft.waitlistEntries
+          .filter((w) => w.sessionId === ses.id && (w.status === 'WAITING' || w.status === 'OFFERED'))
+          .forEach((w) => {
+            w.status = 'CANCELLED';
+          });
+        draft.waitlistOffers
+          .filter((o) => o.sessionId === ses.id && o.status === 'PENDING')
+          .forEach((o) => {
+            o.status = 'CANCELLED';
+          });
+        draft.bookingHolds
+          .filter((h) => h.sessionId === ses.id && h.status === 'ACTIVE')
+          .forEach((h) => {
+            h.status = 'RELEASED';
+          });
+      }
+    }
+
+    const closure: FacilityClosure = {
+      id: uid('cls'),
+      areaId: input.areaId || undefined,
+      titleVi: input.titleVi.trim(),
+      titleEn: input.titleEn.trim() || input.titleVi.trim(),
+      startTime: input.startTime,
+      endTime: input.endTime,
+      reason: input.reason.trim(),
+    };
     draft.closures.unshift(closure);
-    this.addAudit(draft, auth, 'FACILITY_CLOSURE_CREATED', 'FacilityClosure', closure.id, undefined, input.titleEn);
+    this.addAudit(
+      draft,
+      auth,
+      'FACILITY_CLOSURE_CREATED',
+      'FacilityClosure',
+      closure.id,
+      undefined,
+      `${closure.titleEn} (cancelledSessions=${cancelledSessionIds.length})`,
+    );
     this.commit(draft);
-    return closure;
+    return Object.assign(closure, { cancelledSessionIds });
+  }
+
+  deleteFacilityClosure(actor: UserAccount | null, closureId: string): void {
+    const auth = assertCapability(actor, 'MANAGE_SCHEDULE');
+    const draft = cloneState(this.state);
+    const idx = draft.closures.findIndex((c) => c.id === closureId);
+    if (idx < 0) throw new KinetiqBusinessError('NOT_FOUND');
+    const [removed] = draft.closures.splice(idx, 1);
+    this.addAudit(draft, auth, 'FACILITY_CLOSURE_REMOVED', 'FacilityClosure', removed.id, removed.titleEn, 'REMOVED');
+    this.commit(draft);
   }
 
   advanceDemoClock(actor: UserAccount | null, minutesDelta: number): KinetiqDatabaseState {

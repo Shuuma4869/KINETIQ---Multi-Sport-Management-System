@@ -108,6 +108,7 @@ const RefundManagementPage = lazyNamed(loadFinance, 'RefundManagementPage');
 const ReportsExportPage = lazyNamed(loadFinance, 'ReportsExportPage');
 
 const AdminAndDemoControlPage = lazyNamed(() => import('../../pages/admin/AdminPages'), 'AdminAndDemoControlPage');
+const CenterSettingsPage = lazyNamed(() => import('../../pages/management/CenterSettingsPage'), 'CenterSettingsPage');
 
 const RouteFallback: React.FC = () => {
   const locale = useLocale();
@@ -273,7 +274,7 @@ export const AppRouter: React.FC = () => {
         <Route path="reports" element={<ReportsExportPage />} />
         <Route path="notifications" element={<ManagementNotificationsPage />} />
         <Route path="audit" element={<ManagementAuditPage />} />
-        <Route path="settings" element={<AdminAndDemoControlPage />} />
+        <Route path="settings" element={<CenterSettingsPage />} />
       </Route>
 
       {/* SYSTEM ADMIN & DEMO RUNNER WORKSPACE (STRICTLY SYSTEM_ADMIN) */}
@@ -288,7 +289,7 @@ export const AppRouter: React.FC = () => {
         <Route index element={<AdminAndDemoControlPage />} />
         <Route path="staff" element={<StaffAdminPage />} />
         <Route path="audit" element={<ManagementAuditPage />} />
-        <Route path="settings" element={<AdminAndDemoControlPage />} />
+        <Route path="settings" element={<CenterSettingsPage />} />
       </Route>
 
       {/* 404 FALLBACK */}

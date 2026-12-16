@@ -10,7 +10,6 @@ interface FloorPlan2DProps {
   selectedEquipmentId: string | null;
   onSelectArea: (area: TrainingArea) => void;
   onSelectEquipment: (eq: EquipmentItem) => void;
-  showHeatmap: boolean;
   overlayMode: SpatialOverlayMode;
   locale: Locale;
 }
@@ -20,7 +19,6 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
   selectedEquipmentId,
   onSelectArea,
   onSelectEquipment,
-  showHeatmap,
   overlayMode,
   locale,
 }) => {
@@ -126,10 +124,9 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
             const maintCount = areaEq.filter((e) => e.technicalStatus !== 'OPERATIONAL').length;
 
             let fill = '#FFFFFF';
-            if (showHeatmap) {
+            if (overlayMode !== 'STANDARD') {
               fill = stats.spatialMetric.colorHex;
-            }
-            if (isSelected) {
+            } else if (isSelected) {
               fill = '#FFFDF5';
             }
 

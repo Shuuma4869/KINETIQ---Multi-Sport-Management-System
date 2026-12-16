@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   Clock,
-  Filter,
   Mail,
   MapPin,
   Phone,
@@ -22,38 +21,19 @@ import {
 import { TrialForm } from '../../features/trial-registration/TrialForm';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
+import { FilterBar, SelectField } from '../../shared/ui/Controls';
+import { CommercialPhotoHero, MinimalPageHeader } from '../../shared/ui/Hero';
 import { MediaFrame } from '../../shared/ui/MediaFrame';
 import {
   Button,
   EmptyState,
   Pagination,
   SearchField,
-  Select,
   Surface,
   Tabs,
 } from '../../shared/ui/Primitives';
 import { TrainerAvatar } from '../../shared/ui/TrainerAvatar';
 import { FacilitySpatialViewer } from '../../widgets/facility-viewer/FacilitySpatialViewer';
-
-const PageHero: React.FC<{
-  kicker: string;
-  title: string;
-  subtitle: string;
-  cta?: React.ReactNode;
-}> = ({ kicker, title, subtitle, cta }) => (
-  <section className="bg-white border-b border-[#E2E4E8]">
-    <div className="kinetiq-container-editorial py-12 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-      <div className="max-w-2xl space-y-2.5">
-        <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">{kicker}</p>
-        <h1 className="font-display font-extrabold text-3xl sm:text-4xl tracking-[-0.025em] text-[#17181C]">
-          {title}
-        </h1>
-        <p className="text-sm sm:text-base text-[#686D76] leading-relaxed">{subtitle}</p>
-      </div>
-      {cta && <div className="shrink-0">{cta}</div>}
-    </div>
-  </section>
-);
 
 // ---------------------------------------------------------------------------
 // 1. ABOUT PAGE
@@ -65,17 +45,20 @@ export const AboutPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
+      <CommercialPhotoHero
+        assetKey="hero"
+        locale={locale}
+        compact
         kicker={locale === 'vi' ? 'VỀ KINETIQ SOLAR VELOCITY' : 'ABOUT KINETIQ'}
         title={
           locale === 'vi'
-            ? 'Tổ hợp thể thao đa bộ môn vận hành trên kiến trúc chuẩn xác.'
-            : 'A multi-discipline athletic complex built on operational precision.'
+            ? 'Tổ hợp thể thao đa bộ môn thiết kế cho hiệu suất bền vững.'
+            : 'A multi-discipline athletic complex built for sustained performance.'
         }
         subtitle={
           locale === 'vi'
-            ? 'KINETIQ hợp nhất Gym sức mạnh, Yoga, Pilates Reformer, Shuffle Dance và Personal Training trong một trung tâm ~850 m² với dữ liệu tài nguyên đồng bộ thời gian thực.'
-            : 'KINETIQ unites Strength Gym, Yoga, Pilates Reformer, Shuffle Dance, and Personal Training inside an ~850 m² facility synchronized by live capacity and entitlement ledgers.'
+            ? 'KINETIQ hợp nhất Gym sức mạnh, Yoga, Pilates Reformer, Shuffle Dance và Huấn luyện cá nhân trong không gian ~850 m² với lịch trình đồng bộ trực tiếp.'
+            : 'KINETIQ unites Strength Gym, Yoga, Pilates Reformer, Shuffle Dance, and Personal Training inside an ~850 m² facility synchronized in real time.'
         }
         cta={
           <Button variant="solar" onClick={() => navigate('/trial')}>
@@ -91,12 +74,12 @@ export const AboutPage: React.FC = () => {
           </div>
           <div className="lg:col-span-6 space-y-5">
             <h2 className="font-display font-bold text-2xl text-[#17181C]">
-              {locale === 'vi' ? 'Năm phân khu — Một hệ thống thống nhất' : 'Five zones — One unified engine'}
+              {locale === 'vi' ? 'Năm phân khu — Trải nghiệm đồng nhất' : 'Five zones — One connected club'}
             </h2>
             <p className="text-sm text-[#686D76] leading-relaxed">
               {locale === 'vi'
-                ? 'Mỗi đặt chỗ của hội viên đều liên kết trực tiếp với phiên bản gói quyền lợi (PlanVersion), sổ cái lượt tập (CreditLedger), lịch trình huấn luyện viên và trạng thái kỹ thuật của từng thiết bị.'
-                : 'Every member reservation is atomically bound to an immutable PlanVersion, an append-only CreditLedger, certified coach schedules, and live machine readiness.'}
+                ? 'Mỗi lượt đặt chỗ tại KINETIQ luôn hiển thị rõ gói áp dụng, lịch sử lượt tập minh bạch, huấn luyện viên phụ trách và tình trạng thiết bị sẵn sàng trước khi bạn đến studio.'
+                : 'Every booking clearly links your active membership benefits, remaining sessions, assigned coach, and verified studio equipment readiness before arrival.'}
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-2 border-t border-[#E2E4E8]">
               <div>
@@ -146,13 +129,17 @@ export const DisciplinesPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
+      <CommercialPhotoHero
+        assetKey="gym"
+        locale={locale}
+        compact
         kicker={locale === 'vi' ? 'DANH MỤC BỘ MÔN' : 'DISCIPLINE DIRECTORY'}
-        title={locale === 'vi' ? 'Năm bộ môn — Ba mô hình cung ứng dịch vụ.' : 'Five disciplines — Three delivery modes.'}
+        title={locale === 'vi' ? 'Năm bộ môn — Ba hình thức tập luyện.' : 'Five disciplines — Three ways to train.'}
         subtitle={
           locale === 'vi'
-            ? 'Từ tập tự do Open Access, lớp nhóm giới hạn theo thiết bị đến lịch hẹn 1-1 chuyên biệt.'
-            : 'Covering Open Access floor training, equipment-capped Group Classes, and 1-on-1 Personal Training.'}
+            ? 'Từ khu tập Gym tự do, lớp nhóm studio chuẩn xác theo máy đến buổi huấn luyện cá nhân 1-1 chuyên biệt.'
+            : 'From open-access strength floors and equipment-matched group classes to private 1-on-1 personal training.'
+        }
       />
 
       <div className="kinetiq-container-editorial py-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -164,7 +151,23 @@ export const DisciplinesPage: React.FC = () => {
               <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[#686D76]">
-                    <span>{disc.supportedModes.join(' · ')}</span>
+                    <span>
+                      {disc.supportedModes
+                        .map((m) =>
+                          m === 'OPEN_ACCESS'
+                            ? locale === 'vi'
+                              ? 'Tập tự do'
+                              : 'Open Floor'
+                            : m === 'GROUP_CLASS'
+                              ? locale === 'vi'
+                                ? 'Lớp nhóm'
+                                : 'Group Studio'
+                              : locale === 'vi'
+                                ? 'HLV 1-1'
+                                : 'Private Coaching',
+                        )
+                        .join(' · ')}
+                    </span>
                     <span>{disc.defaultDifficulty}</span>
                   </div>
                   <h2 className="font-display font-bold text-xl text-[#17181C]">
@@ -219,8 +222,25 @@ export const DisciplineDetailPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
-        kicker={disc.supportedModes.join(' / ')}
+      <CommercialPhotoHero
+        assetKey={disc.assetKey}
+        locale={locale}
+        compact
+        kicker={disc.supportedModes
+          .map((m) =>
+            m === 'OPEN_ACCESS'
+              ? locale === 'vi'
+                ? 'Tập tự do'
+                : 'Open Floor'
+              : m === 'GROUP_CLASS'
+                ? locale === 'vi'
+                  ? 'Lớp nhóm'
+                  : 'Group Studio'
+                : locale === 'vi'
+                  ? 'HLV 1-1'
+                  : 'Private Coaching',
+          )
+          .join(' · ')}
         title={locale === 'vi' ? disc.nameVi : disc.nameEn}
         subtitle={locale === 'vi' ? disc.descriptionVi : disc.descriptionEn}
         cta={
@@ -269,7 +289,11 @@ export const DisciplineDetailPage: React.FC = () => {
             </h3>
             {upcoming.length === 0 ? (
               <EmptyState
-                title={locale === 'vi' ? 'Mở cửa tập tự do hằng ngày 06:00–22:00' : 'Open daily 06:00–22:00'}
+                title={
+                  locale === 'vi'
+                    ? `Mở cửa tập tự do hằng ngày ${db.settings.openHour}–${db.settings.closeHour}`
+                    : `Open daily ${db.settings.openHour}–${db.settings.closeHour}`
+                }
                 description={locale === 'vi' ? 'Vui lòng đặt lịch PT 1-1 trong Cổng Hội viên.' : 'Book 1-on-1 PT appointments inside the Member Portal.'}
               />
             ) : (
@@ -387,116 +411,56 @@ export const TimetablePage: React.FC = () => {
   }, [upcomingGroupSessions, discFilter, trainerFilter, dateFilter, onlyOpenSpots, search, db]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
-        kicker={locale === 'vi' ? 'LỊCH TẬP TRỰC TIẾP' : 'LIVE GROUP TIMETABLE'}
-        title={locale === 'vi' ? `Lịch lớp nhóm (${filtered.length} buổi)` : `Group Timetable (${filtered.length} sessions)`}
+      <CommercialPhotoHero
+        assetKey="timetableHero"
+        locale={locale}
+        compact
+        kicker={locale === 'vi' ? 'LỊCH TẬP STUDIO HÀNG NGÀY' : 'DAILY STUDIO TIMETABLE'}
+        title={locale === 'vi' ? 'Tìm nhịp tập luyện của riêng bạn.' : 'Find your training rhythm.'}
         subtitle={
           locale === 'vi'
-            ? 'Sức chứa hiển thị phản ánh trực tiếp số lượng thiết bị đạt chuẩn (ví dụ Pilates Reformer tự động giới hạn theo máy đang vận hành).'
-            : 'Capacity shown reflects live operational equipment availability (e.g. Reformer sessions cap automatically if a unit enters maintenance).'
+            ? `Khám phá ${upcomingGroupSessions.length} buổi học sắp tới cùng đội ngũ HLV chuyên môn và sức chứa thực tế tại từng phòng studio.`
+            : `Browse ${upcomingGroupSessions.length} upcoming classes with live coach assignments and real-time studio station capacity.`
         }
         cta={
           <Button variant="solar" onClick={() => navigate(currentAccount ? '/member/explore' : '/trial')}>
             {currentAccount
               ? locale === 'vi'
-                ? 'Vào Cổng Hội viên đặt lịch'
+                ? 'Đặt lịch trong Cổng Hội viên'
                 : 'Book in Member Portal'
               : locale === 'vi'
-                ? 'Đăng ký tập thử'
+                ? 'Đăng ký tập thử miễn phí'
                 : 'Book Free Trial'}
           </Button>
         }
       />
 
       <div className="kinetiq-container-editorial py-10 space-y-6">
-        <Surface className="p-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-            <div className="lg:col-span-2">
-              <label className="text-xs font-medium text-[#17181C] block mb-1.5">
-                {locale === 'vi' ? 'Tìm tên lớp hoặc HLV' : 'Search class or coach'}
-              </label>
-              <SearchField
-                value={search}
-                onChange={(v) => {
-                  setSearch(v);
-                  setPage(1);
-                }}
-                placeholder={locale === 'vi' ? 'Reformer, Yoga, Bảo Ngọc...' : 'Reformer, Yoga, Coach...'}
-              />
-            </div>
-
-            <Select
-              label={locale === 'vi' ? 'Bộ môn' : 'Discipline'}
-              value={discFilter}
-              onChange={(e) => {
-                setDiscFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="ALL">{locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines'}</option>
-              {db.disciplines
-                .filter((d) => d.supportedModes.includes('GROUP_CLASS'))
-                .map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {locale === 'vi' ? d.nameVi : d.nameEn}
-                  </option>
-                ))}
-            </Select>
-
-            <Select
-              label={locale === 'vi' ? 'Ngày tập' : 'Date'}
-              value={dateFilter}
-              onChange={(e) => {
-                setDateFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="ALL">{locale === 'vi' ? `Tất cả ngày (${dateKeys.length})` : `All dates (${dateKeys.length})`}</option>
-              {dateKeys.map((dk) => (
-                <option key={dk} value={dk}>
-                  {dk}
-                </option>
-              ))}
-            </Select>
-
-            <Select
-              label={locale === 'vi' ? 'Huấn luyện viên' : 'Trainer'}
-              value={trainerFilter}
-              onChange={(e) => {
-                setTrainerFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="ALL">{locale === 'vi' ? `Tất cả HLV (${db.trainers.length})` : `All trainers (${db.trainers.length})`}</option>
-              {db.trainers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.fullName}
-                </option>
-              ))}
-            </Select>
-
-            <Button
-              variant="outline"
-              onClick={() => {
-                setSearch('');
-                setDiscFilter('ALL');
-                setTrainerFilter('ALL');
-                setDateFilter('ALL');
-                setOnlyOpenSpots(false);
-                setPage(1);
-              }}
-            >
-              <Filter className="w-3.5 h-3.5" />
-              <span>{locale === 'vi' ? 'Xóa bộ lọc' : 'Reset'}</span>
-            </Button>
-          </div>
-
-          <div className="flex items-center justify-between pt-1">
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-[#17181C] cursor-pointer">
+        <FilterBar
+          activeFilterCount={
+            (search.trim() ? 1 : 0) +
+            (discFilter !== 'ALL' ? 1 : 0) +
+            (dateFilter !== 'ALL' ? 1 : 0) +
+            (trainerFilter !== 'ALL' ? 1 : 0) +
+            (onlyOpenSpots ? 1 : 0)
+          }
+          onResetFilters={() => {
+            setSearch('');
+            setDiscFilter('ALL');
+            setTrainerFilter('ALL');
+            setDateFilter('ALL');
+            setOnlyOpenSpots(false);
+            setPage(1);
+          }}
+          resetLabel={locale === 'vi' ? 'Xóa bộ lọc' : 'Reset'}
+          resultText={`${filtered.length} ${locale === 'vi' ? 'buổi phù hợp' : 'sessions matched'}`}
+          rightSlot={
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#17181C] cursor-pointer px-3 h-10 rounded-[10px] border border-[#E2E4E8] bg-[#F7F8FA] hover:bg-[#F0F1F3]">
               <input
                 type="checkbox"
                 checked={onlyOpenSpots}
@@ -506,13 +470,71 @@ export const TimetablePage: React.FC = () => {
                 }}
                 className="accent-[#17181C]"
               />
-              <span>{locale === 'vi' ? 'Chỉ hiển thị các lớp còn chỗ trống' : 'Open spots only'}</span>
+              <span>{locale === 'vi' ? 'Chỉ còn chỗ' : 'Open spots only'}</span>
             </label>
-            <span className="font-mono-tabular text-xs text-[#686D76]">
-              {filtered.length} {locale === 'vi' ? 'buổi phù hợp' : 'sessions matched'}
-            </span>
-          </div>
-        </Surface>
+          }
+        >
+          <SearchField
+            value={search}
+            onChange={(v) => {
+              setSearch(v);
+              setPage(1);
+            }}
+            placeholder={locale === 'vi' ? 'Tìm lớp hoặc HLV...' : 'Search class or coach...'}
+            className="w-full sm:w-56"
+          />
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Bộ môn' : 'Discipline'}
+            value={discFilter}
+            onChange={(v) => {
+              setDiscFilter(v);
+              setPage(1);
+            }}
+            className="w-full sm:w-44"
+            options={[
+              { value: 'ALL', label: locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines' },
+              ...db.disciplines
+                .filter((d) => d.isActive && d.supportedModes.includes('GROUP_CLASS'))
+                .map((d) => ({
+                  value: d.id,
+                  label: locale === 'vi' ? d.nameVi : d.nameEn,
+                })),
+            ]}
+          />
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Ngày tập' : 'Date'}
+            value={dateFilter}
+            onChange={(v) => {
+              setDateFilter(v);
+              setPage(1);
+            }}
+            className="w-full sm:w-44"
+            options={[
+              {
+                value: 'ALL',
+                label: locale === 'vi' ? `Tất cả ngày (${dateKeys.length})` : `All dates (${dateKeys.length})`,
+              },
+              ...dateKeys.map((dk) => ({ value: dk, label: dk })),
+            ]}
+          />
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Huấn luyện viên' : 'Trainer'}
+            value={trainerFilter}
+            onChange={(v) => {
+              setTrainerFilter(v);
+              setPage(1);
+            }}
+            searchable
+            className="w-full sm:w-52"
+            options={[
+              {
+                value: 'ALL',
+                label: locale === 'vi' ? `Tất cả HLV (${db.trainers.length})` : `All coaches (${db.trainers.length})`,
+              },
+              ...db.trainers.map((t) => ({ value: t.id, label: t.fullName })),
+            ]}
+          />
+        </FilterBar>
 
         {paged.length === 0 ? (
           <EmptyState
@@ -639,21 +661,24 @@ export const TrainersPage: React.FC = () => {
   }, [db.trainers, discFilter, search]);
 
   const totalPages = Math.max(1, Math.ceil(trainers.length / pageSize));
-  const paged = trainers.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = Math.min(page, totalPages);
+  const paged = trainers.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
+      <CommercialPhotoHero
+        assetKey="trainersHero"
+        locale={locale}
         kicker={locale === 'vi' ? 'ĐỘI NGŨ CHUYÊN GIA' : 'COACHING ROSTER'}
         title={
           locale === 'vi'
-            ? `${db.trainers.length} Huấn luyện viên chứng nhận đa bộ môn.`
-            : `${db.trainers.length} Certified Multi-Discipline Coaches.`
+            ? 'Đồng hành bởi những huấn luyện viên tận tâm.'
+            : 'Guided by certified multi-discipline coaches.'
         }
         subtitle={
           locale === 'vi'
-            ? 'Mỗi huấn luyện viên đều có chứng chỉ chuyên môn và khung giờ làm việc đồng bộ với bộ máy kiểm tra xung đột lịch.'
-            : 'Every coach carries discipline certifications and structured availability integrated directly into conflict-free scheduling.'
+            ? `${db.trainers.length} huấn luyện viên được đào tạo chuyên sâu về Strength, Yoga, Pilates Reformer và Shuffle Dance, theo sát kỹ thuật ở từng buổi tập.`
+            : `${db.trainers.length} specialists certified across Strength, Yoga, Pilates Reformer, and Dance, committed to safe progression every session.`
         }
       />
 
@@ -844,17 +869,19 @@ export const PlansPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
-        kicker={locale === 'vi' ? 'BẢNG GIÁ & QUYỀN LỢI GÓI HỘI VIÊN' : 'MEMBERSHIP PLANS'}
+      <CommercialPhotoHero
+        assetKey="plansHero"
+        locale={locale}
+        kicker={locale === 'vi' ? 'GÓI HỘI VIÊN & QUYỀN LỢI' : 'MEMBERSHIP PLANS'}
         title={
           locale === 'vi'
-            ? `${db.plans.length} Gói hội viên minh bạch theo phiên bản — Bảo toàn quyền lợi.`
-            : `${db.plans.length} Versioned Membership Plans — Protected Terms.`
+            ? 'Lựa chọn nhịp độ phù hợp với hành trình của bạn.'
+            : 'Membership designed around how you train.'
         }
         subtitle={
           locale === 'vi'
-            ? 'Mỗi gói bạn mua đều lưu bản chụp phiên bản quyền lợi và chính sách riêng (PlanVersion). Mọi nâng cấp giá hoặc số buổi sau này không làm thay đổi quyền lợi hội viên đã mua.'
-            : 'Every purchase locks an immutable PlanVersion snapshot. Future price or credit revisions never alter existing active memberships.'
+            ? 'Từ thẻ tập Gym tự do linh hoạt đến gói Pilates Reformer hoặc PT 1-1 chuyên biệt — quyền lợi đã chọn luôn được bảo toàn xuyên suốt thời hạn sử dụng.'
+            : 'From open floor memberships to Reformer studios and 1-on-1 coaching, your active plan terms remain protected for the entire term.'
         }
       />
 
@@ -1027,13 +1054,16 @@ export const PublicFacilityPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
-        kicker={locale === 'vi' ? 'KHÔNG GIAN KIẾN TRÚC & THIẾT BỊ' : 'SPATIAL ARCHITECTURE'}
-        title={locale === 'vi' ? 'Khám phá 5 phân khu 3D / 2D thời gian thực.' : 'Explore all 5 training zones in 3D & 2D.'}
+      <CommercialPhotoHero
+        assetKey="facility"
+        locale={locale}
+        compact
+        kicker={locale === 'vi' ? 'KHÔNG GIAN TẬP LUYỆN 850 M²' : '850 SQM ATHLETIC SPACE'}
+        title={locale === 'vi' ? 'Khám phá 5 phân khu trực quan trước khi ghé thăm.' : 'Explore all 5 studios & zones before you visit.'}
         subtitle={
           locale === 'vi'
-            ? 'Tương tác trực tiếp trên mô hình 3D Three.js hoặc mặt bằng 2D để xem tình trạng từng máy Pilates Reformer và lịch lớp hiện tại.'
-            : 'Orbit our live Three.js architectural twin or switch to the 2D floorplan to inspect live machine readiness and session capacity.'
+            ? 'Chuyển đổi linh hoạt giữa mô hình 3D tương tác và mặt bằng 2D để xem từng phòng tập, số lượng máy Pilates Reformer và tình trạng lớp hiện tại.'
+            : 'Orbit our interactive 3D studio tour or switch to the 2D floorplan to preview each training room, Reformer station, and live schedule.'
         }
         cta={
           <Button variant="solar" onClick={() => navigate('/trial')}>
@@ -1057,44 +1087,47 @@ export const TrialPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
+      <CommercialPhotoHero
+        assetKey="pilates"
+        locale={locale}
+        compact
         kicker={locale === 'vi' ? 'TRẢI NGHIỆM MIỄN PHÍ 01 BUỔI' : 'COMPLIMENTARY TRIAL'}
         title={locale === 'vi' ? 'Đăng ký tập thử tại KINETIQ.' : 'Book your first session at KINETIQ.'}
         subtitle={
           locale === 'vi'
-            ? 'Yêu cầu của bạn được ghi nhận ngay vào hệ thống CRM dùng chung của lễ tân để xếp lịch lớp phù hợp trong ngày.'
-            : 'Your submission flows directly into our live Reception CRM so our front-desk team can confirm your trial slot immediately.'
+            ? 'Chọn bộ môn và khung giờ phù hợp — đội ngũ tư vấn KINETIQ sẽ xác nhận lịch đón tiếp và sắp xếp phòng tập cho bạn trong ngày.'
+            : 'Pick your preferred discipline and window — our front-desk concierge will confirm your trial schedule and studio preparation.'
         }
       />
       <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-5 space-y-4">
           <Surface className="p-6 space-y-4">
             <h2 className="font-display font-bold text-lg text-[#17181C]">
-              {locale === 'vi' ? 'Quy trình sau khi gửi đăng ký' : 'What happens next'}
+              {locale === 'vi' ? 'Quy trình đón tiếp khách trải nghiệm' : 'What happens next'}
             </h2>
             <ol className="space-y-3 text-xs text-[#686D76]">
               <li className="flex gap-2.5">
                 <span className="font-mono-tabular font-bold text-[#17181C]">01.</span>
                 <span>
                   {locale === 'vi'
-                    ? 'Hồ sơ Lead ở trạng thái NEW xuất hiện ngay trên bàn làm việc Lễ tân & Quản lý.'
-                    : 'A NEW Lead record appears immediately in Reception and Management CRM.'}
+                    ? 'Yêu cầu đăng ký của bạn được chuyển thẳng đến quầy Lễ tân KINETIQ.'
+                    : 'Your request arrives directly at the KINETIQ Front Desk.'}
                 </span>
               </li>
               <li className="flex gap-2.5">
                 <span className="font-mono-tabular font-bold text-[#17181C]">02.</span>
                 <span>
                   {locale === 'vi'
-                    ? 'Lễ tân liên hệ xác nhận khung giờ và chuyển đổi sang tài khoản Hội viên chính thức.'
-                    : 'Reception schedules your trial and converts your lead cleanly with duplicate prevention.'}
+                    ? 'Lễ tân liên hệ xác nhận khung giờ tập thử và giới thiệu HLV hướng dẫn phù hợp.'
+                    : 'Our concierge confirms your trial time slot and pairs you with a studio coach.'}
                 </span>
               </li>
               <li className="flex gap-2.5">
                 <span className="font-mono-tabular font-bold text-[#17181C]">03.</span>
                 <span>
                   {locale === 'vi'
-                    ? 'Nhận thẻ QR định danh và bắt đầu trải nghiệm đầy đủ 5 phân khu.'
-                    : 'Receive your digital QR pass and explore all 5 disciplines.'}
+                    ? 'Nhận mã QR check-in và trải nghiệm trọn vẹn khu Gym, Yoga, Pilates hoặc Dance.'
+                    : 'Receive your digital pass and experience all 5 training studios.'}
                 </span>
               </li>
             </ol>
@@ -1117,7 +1150,7 @@ export const ContactPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
+      <MinimalPageHeader
         kicker={locale === 'vi' ? 'LIÊN HỆ TRUNG TÂM' : 'CONTACT CENTER'}
         title={db.settings.centerName}
         subtitle={locale === 'vi' ? db.settings.addressVi : db.settings.addressEn}
@@ -1186,92 +1219,92 @@ export const FaqPage: React.FC = () => {
       cat: 'BOOKING',
       qVi: 'Chính sách hủy đặt chỗ và hoàn lượt hoạt động ra sao?',
       qEn: 'How does timely vs late cancellation work?',
-      aVi: `Hủy trước ít nhất ${db.settings.cancellationDeadlineHours} giờ trước giờ lớp bắt đầu được hoàn 100% lượt về CreditBucket. Hủy trong vòng ${db.settings.cancellationDeadlineHours} giờ sẽ khấu trừ 1 lượt theo quy định giữ chỗ công bằng.`,
-      aEn: `Cancelling at least ${db.settings.cancellationDeadlineHours}h prior restores your reserved credit. Late cancellations within ${db.settings.cancellationDeadlineHours}h forfeit the credit.`,
+      aVi: `Hủy trước ít nhất ${db.settings.cancellationDeadlineHours} giờ trước giờ lớp bắt đầu được hoàn 100% lượt về số dư gói của bạn. Hủy trong vòng ${db.settings.cancellationDeadlineHours} giờ cuối sẽ khấu trừ 1 lượt theo quy định giữ chỗ công bằng.`,
+      aEn: `Cancelling at least ${db.settings.cancellationDeadlineHours}h prior restores your reserved credit. Late cancellations within ${db.settings.cancellationDeadlineHours}h forfeit 1 credit per studio policy.`,
     },
     {
       cat: 'BOOKING',
       qVi: 'Khi vào Danh sách chờ (Waitlist), tôi có bị trừ lượt không?',
       qEn: 'Does joining the waitlist deduct credits?',
-      aVi: `Không. Tham gia hàng chờ không khấu trừ hay giữ trước lượt tập. Bạn chỉ bị giữ 1 lượt khi có chỗ trống và bạn bấm Chấp nhận Đề nghị (Offer ${db.settings.waitlistOfferDurationMinutes} phút).`,
-      aEn: `No. Credits are reserved only when you accept an active ${db.settings.waitlistOfferDurationMinutes}-minute Waitlist Offer.`,
+      aVi: `Không. Tham gia hàng chờ không khấu trừ hay giữ trước lượt tập. Bạn chỉ sử dụng 1 lượt khi có chỗ trống và bạn bấm xác nhận lời mời nhận chỗ (trong ${db.settings.waitlistOfferDurationMinutes} phút).`,
+      aEn: `No. Credits are reserved only when you accept an active ${db.settings.waitlistOfferDurationMinutes}-minute spot offer.`,
     },
     {
       cat: 'BOOKING',
-      qVi: 'Điều gì xảy ra nếu tôi bỏ lỡ Offer 30 phút từ Danh sách chờ?',
-      qEn: 'What happens if a 30-minute waitlist offer expires?',
-      aVi: 'Khi quá hạn 30 phút, BookingHold tự động hết hiệu lực và chỗ trống được luân chuyển ngay cho học viên xếp hàng kế tiếp mà không trừ lượt của bạn.',
-      aEn: 'Once the 30-minute hold expires, the system automatically releases the hold and offers the spot to the next queued member with zero penalty.',
+      qVi: `Điều gì xảy ra nếu tôi bỏ lỡ lời mời ${db.settings.waitlistOfferDurationMinutes} phút từ Danh sách chờ?`,
+      qEn: `What happens if a ${db.settings.waitlistOfferDurationMinutes}-minute waitlist offer expires?`,
+      aVi: `Khi quá hạn ${db.settings.waitlistOfferDurationMinutes} phút, suất giữ tạm tự động được giải phóng cho hội viên xếp hàng kế tiếp mà không ảnh hưởng đến lượt tập của bạn.`,
+      aEn: `Once the ${db.settings.waitlistOfferDurationMinutes}-minute hold expires, the system offers the spot to the next queued member with zero penalty.`,
     },
     {
       cat: 'EQUIPMENT',
       qVi: 'Nếu máy Pilates Reformer bảo trì thì sức chứa lớp xử lý thế nào?',
       qEn: 'What happens if a Pilates Reformer enters maintenance?',
-      aVi: 'Sức chứa hiệu dụng (Effective Capacity) được tính theo số máy OPERATIONAL thực tế. Các booking đã đặt sẽ tự động chuyển sang máy dự phòng nếu còn, hoặc Quản lý xử lý hoàn 100% lượt.',
-      aEn: 'Effective capacity recalculates from operational machines; impacted bookings are auto-reassigned to spare units or protected with 100% credit release.',
+      aVi: 'Sức chứa lớp được tính theo đúng số máy đang hoạt động tốt tại studio. Nếu có máy bảo trì, các suất đặt trước sẽ được ưu tiên chuyển sang máy dự phòng còn trống hoặc bảo lưu hoàn đủ lượt cho học viên.',
+      aEn: 'Session capacity reflects live operational machines; affected bookings automatically move to available spare units or receive a full credit restore.',
     },
     {
       cat: 'EQUIPMENT',
-      qVi: 'Tôi có được chọn đúng mã máy Reformer (REF-01..REF-08) không?',
-      qEn: 'How are Reformer stations (REF-01..REF-08) allocated?',
-      aVi: 'Hệ thống tự động khóa chính xác một mã máy OPERATIONAL cho mỗi booking Pilates Reformer và hiển thị rõ mã máy trên vé đặt chỗ của bạn cũng như bản đồ 3D/2D.',
-      aEn: 'Each confirmed Pilates Reformer booking locks an available operational machine code visible on your booking pass and the 3D/2D spatial twin.',
+      qVi: 'Tôi có biết trước máy Reformer nào dành cho mình không?',
+      qEn: 'How are Reformer stations assigned?',
+      aVi: 'Mỗi đặt chỗ Pilates Reformer được gắn cố định một mã máy sẵn sàng phục vụ, hiển thị trực tiếp trên vé lớp của bạn và trên sơ đồ studio.',
+      aEn: 'Each confirmed Pilates Reformer booking reserves a dedicated operational station displayed directly on your class pass and studio map.',
     },
     {
       cat: 'BOOKING',
       qVi: 'Check-in ở lễ tân và Điểm danh lớp của HLV khác nhau thế nào?',
       qEn: 'How do Reception Check-In and Trainer Attendance differ?',
-      aVi: 'Check-in lễ tân (QR/thủ công) xác nhận quyền vào tòa nhà và tính công suất thực tế. Lượt tập lớp nhóm chỉ tiêu thụ (CONSUME) 1 lần duy nhất khi HLV điểm danh Có mặt.',
-      aEn: 'Reception check-in verifies facility entry and occupancy. Group-class credits are consumed exactly once when the trainer marks Present.',
+      aVi: 'Check-in lễ tân xác nhận quyền vào khu tập luyện khi bạn đến. Lượt lớp nhóm chỉ được tính 1 lần duy nhất khi HLV xác nhận Có mặt tại studio.',
+      aEn: 'Reception check-in grants facility entry upon arrival. Group-class credits are settled once when your coach confirms attendance.',
     },
     {
       cat: 'MEMBERSHIP',
-      qVi: 'Nếu trung tâm tăng giá hoặc sửa số buổi của gói tập sau khi tôi mua thì sao?',
+      qVi: 'Nếu trung tâm cập nhật giá hoặc số buổi của gói tập sau khi tôi mua thì sao?',
       qEn: 'What happens if a plan changes price or credits after I buy it?',
-      aVi: 'Quyền lợi của bạn hoàn toàn không thay đổi. Mỗi giao dịch mua khóa chặt một PlanVersion và PolicySnapshot bất biến; thay đổi mới chỉ tạo phiên bản v2 cho khách mua sau.',
-      aEn: 'Your active plan never changes. Every purchase snapshots an immutable PlanVersion & PolicySnapshot; revisions create a new version for future buyers.',
+      aVi: 'Quyền lợi gói bạn đã mua hoàn toàn được giữ nguyên cho đến hết hạn thẻ. Mọi điều chỉnh mới chỉ áp dụng cho lượt đăng ký mới sau thời điểm cập nhật.',
+      aEn: 'Your purchased membership retains its exact original benefits and policies until expiry; revisions only apply to new purchases.',
     },
     {
       cat: 'MEMBERSHIP',
       qVi: 'Tôi có thể giữ đồng thời nhiều gói hội viên khác nhau không?',
       qEn: 'Can I hold multiple active memberships simultaneously?',
-      aVi: 'Có. Ví dụ bạn có thể sở hữu All Access (Gym + Yoga/Dance) đồng thời với Pilates Reformer 8. Khi đặt lớp, hệ thống tự động chọn đúng CreditBucket phù hợp hoặc cho phép bạn chọn nguồn lượt.',
-      aEn: 'Yes. For example, you can hold All Access alongside Pilates Reformer 8. At booking time, the system matches eligible buckets cleanly.',
+      aVi: 'Có. Bạn có thể sở hữu song song gói All Access và gói Pilates Reformer 8. Khi đặt lớp, hệ thống gợi ý đúng gói phù hợp hoặc cho phép bạn chọn nguồn lượt ưu tiên.',
+      aEn: 'Yes. You can hold All Access alongside Pilates Reformer 8, and pick which eligible membership covers each booking.',
     },
     {
       cat: 'MEMBERSHIP',
-      qVi: 'Bảo lưu gói (Freeze) hoạt động như thế nào?',
+      qVi: 'Bảo lưu gói hội viên hoạt động như thế nào?',
       qEn: 'How does membership freeze and resume work?',
-      aVi: 'Khi bảo lưu, các đặt chỗ tương lai thuộc gói đó sẽ được giải phóng để nhường suất. Khi kích hoạt lại, hạn dùng gói và các CreditBucket tự động được cộng thêm đúng số ngày đã bảo lưu.',
-      aEn: 'Freezing pauses the membership and releases future bookings. Resuming automatically extends membership and bucket validity by the frozen days.',
+      aVi: 'Khi tạm bảo lưu, các lịch đặt sắp tới thuộc gói đó sẽ được giải phóng cho người khác. Khi mở lại thẻ, thời hạn sử dụng của gói được cộng bù đúng số ngày bảo lưu hợp lệ.',
+      aEn: 'Freezing pauses the membership and releases upcoming bookings. Resuming automatically extends validity by approved frozen days.',
     },
     {
       cat: 'BILLING',
       qVi: 'Các phương thức thanh toán được hỗ trợ tại KINETIQ là gì?',
       qEn: 'Which payment channels are supported at KINETIQ?',
-      aVi: 'Cổng thanh toán hỗ trợ VietQR chuyển khoản ngân hàng 24/7, Thẻ quốc tế / VNPAY kèm xác thực OTP 3D-Secure, và thu tiền mặt/POS trực tiếp tại quầy lễ tân.',
-      aEn: 'Checkout supports VietQR instant bank transfer, Card/VNPAY with 3DS OTP verification, and front-desk Counter Cash POS.',
+      aVi: 'Hỗ trợ chuyển khoản VietQR, thẻ thanh toán kèm xác thực bảo mật, và thanh toán trực tiếp tại quầy lễ tân.',
+      aEn: 'Supported options include VietQR bank transfer, verified card checkout, and front-desk reception POS.',
     },
     {
       cat: 'BILLING',
-      qVi: 'Thanh toán thất bại có làm phát sinh lượt tập nhầm không?',
-      qEn: 'Can a failed payment accidentally activate credits?',
-      aVi: 'Không. Giao dịch thất bại chỉ ghi nhận Invoice FAILED và Membership ở trạng thái PENDING_PAYMENT, tuyệt đối phát hành 0 CreditBucket.',
-      aEn: 'Never. Declined payments log a FAILED invoice and keep the membership in PENDING_PAYMENT with zero credits issued.',
+      qVi: 'Thanh toán không thành công có bị trừ lượt hay kích hoạt gói nhầm không?',
+      qEn: 'Can a failed payment accidentally activate a membership?',
+      aVi: 'Không. Giao dịch chưa hoàn tất thanh toán sẽ giữ gói ở trạng thái chờ thanh toán và không cấp bất kỳ lượt tập nào.',
+      aEn: 'Never. Declined payments leave the membership pending without issuing any training credits.',
     },
     {
       cat: 'BILLING',
-      qVi: 'Quy định hoàn tiền và phê duyệt kế toán được kiểm soát ra sao?',
-      qEn: 'How are refunds capped and audited?',
-      aVi: 'Kế toán chỉ được hoàn tiền tối đa bằng số tiền thực thu còn lại (Collected - Prior Refunds), bắt buộc có lý do và phê duyệt kèm bản ghi hoàn tiền bất biến.',
-      aEn: 'Refunds are strictly capped at remaining net collected funds, require an explicit reason and approval record, and remain immutable.',
+      qVi: 'Quy định hoàn tiền được kiểm soát ra sao?',
+      qEn: 'How are refunds handled?',
+      aVi: 'Khoản hoàn tiền luôn nằm trong phần giá trị thực thu còn lại của hóa đơn, có ghi nhận lý do rõ ràng và xử lý bởi bộ phận Kế toán.',
+      aEn: 'Refunds are strictly bounded by remaining collected invoice balance with an audited reason recorded by Accounting.',
     },
     {
       cat: 'MEMBERSHIP',
-      qVi: 'Tôi có thể đặt lịch PT 1-1 cùng huấn luyện viên yêu thích không?',
+      qVi: 'Tôi có thể đặt lịch tập 1-1 cùng huấn luyện viên yêu thích không?',
       qEn: 'Can I book private 1-on-1 Personal Training appointments?',
-      aVi: 'Có. Với gói PT-1ON1-10 hoặc PIL-PRO-16, bạn chọn trực tiếp bộ môn, HLV và khung giờ trống; bộ máy xung đột sẽ xác nhận HLV chưa trùng lịch lớp trước khi giữ chỗ.',
-      aEn: 'Yes. With PT-1ON1-10 or PIL-PRO-16, pick your coach and time slot; the conflict engine verifies trainer availability atomically.',
+      aVi: 'Có. Với gói PT 1-1 hoặc Pilates Pro, bạn chọn bộ môn, huấn luyện viên và khung giờ trống phù hợp ngay trong Cổng Hội viên.',
+      aEn: 'Yes. With PT 1-on-1 or Pilates Pro, choose your coach and available time slot directly inside the Member Portal.',
     },
   ];
 
@@ -1289,13 +1322,13 @@ export const FaqPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
+      <MinimalPageHeader
         kicker="FAQ"
         title={locale === 'vi' ? `Câu hỏi thường gặp (${filtered.length})` : `Frequently Asked Questions (${filtered.length})`}
         subtitle={
           locale === 'vi'
-            ? 'Giải đáp đầy đủ quy tắc đặt lịch, sổ cái lượt tập, bảo trì thiết bị, thanh toán và hoàn tiền.'
-            : 'Comprehensive guide to bookings, credit ledgers, equipment readiness, checkout, and refunds.'
+            ? 'Giải đáp chi tiết về đặt lịch, danh sách chờ, bảo lưu gói tập và thanh toán tại KINETIQ.'
+            : 'Clear answers about booking schedules, waitlists, membership freezes, and billing at KINETIQ.'
         }
         cta={
           <Button variant="solar" onClick={() => navigate('/policies')}>
@@ -1374,77 +1407,77 @@ export const PoliciesPage: React.FC = () => {
       num: '01',
       titleVi: 'Quy tắc Đặt chỗ & Mốc Hủy lịch',
       titleEn: 'Reservation & Cancellation Cutoffs',
-      bodyVi: `Mốc hủy đúng hạn là ${db.settings.cancellationDeadlineHours} giờ trước giờ bắt đầu. Hủy trước mốc này giải phóng CreditReservation và hoàn availableCredits. Hủy sau mốc này chuyển sang CANCELLED_LATE và khấu trừ lượt (FORFEIT). Lớp bị trung tâm hủy (CANCELLED_BY_CENTER) luôn hoàn trả 100% lượt và ưu tiên gửi thông báo đến toàn bộ học viên.`,
-      bodyEn: `Timely cancellation cutoff is ${db.settings.cancellationDeadlineHours}h before session start. Earlier cancellations release the reservation back to availableCredits; later cancellations transition to CANCELLED_LATE with credit forfeiture. Center-cancelled sessions always restore 100% credits.`,
+      bodyVi: `Hủy chỗ trước giờ bắt đầu tối thiểu ${db.settings.cancellationDeadlineHours} giờ sẽ được hoàn lại toàn bộ lượt đặt trước. Hủy trễ hơn mốc ${db.settings.cancellationDeadlineHours} giờ sẽ khấu trừ 1 lượt theo quy định giữ chỗ công bằng. Nếu trung tâm điều chỉnh hoặc hủy lớp, 100% lượt được hoàn lại kèm thông báo.`,
+      bodyEn: `Cancellations made at least ${db.settings.cancellationDeadlineHours}h before start restore 100% of reserved credits. Late cancellations forfeit 1 credit. Center-cancelled sessions always restore 100% credits and notify attendees.`,
     },
     {
       num: '02',
-      titleVi: 'Cửa sổ Điểm danh & Chính sách No-show',
-      titleEn: 'Attendance Window & No-Show Finalization',
-      bodyVi: `Cửa sổ điểm danh cho Huấn luyện viên mở trước giờ bắt đầu ${db.settings.attendanceOpenBeforeMinutes} phút. Nếu học viên vắng không báo trước, trạng thái NO_SHOW chỉ được chốt tối thiểu sau giờ bắt đầu ${db.settings.noShowFinalizeAfterMinutes} phút và áp dụng khấu trừ 1 lượt đặt trước.`,
-      bodyEn: `Trainer attendance opens ${db.settings.attendanceOpenBeforeMinutes}m prior to start. Unattended bookings can only be finalized as NO_SHOW at least ${db.settings.noShowFinalizeAfterMinutes}m after start, forfeiting 1 reserved credit.`,
+      titleVi: 'Cửa sổ Điểm danh & Vắng mặt',
+      titleEn: 'Attendance Window & No-Show Policy',
+      bodyVi: `Huấn luyện viên mở điểm danh trước giờ lớp ${db.settings.attendanceOpenBeforeMinutes} phút. Trường hợp học viên vắng không báo trước được chốt tối thiểu sau ${db.settings.noShowFinalizeAfterMinutes} phút kể từ giờ bắt đầu.`,
+      bodyEn: `Coach attendance opens ${db.settings.attendanceOpenBeforeMinutes}m prior to start. Unattended reservations finalize as no-show no earlier than ${db.settings.noShowFinalizeAfterMinutes}m after start.`,
     },
     {
       num: '03',
-      titleVi: 'Bất biến Phiên bản Gói & Bảo lưu Thẻ',
-      titleEn: 'Immutable PlanVersion & Membership Freeze',
-      bodyVi: 'Mỗi gói hội viên khi thanh toán thành công đều lưu bản chụp PlanVersion và PolicySnapshot riêng. Khi bảo lưu (FROZEN), các booking tương lai thuộc gói đó được giải phóng tự động; khi mở lại (RESUME), hạn dùng gói và toàn bộ CreditBucket được gia hạn thêm đúng số ngày bảo lưu.',
-      bodyEn: 'Every paid membership locks an immutable PlanVersion & PolicySnapshot. Freezing releases upcoming bookings; resuming automatically extends membership and bucket validity by frozen days.',
+      titleVi: 'Bảo toàn Quyền lợi Gói & Bảo lưu Thẻ',
+      titleEn: 'Protected Membership Terms & Freeze',
+      bodyVi: 'Quyền lợi và chính sách của gói bạn đã mua được giữ nguyên suốt kỳ hạn. Khi tạm bảo lưu thẻ, lịch đặt tương lai được giải phóng và ngày hết hạn được cộng bù đúng số ngày bảo lưu khi mở lại.',
+      bodyEn: 'Your purchased membership benefits remain protected throughout your term. Freezing releases future reservations, and resuming extends expiration by approved frozen days.',
     },
     {
       num: '04',
-      titleVi: 'Quản trị Sức chứa & Bảo trì Thiết bị Trực tiếp',
-      titleEn: 'Live Equipment Readiness & Capacity Capping',
-      bodyVi: 'Các lớp phụ thuộc máy chuyên dụng (như Pilates Reformer REF-01..REF-08) tính sức chứa hiệu dụng dựa trên tổng số thiết bị OPERATIONAL. Nếu một thiết bị chuyển sang UNDER_MAINTENANCE, hệ thống tự điều chuyển sang máy dự phòng hoặc mở Case để Quản lý giải quyết minh bạch.',
-      bodyEn: 'Equipment-dependent classes calculate effective capacity directly from OPERATIONAL units. Maintenance events trigger spare-unit auto-reassignment or manager impact resolution.',
+      titleVi: 'An toàn Thiết bị & Sức chứa Studio',
+      titleEn: 'Equipment Safety & Studio Capacity',
+      bodyVi: 'Các lớp chuyên biệt (như Pilates Reformer) luôn giới hạn chỗ đúng theo số máy đạt chuẩn an toàn vận hành. Nếu có thiết bị bảo trì, học viên được ưu tiên sắp xếp sang máy dự phòng hoặc hoàn đủ lượt.',
+      bodyEn: 'Equipment-based studio classes automatically match capacity to safety-checked operational units, reassigning spare stations or restoring credits if needed.',
     },
     {
       num: '05',
-      titleVi: 'Thanh toán Điện tử, Hóa đơn & Giới hạn Hoàn tiền',
-      titleEn: 'Checkout Verification & Capped Refunds',
-      bodyVi: 'Gói chỉ chuyển ACTIVE và cấp CreditBucket sau khi cổng thanh toán xác nhận SUCCEEDED. Mọi yêu cầu hoàn tiền đều bị chặn cứng ở mức tiền thực thu còn lại (Collected - Refunded), bắt buộc ghi nhận lý do và mã phê duyệt kế toán.',
-      bodyEn: 'Memberships only activate upon verified SUCCEEDED payment. Refunds are strictly capped at remaining net collected funds with mandatory reason and approval attribution.',
+      titleVi: 'Thanh toán & Chính sách Hoàn tiền',
+      titleEn: 'Billing Verification & Capped Refunds',
+      bodyVi: 'Gói hội viên chỉ kích hoạt và cấp lượt tập sau khi thanh toán hoàn tất. Mọi hoàn tiền đều giới hạn theo phần thực thu còn lại và lưu nhận chứng từ kế toán minh bạch.',
+      bodyEn: 'Memberships activate strictly after confirmed payment. Refunds remain strictly capped within collected net value.',
     },
     {
       num: '06',
-      titleVi: 'Check-in QR Vật lý & Chặn Check-in Trùng lặp',
-      titleEn: 'QR Facility Entry & Duplicate Check-In Guard',
-      bodyVi: 'Hội viên cần có ít nhất một gói ACTIVE còn hạn để Check-in vào khu tập luyện. Hệ thống chặn quét trùng khi đang IN_FACILITY và tách bạch rõ việc vào tòa nhà với việc tiêu thụ lượt lớp nhóm.',
-      bodyEn: 'Entry requires at least one valid ACTIVE membership. Duplicate scans while IN_FACILITY are blocked, and building entry never double-consumes group class credits.',
+      titleVi: 'Check-in Cổng & Quyền Khu vực',
+      titleEn: 'Facility Entry & Zone Access',
+      bodyVi: 'Hội viên cần có thẻ còn hiệu lực khi check-in vào trung tâm. Quét mã vào cổng chỉ ghi nhận hiện diện tại cơ sở và không trừ nhầm lượt lớp nhóm.',
+      bodyEn: 'Entry requires an active membership at check-in time. Front-desk check-in never consumes group-class credits.',
     },
     {
       num: '07',
-      titleVi: 'Quy chuẩn Lịch hẹn Huấn luyện Cá nhân 1-1',
-      titleEn: '1-on-1 Personal Training Scheduling Protocol',
-      bodyVi: 'Mỗi lịch hẹn PT 1-1 kiểm tra đồng thời xung đột lịch dạy của HLV (kể cả khoảng nghỉ vệ sinh/chuyển ca) và số dư lượt APPOINTMENT trong CreditBucket trước khi xác nhận.',
-      bodyEn: 'Private PT appointments validate trainer conflicts (including cleaning buffers) and APPOINTMENT credit balance atomically.',
+      titleVi: 'Đặt lịch Huấn luyện Cá nhân 1-1',
+      titleEn: '1-on-1 Personal Training Appointments',
+      bodyVi: 'Lịch hẹn PT 1-1 kiểm tra đồng thời ca làm việc của HLV và quỹ lượt cá nhân còn hiệu lực trước khi xác nhận lịch.',
+      bodyEn: 'Private PT appointments validate coach schedule availability and valid PT credits together before confirming.',
     },
     {
       num: '08',
-      titleVi: 'Phân quyền RBAC & Cô lập Không gian Vai trò',
-      titleEn: 'RBAC Enforcement & Strict Portal Isolation',
-      bodyVi: 'Mỗi vai trò (Hội viên, Lễ tân, Huấn luyện viên, Kế toán, Quản lý, Quản trị hệ thống) chỉ được phép truy cập cổng nghiệp vụ tương ứng và được kiểm tra quyền ở cả tầng giao diện lẫn Service Gateway.',
-      bodyEn: 'All 7 roles are strictly isolated to their respective workspace portals with dual enforcement across route guards and the Service Gateway.',
+      titleVi: 'Bảo mật Tài khoản & Quyền Riêng tư',
+      titleEn: 'Account Privacy & Access Boundaries',
+      bodyVi: 'Dữ liệu cá nhân, lịch sử thanh toán và hồ sơ tập luyện của hội viên được bảo vệ theo đúng phạm vi vai trò truy cập.',
+      bodyEn: 'Member personal data, invoices, and attendance histories remain strictly scoped to authorized roles.',
     },
   ];
 
   const slaRows = [
     { kVi: 'Mốc hủy lớp hoàn 100% lượt', kEn: 'Timely Cancellation Cutoff', v: `≥ ${db.settings.cancellationDeadlineHours} giờ / hours` },
-    { kVi: 'Thời hạn xác nhận Offer Danh sách chờ', kEn: 'Waitlist Offer Window', v: `${db.settings.waitlistOfferDurationMinutes} phút / minutes` },
-    { kVi: 'Mở cửa sổ điểm danh trước giờ lớp', kEn: 'Attendance Window Open', v: `-${db.settings.attendanceOpenBeforeMinutes} phút / minutes` },
-    { kVi: 'Mốc tối thiểu chốt No-show sau giờ bắt đầu', kEn: 'No-Show Finalize Grace', v: `+${db.settings.noShowFinalizeAfterMinutes} phút / minutes` },
-    { kVi: 'Giờ mở cửa tổ hợp KINETIQ', kEn: 'Facility Operating Hours', v: `${db.settings.openHour} – ${db.settings.closeHour} (${db.settings.timezone})` },
+    { kVi: 'Thời hạn xác nhận lời mời Danh sách chờ', kEn: 'Waitlist Offer Window', v: `${db.settings.waitlistOfferDurationMinutes} phút / minutes` },
+    { kVi: 'Mở điểm danh trước giờ lớp', kEn: 'Attendance Window Open', v: `-${db.settings.attendanceOpenBeforeMinutes} phút / minutes` },
+    { kVi: 'Mốc tối thiểu chốt vắng mặt sau giờ bắt đầu', kEn: 'No-Show Finalize Grace', v: `+${db.settings.noShowFinalizeAfterMinutes} phút / minutes` },
+    { kVi: 'Giờ mở cửa tổ hợp KINETIQ', kEn: 'Facility Operating Hours', v: `${db.settings.openHour} – ${db.settings.closeHour}` },
   ];
 
   return (
     <div className="bg-[#F7F8FA]">
-      <PageHero
+      <MinimalPageHeader
         kicker={locale === 'vi' ? 'CHÍNH SÁCH & QUY ĐỊNH TRUNG TÂM' : 'CENTER POLICIES & SLA'}
-        title={locale === 'vi' ? '8 Nhóm Quy định Vận hành & Cam kết SLA' : '8 Core Operational Policies & SLA Commitments'}
+        title={locale === 'vi' ? 'Quy định Vận hành & Cam kết Trải nghiệm' : 'Operational Policies & Service Standards'}
         subtitle={
           locale === 'vi'
-            ? 'Áp dụng nhất quán trên toàn bộ hệ thống KINETIQ từ Cổng hội viên đến Bàn lễ tân, Kế toán và Quản lý.'
-            : 'Enforced identically across Member Portal, Front Desk, Finance, Trainer, and Management boundaries.'
+            ? 'Áp dụng thống nhất trên toàn bộ trung tâm KINETIQ nhằm bảo vệ sự công bằng và chất lượng từng buổi tập.'
+            : 'Applied consistently across KINETIQ to ensure fairness, studio readiness, and clear member rights.'
         }
       />
 
@@ -1452,7 +1485,7 @@ export const PoliciesPage: React.FC = () => {
         <Surface className="overflow-hidden">
           <div className="px-5 py-4 border-b border-[#E9EAEE] bg-white">
             <h2 className="font-display font-bold text-base text-[#17181C]">
-              {locale === 'vi' ? 'Bảng Tham số Quy tắc Đang Áp dụng (Live Settings)' : 'Active System Policy Parameters'}
+              {locale === 'vi' ? 'Quy tắc & Khung giờ Áp dụng Hiện hành' : 'Current Center Policy & Hours'}
             </h2>
           </div>
           <div className="divide-y divide-[#E9EAEE]">

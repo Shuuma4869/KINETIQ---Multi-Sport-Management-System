@@ -19,6 +19,7 @@ import {
 } from '../../domains/shared/time';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
+import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
   Dialog,
@@ -191,105 +192,124 @@ export const ScheduleCalendarPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-            {locale === 'vi' ? 'Lịch trình đa tài nguyên & Kiểm tra xung đột' : 'Multi-Resource Scheduling'}
-          </h1>
-          <p className="text-xs text-[#686D76]">
-            {locale === 'vi'
-              ? 'Kiểm tra đồng thời: Phòng tập + Thời gian dọn phòng + Bằng cấp & Giờ làm HLV + Thiết bị khả dụng.'
-              : 'Atomic conflict engine checks Room + Cleaning Buffer + Trainer Qualification & Shift + Equipment.'}
-          </p>
-        </div>
+      <PageHeader
+        overline="MULTI-RESOURCE SCHEDULING"
+        title={locale === 'vi' ? 'Lịch trình đa tài nguyên & Kiểm tra xung đột' : 'Multi-Resource Scheduling'}
+        subtitle={
+          locale === 'vi'
+            ? 'Kiểm tra đồng thời phòng tập, thời gian dọn phòng, bằng cấp & ca làm HLV và thiết bị khả dụng.'
+            : 'Conflict validation checks room capacity, cleaning buffers, trainer qualifications, shifts, and equipment.'
+        }
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setSeriesOpen(true)}>
+              {locale === 'vi' ? '+ Tạo chuỗi định kỳ' : '+ Recurring Series'}
+            </Button>
+            <Button variant="solar" onClick={() => setCreateOpen(true)}>
+              {locale === 'vi' ? '+ Tạo buổi tập mới' : '+ New Session'}
+            </Button>
+          </>
+        }
+      />
 
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setSeriesOpen(true)}>
-            {locale === 'vi' ? '+ Tạo chuỗi định kỳ' : '+ Recurring Series'}
-          </Button>
-          <Button variant="solar" onClick={() => setCreateOpen(true)}>
-            {locale === 'vi' ? '+ Tạo buổi tập mới' : '+ New Session'}
-          </Button>
-        </div>
-      </div>
-
-      <Surface className="p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2.5">
-          <SearchField
-            value={search}
-            onChange={(val) => {
-              setSearch(val);
-              setPage(1);
-            }}
-            placeholder={locale === 'vi' ? 'Tìm lớp, ID, HLV...' : 'Search session, ID, trainer...'}
-            className="w-56"
-          />
-          <Select
-            value={discFilter}
-            onChange={(e) => {
-              setDiscFilter(e.target.value);
-              setPage(1);
-            }}
-            className="w-44"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines'}</option>
-            {db.disciplines.map((d) => (
-              <option key={d.id} value={d.id}>
-                {locale === 'vi' ? d.nameVi : d.nameEn}
-              </option>
-            ))}
-          </Select>
-          <Select
-            value={areaFilter}
-            onChange={(e) => {
-              setAreaFilter(e.target.value);
-              setPage(1);
-            }}
-            className="w-44"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả khu vực' : 'All rooms/areas'}</option>
-            {db.areas.map((a) => (
-              <option key={a.id} value={a.id}>
-                {locale === 'vi' ? a.nameVi : a.nameEn}
-              </option>
-            ))}
-          </Select>
-          <Select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="w-36"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả TT' : 'All status'}</option>
-            <option value="PUBLISHED">PUBLISHED</option>
-            <option value="COMPLETED">COMPLETED</option>
-            <option value="CANCELLED">CANCELLED</option>
-          </Select>
-        </div>
-
-        <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
-          <button
-            type="button"
-            onClick={() => setViewMode('LIST')}
-            className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
-              viewMode === 'LIST' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
-            }`}
-          >
-            {locale === 'vi' ? 'Danh sách / Agenda' : 'Agenda List'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('WEEK')}
-            className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
-              viewMode === 'WEEK' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
-            }`}
-          >
-            {locale === 'vi' ? 'Lưới khu vực' : 'Zone Matrix'}
-          </button>
-        </div>
-      </Surface>
+      <FilterBar
+        activeFilterCount={
+          (search.trim() ? 1 : 0) +
+          (discFilter !== 'ALL' ? 1 : 0) +
+          (areaFilter !== 'ALL' ? 1 : 0) +
+          (statusFilter !== 'ALL' ? 1 : 0)
+        }
+        onResetFilters={() => {
+          setSearch('');
+          setDiscFilter('ALL');
+          setAreaFilter('ALL');
+          setStatusFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={
+          locale === 'vi' ? `${sessions.length} / ${db.sessions.length} buổi` : `${sessions.length} / ${db.sessions.length}`
+        }
+        rightSlot={
+          <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
+            <button
+              type="button"
+              onClick={() => setViewMode('LIST')}
+              className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                viewMode === 'LIST' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+              }`}
+            >
+              {locale === 'vi' ? 'Danh sách / Agenda' : 'Agenda List'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('WEEK')}
+              className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                viewMode === 'WEEK' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+              }`}
+            >
+              {locale === 'vi' ? 'Lưới khu vực' : 'Zone Matrix'}
+            </button>
+          </div>
+        }
+      >
+        <SearchField
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder={locale === 'vi' ? 'Tìm lớp, ID, HLV...' : 'Search session, ID, trainer...'}
+          className="w-full sm:w-44"
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc theo bộ môn' : 'Filter by discipline'}
+          value={discFilter}
+          onChange={(v) => {
+            setDiscFilter(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-40"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Mọi bộ môn' : 'All disciplines' },
+            ...db.disciplines.map((d) => ({
+              value: d.id,
+              label: locale === 'vi' ? d.nameVi : d.nameEn,
+            })),
+          ]}
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc theo khu vực' : 'Filter by area'}
+          value={areaFilter}
+          onChange={(v) => {
+            setAreaFilter(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-44"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Mọi khu vực' : 'All rooms/areas' },
+            ...db.areas.map((a) => ({
+              value: a.id,
+              label: locale === 'vi' ? a.nameVi : a.nameEn,
+            })),
+          ]}
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc theo trạng thái' : 'Filter by status'}
+          value={statusFilter}
+          onChange={(v) => {
+            setStatusFilter(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-40"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Mọi trạng thái' : 'All statuses' },
+            { value: 'PUBLISHED', label: 'PUBLISHED' },
+            { value: 'COMPLETED', label: 'COMPLETED' },
+            { value: 'CANCELLED', label: 'CANCELLED' },
+          ]}
+        />
+      </FilterBar>
 
       {viewMode === 'LIST' ? (
         pagedSessions.length === 0 ? (
@@ -946,38 +966,51 @@ export const BookingsManagementPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-          {locale === 'vi' ? `Quản lý Đặt chỗ (${db.bookings.length})` : `Bookings (${db.bookings.length})`}
-        </h1>
-        <div className="flex flex-wrap gap-2">
-          <SearchField
-            value={search}
-            onChange={(val) => {
-              setSearch(val);
-              setPage(1);
-            }}
-            placeholder={locale === 'vi' ? 'Tìm hội viên, mã KNTQ, lớp...' : 'Search member, KNTQ, class...'}
-            className="w-60"
-          />
-          <Select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="w-48"
-          >
-            <option value="ALL">ALL</option>
-            <option value="CONFIRMED">CONFIRMED</option>
-            <option value="ATTENDED">ATTENDED</option>
-            <option value="NO_SHOW">NO_SHOW</option>
-            <option value="CANCELLED_TIMELY">CANCELLED_TIMELY</option>
-            <option value="CANCELLED_LATE">CANCELLED_LATE</option>
-            <option value="CANCELLED_BY_CENTER">CANCELLED_BY_CENTER</option>
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        overline="BOOKINGS & RESERVATIONS"
+        title={locale === 'vi' ? `Quản lý Đặt chỗ (${db.bookings.length})` : `Bookings (${db.bookings.length})`}
+      />
+
+      <FilterBar
+        activeFilterCount={(search.trim() ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0)}
+        onResetFilters={() => {
+          setSearch('');
+          setStatusFilter('ALL');
+          setPage(1);
+        }}
+        resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
+        resultText={
+          locale === 'vi' ? `${rows.length} / ${db.bookings.length} lượt đặt` : `${rows.length} / ${db.bookings.length}`
+        }
+      >
+        <SearchField
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder={locale === 'vi' ? 'Tìm hội viên, mã KNTQ, lớp...' : 'Search member, KNTQ, class...'}
+          className="flex-1 min-w-[220px]"
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Trạng thái đặt chỗ' : 'Booking Status'}
+          value={statusFilter}
+          onChange={(v) => {
+            setStatusFilter(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-52"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
+            { value: 'CONFIRMED', label: 'CONFIRMED' },
+            { value: 'ATTENDED', label: 'ATTENDED' },
+            { value: 'NO_SHOW', label: 'NO_SHOW' },
+            { value: 'CANCELLED_TIMELY', label: 'CANCELLED_TIMELY' },
+            { value: 'CANCELLED_LATE', label: 'CANCELLED_LATE' },
+            { value: 'CANCELLED_BY_CENTER', label: 'CANCELLED_BY_CENTER' },
+          ]}
+        />
+      </FilterBar>
 
       <Surface className="overflow-hidden">
         <div className="overflow-x-auto">

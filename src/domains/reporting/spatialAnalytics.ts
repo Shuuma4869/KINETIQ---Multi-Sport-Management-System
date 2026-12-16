@@ -3,6 +3,7 @@ import { getVnDateKey, parseMs } from '../shared/time';
 import { KinetiqDatabaseState, TrainingArea } from '../shared/types';
 
 export type SpatialOverlayMode =
+  | 'STANDARD'
   | 'PHYSICAL_OCCUPANCY'
   | 'BOOKING_UTILIZATION'
   | 'EQUIPMENT_AVAILABILITY'
@@ -35,6 +36,28 @@ export function computeSpatialAreaMetrics(
   const nowIso = state.demoClockIso;
   const nowMs = parseMs(nowIso);
   const todayKey = getVnDateKey(nowIso);
+
+  if (mode === 'STANDARD') {
+    const cap = Math.max(0, area.capacity);
+    return {
+      areaId: area.id,
+      areaCode: area.code,
+      numerator: area.areaSqm,
+      denominator: cap,
+      ratioPercent: 0,
+      hasData: true,
+      calculatedAtIso: nowIso,
+      colorHex: area.spatial3D.color || '#F7F8FA',
+      statusLabelVi: `${area.areaSqm} m² · Tối đa ${cap} học viên`,
+      statusLabelEn: `${area.areaSqm} sqm · Max ${cap} athletes`,
+      detailVi: area.exclusiveForGroupClass
+        ? 'Studio chuyên biệt có lớp kính cách âm và kiểm soát suất theo lớp.'
+        : 'Không gian tập luyện mở theo giờ hoạt động của trung tâm.',
+      detailEn: area.exclusiveForGroupClass
+        ? 'Acoustic glass-walled studio with capacity-managed classes.'
+        : 'Open architectural training zone within facility operating hours.',
+    };
+  }
 
   if (mode === 'PHYSICAL_OCCUPANCY') {
     const activeZoneEntries = state.zoneAccesses.filter(
