@@ -348,6 +348,8 @@ export interface Lead {
   status: LeadStatus;
   source: 'WEBSITE_TRIAL' | 'WALK_IN' | 'PHONE' | 'REFERRAL';
   trialSessionId?: string;
+  trialScheduledAt?: string;
+  trialAssignedTrainerId?: string;
   convertedMemberId?: string;
   assignedStaffId?: string;
   createdAt: string;
@@ -706,6 +708,8 @@ export interface CenterSettings {
   attendanceOpenBeforeMinutes: number;
   noShowFinalizeAfterMinutes: number;
   cleaningBufferDefaultMinutes: number;
+  contactEmail?: string;
+  contactPhone?: string;
 }
 
 export type PersistenceStatus =

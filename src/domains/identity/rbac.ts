@@ -21,6 +21,7 @@ export type Capability =
   | 'VIEW_FINANCE'
   | 'PROCESS_REFUND'
   | 'APPROVE_REFUND'
+  | 'MANAGE_CENTER_SETTINGS'
   | 'MANAGE_SYSTEM'
   | 'CONTROL_DEMO_CLOCK';
 
@@ -67,6 +68,7 @@ export const ROLE_CAPABILITIES: Record<Role, Capability[]> = {
     'VIEW_FINANCE',
     'PROCESS_REFUND',
     'APPROVE_REFUND',
+    'MANAGE_CENTER_SETTINGS',
     'CONTROL_DEMO_CLOCK',
   ],
   SYSTEM_ADMIN: [
@@ -87,6 +89,7 @@ export const ROLE_CAPABILITIES: Record<Role, Capability[]> = {
     'VIEW_FINANCE',
     'PROCESS_REFUND',
     'APPROVE_REFUND',
+    'MANAGE_CENTER_SETTINGS',
     'MANAGE_SYSTEM',
     'CONTROL_DEMO_CLOCK',
   ],
