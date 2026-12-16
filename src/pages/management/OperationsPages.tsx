@@ -6,12 +6,15 @@ import {
 } from '../../domains/scheduling/conflicts';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import {
+  addDaysIso,
   addMinutesIso,
   buildVnIso,
   formatDisplayDate,
   formatDisplayDateTime,
   formatDisplayTime,
   getVnDateKey,
+  getVnDayOfWeek,
+  getVnTimeHm,
   parseMs,
 } from '../../domains/shared/time';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
@@ -61,7 +64,7 @@ export const ScheduleCalendarPage: React.FC = () => {
 
   // Recurring Series Form
   const [weeksCount, setWeeksCount] = useState('4');
-  const [weekday, setWeekday] = useState('2');
+  const [weekdays, setWeekdays] = useState<number[]>([2, 4]);
 
   const selectedSrv = db.services.find((s) => s.id === srvId) ?? db.services[0];
   const candidateStart = buildVnIso(dateStr, timeStr);
@@ -79,6 +82,34 @@ export const ScheduleCalendarPage: React.FC = () => {
       requiredEquipmentType: selectedSrv.requiresEquipmentType,
     });
   }, [db, selectedSrv, areaId, trainerId, candidateStart, candidateEnd]);
+
+  const seriesPreview = useMemo(() => {
+    const weeks = Math.max(1, Math.min(12, Number(weeksCount) || 1));
+    const totalDays = weeks * 7;
+    const out: Array<{ dateKey: string; startIso: string; conflict: string | null }> = [];
+    for (let offset = 0; offset < totalDays && out.length < 24; offset += 1) {
+      const iso = addDaysIso(buildVnIso(dateStr, timeStr), offset);
+      const dow = getVnDayOfWeek(iso);
+      if (!weekdays.includes(dow)) continue;
+      const endIso = addMinutesIso(iso, selectedSrv.durationMinutes);
+      const chk = checkScheduleConflicts(db, {
+        disciplineId: selectedSrv.disciplineId,
+        areaId,
+        trainerId,
+        startTime: iso,
+        endTime: endIso,
+        cleaningBufferMinutes: selectedSrv.cleaningBufferMinutes,
+        configuredCapacity: selectedSrv.defaultCapacity,
+        requiredEquipmentType: selectedSrv.requiresEquipmentType,
+      });
+      out.push({
+        dateKey: getVnDateKey(iso),
+        startIso: iso,
+        conflict: chk.hasConflict ? chk.conflicts[0][locale === 'vi' ? 'messageVi' : 'messageEn'] : null,
+      });
+    }
+    return out;
+  }, [areaId, dateStr, db, locale, selectedSrv, timeStr, trainerId, weekdays, weeksCount]);
 
   const sessions = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -131,12 +162,16 @@ export const ScheduleCalendarPage: React.FC = () => {
   const handleCreateSeries = (e: React.FormEvent) => {
     e.preventDefault();
     setErrMsg(null);
+    if (weekdays.length === 0) {
+      setErrMsg(locale === 'vi' ? 'Vui lòng chọn ít nhất 1 thứ trong tuần.' : 'Select at least one weekday.');
+      return;
+    }
     try {
       const res = serviceGateway.createRecurringSeries(account, {
         serviceId: srvId,
         areaId,
         trainerId,
-        weekdays: [Number(weekday)],
+        weekdays,
         startTimeLocal: timeStr,
         effectiveFromDate: dateStr,
         weeksCount: Number(weeksCount),
@@ -442,18 +477,66 @@ export const ScheduleCalendarPage: React.FC = () => {
               </option>
             ))}
           </Select>
-          <div className="grid grid-cols-3 gap-3">
-            <Select label={locale === 'vi' ? 'Thứ trong tuần' : 'Weekday'} value={weekday} onChange={(e) => setWeekday(e.target.value)}>
-              <option value="1">Mon / T2</option>
-              <option value="2">Tue / T3</option>
-              <option value="3">Wed / T4</option>
-              <option value="4">Thu / T5</option>
-              <option value="5">Fri / T6</option>
-              <option value="6">Sat / T7</option>
-            </Select>
-            <Input label={locale === 'vi' ? 'Giờ' : 'Time'} type="time" value={timeStr} onChange={(e) => setTimeStr(e.target.value)} />
-            <Input label={locale === 'vi' ? 'Số tuần' : 'Weeks'} type="number" value={weeksCount} onChange={(e) => setWeeksCount(e.target.value)} />
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-[#4C5057]">
+              {locale === 'vi' ? 'Chọn các thứ trong tuần' : 'Recurring Weekdays'}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { val: 1, label: 'T2 / Mon' },
+                { val: 2, label: 'T3 / Tue' },
+                { val: 3, label: 'T4 / Wed' },
+                { val: 4, label: 'T5 / Thu' },
+                { val: 5, label: 'T6 / Fri' },
+                { val: 6, label: 'T7 / Sat' },
+                { val: 0, label: 'CN / Sun' },
+              ].map((d) => {
+                const active = weekdays.includes(d.val);
+                return (
+                  <button
+                    key={d.val}
+                    type="button"
+                    onClick={() =>
+                      setWeekdays((prev) =>
+                        prev.includes(d.val) ? prev.filter((x) => x !== d.val) : [...prev, d.val],
+                      )
+                    }
+                    className={`px-2.5 py-1.5 rounded-[8px] text-xs font-semibold border cursor-pointer ${
+                      active
+                        ? 'bg-[#17181C] text-white border-[#17181C]'
+                        : 'bg-white text-[#4C5057] border-[#E2E4E8]'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+          <div className="grid grid-cols-3 gap-3">
+            <Input label={locale === 'vi' ? 'Từ ngày' : 'Start Date'} type="date" value={dateStr} onChange={(e) => setDateStr(e.target.value)} />
+            <Input label={locale === 'vi' ? 'Giờ' : 'Time'} type="time" value={timeStr} onChange={(e) => setTimeStr(e.target.value)} />
+            <Input label={locale === 'vi' ? 'Số tuần' : 'Weeks'} type="number" min={1} max={12} value={weeksCount} onChange={(e) => setWeeksCount(e.target.value)} />
+          </div>
+          {seriesPreview.length > 0 && (
+            <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-1.5 text-xs">
+              <p className="font-semibold text-[#17181C]">
+                {locale === 'vi'
+                  ? `Xem trước ${seriesPreview.length} buổi (${seriesPreview.filter((x) => x.conflict).length} buổi có xung đột sẽ bỏ qua)`
+                  : `Preview ${seriesPreview.length} occurrences (${seriesPreview.filter((x) => x.conflict).length} conflicts)`}
+              </p>
+              <div className="max-h-28 overflow-y-auto space-y-1 font-mono-tabular text-[11px]">
+                {seriesPreview.map((occ) => (
+                  <div key={occ.startIso} className="flex items-center justify-between gap-2">
+                    <span>{occ.dateKey} {timeStr}</span>
+                    <span className={occ.conflict ? 'text-[#B42318]' : 'text-[#15803D]'}>
+                      {occ.conflict ?? 'OK'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setSeriesOpen(false)}>
               {locale === 'vi' ? 'Hủy' : 'Cancel'}
@@ -480,8 +563,33 @@ export const SessionDetailPage: React.FC = () => {
 
   const session = db.sessions.find((s) => s.id === id);
   const [newTrainerId, setNewTrainerId] = useState(session?.trainerId ?? 'trn_01');
+  const [newAreaId, setNewAreaId] = useState(session?.areaId ?? 'area_pilates');
+  const [newDateStr, setNewDateStr] = useState(session ? getVnDateKey(session.startTime) : '');
+  const [newTimeStr, setNewTimeStr] = useState(session ? getVnTimeHm(session.startTime) : '');
+  const [applyToFutureInSeries, setApplyToFutureInSeries] = useState(false);
+  const [confirmAffected, setConfirmAffected] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+
+  const proposedStartIso =
+    session && newDateStr && newTimeStr
+      ? buildVnIso(newDateStr, newTimeStr)
+      : (session?.startTime ?? '');
+  const dbStateRev = db.bookings.length + db.bookingHolds.length + db.sessions.length;
+  const impactPreview = useMemo(() => {
+    if (!session) return null;
+    void dbStateRev;
+    try {
+      return serviceGateway.previewSessionModificationImpact(session.id, {
+        trainerId: newTrainerId,
+        areaId: newAreaId,
+        startTime: proposedStartIso !== session.startTime ? proposedStartIso : undefined,
+        applyToFutureInSeries,
+      });
+    } catch {
+      return null;
+    }
+  }, [applyToFutureInSeries, dbStateRev, newAreaId, newTrainerId, proposedStartIso, session]);
 
   if (!session) return <EmptyState title="Session not found" />;
 
@@ -525,13 +633,15 @@ export const SessionDetailPage: React.FC = () => {
 
         {errMsg && <ErrorState message={errMsg} />}
 
-        <div className="pt-4 border-t border-[#E9EAEE] flex flex-wrap items-end justify-between gap-4">
-          <div className="flex items-end gap-2">
+        <div className="pt-4 border-t border-[#E9EAEE] space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 items-end">
             <Select
-              label={locale === 'vi' ? 'Đổi HLV phụ trách' : 'Substitute Trainer'}
+              label={locale === 'vi' ? 'Đổi HLV phụ trách' : 'Trainer'}
               value={newTrainerId}
-              onChange={(e) => setNewTrainerId(e.target.value)}
-              className="w-60"
+              onChange={(e) => {
+                setNewTrainerId(e.target.value);
+                setConfirmAffected(false);
+              }}
             >
               {db.trainers
                 .filter((t) => t.qualifiedDisciplineIds.includes(session.disciplineId))
@@ -541,35 +651,118 @@ export const SessionDetailPage: React.FC = () => {
                   </option>
                 ))}
             </Select>
+            <Select
+              label={locale === 'vi' ? 'Đổi Phòng / Khu' : 'Area'}
+              value={newAreaId}
+              onChange={(e) => {
+                setNewAreaId(e.target.value);
+                setConfirmAffected(false);
+              }}
+            >
+              {db.areas.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {locale === 'vi' ? a.nameVi : a.nameEn}
+                </option>
+              ))}
+            </Select>
+            <Input
+              label={locale === 'vi' ? 'Ngày bắt đầu' : 'Start Date'}
+              type="date"
+              value={newDateStr}
+              onChange={(e) => {
+                setNewDateStr(e.target.value);
+                setConfirmAffected(false);
+              }}
+            />
+            <Input
+              label={locale === 'vi' ? 'Giờ bắt đầu' : 'Start Time'}
+              type="time"
+              value={newTimeStr}
+              onChange={(e) => {
+                setNewTimeStr(e.target.value);
+                setConfirmAffected(false);
+              }}
+            />
+          </div>
+
+          {impactPreview && (
+            <div className="p-3.5 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold text-[#17181C]">
+                  {locale === 'vi'
+                    ? `Xem trước tác động (${impactPreview.targetSessionsCount} buổi · ${impactPreview.affectedBookingsCount} booking · ${impactPreview.affectedHoldsCount} offer giữ chỗ)`
+                    : `Impact Preview (${impactPreview.targetSessionsCount} session(s) · ${impactPreview.affectedBookingsCount} booking(s) · ${impactPreview.affectedHoldsCount} hold(s))`}
+                </p>
+                {session.seriesId && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={applyToFutureInSeries}
+                      onChange={(e) => setApplyToFutureInSeries(e.target.checked)}
+                    />
+                    <span>{locale === 'vi' ? 'Áp dụng các buổi tiếp theo trong chuỗi' : 'Apply to future sessions in series'}</span>
+                  </label>
+                )}
+              </div>
+              {impactPreview.conflicts.length > 0 && (
+                <p className="text-[#B42318] font-medium">
+                  {impactPreview.conflicts.join(' | ')}
+                </p>
+              )}
+              {impactPreview.requiresConfirmation && (
+                <label className="flex items-center gap-2 text-[#17181C] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmAffected}
+                    onChange={(e) => setConfirmAffected(e.target.checked)}
+                  />
+                  <span>
+                    {locale === 'vi'
+                      ? 'Tôi xác nhận thay đổi này sẽ thông báo tới toàn bộ học viên bị ảnh hưởng.'
+                      : 'I confirm notifying all affected confirmed bookings and offer holders.'}
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <Button
               size="sm"
-              variant="outline"
+              variant="carbon"
+              disabled={
+                Boolean(impactPreview?.conflicts.length) ||
+                (Boolean(impactPreview?.requiresConfirmation) && !confirmAffected)
+              }
               onClick={() => {
                 setErrMsg(null);
                 try {
                   serviceGateway.updateSessionWithScope(account, session.id, {
                     trainerId: newTrainerId,
-                    confirmAffectedMembers: true,
+                    areaId: newAreaId,
+                    startTime: proposedStartIso !== session.startTime ? proposedStartIso : undefined,
+                    applyToFutureInSeries,
+                    confirmAffectedMembers: confirmAffected,
                   });
-                  pushToast({ kind: 'success', title: locale === 'vi' ? 'Đã đổi HLV & thông báo học viên' : 'Trainer updated' });
+                  pushToast({ kind: 'success', title: locale === 'vi' ? 'Đã cập nhật buổi tập & gửi thông báo' : 'Session updated' });
                 } catch (err) {
                   setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
                 }
               }}
             >
-              {locale === 'vi' ? 'Cập nhật HLV' : 'Update Coach'}
+              {locale === 'vi' ? 'Lưu thay đổi buổi tập' : 'Apply Session Update'}
             </Button>
-          </div>
 
-          {session.status === 'PUBLISHED' && (
-            <Button
-              size="sm"
-              variant="danger"
-              onClick={() => setConfirmCancelOpen(true)}
-            >
-              {locale === 'vi' ? 'Hủy lớp (Hoàn 100% lượt)' : 'Cancel Session (Restore Credits)'}
-            </Button>
-          )}
+            {session.status === 'PUBLISHED' && (
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => setConfirmCancelOpen(true)}
+              >
+                {locale === 'vi' ? 'Hủy lớp (Hoàn 100% lượt)' : 'Cancel Session (Restore Credits)'}
+              </Button>
+            )}
+          </div>
         </div>
       </Surface>
 
@@ -631,7 +824,57 @@ export const SessionDetailPage: React.FC = () => {
                       {bk.attendanceStatus}
                     </p>
                   </div>
-                  <StatusBadge status={bk.status} locale={locale} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={bk.status} locale={locale} />
+                    {(bk.status === 'NO_SHOW' || bk.status === 'EXCUSED_ABSENCE') && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          try {
+                            serviceGateway.correctBookingAttendance(
+                              account,
+                              bk.id,
+                              'PRESENT',
+                              locale === 'vi' ? 'Quản lý hiệu chỉnh điểm danh có kiểm toán' : 'Manager auditable correction',
+                            );
+                            pushToast({ kind: 'info', title: locale === 'vi' ? 'Đã hiệu chỉnh → Có mặt' : 'Corrected → Present' });
+                          } catch (err) {
+                            pushToast({
+                              kind: 'error',
+                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                            });
+                          }
+                        }}
+                      >
+                        {locale === 'vi' ? 'Hiệu chỉnh: Có mặt' : 'Correct → Present'}
+                      </Button>
+                    )}
+                    {bk.status === 'ATTENDED' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          try {
+                            serviceGateway.correctBookingAttendance(
+                              account,
+                              bk.id,
+                              'EXCUSED_ABSENCE',
+                              locale === 'vi' ? 'Quản lý hiệu chỉnh điểm danh có kiểm toán' : 'Manager auditable correction',
+                            );
+                            pushToast({ kind: 'info', title: locale === 'vi' ? 'Đã hiệu chỉnh → Có phép' : 'Corrected → Excused' });
+                          } catch (err) {
+                            pushToast({
+                              kind: 'error',
+                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                            });
+                          }
+                        }}
+                      >
+                        {locale === 'vi' ? 'Hiệu chỉnh: Có phép' : 'Correct → Excused'}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -1174,31 +1417,56 @@ export const MaintenanceImpactPage: React.FC = () => {
                   <p className="font-semibold text-[#17181C]">
                     {ses ? (locale === 'vi' ? ses.titleVi : ses.titleEn) : c.sessionId}
                   </p>
-                  <p className="font-mono-tabular text-[#686D76]">
-                    Cap: {c.previousEffectiveCapacity} → {c.newEffectiveCapacity} · Auto-reassigned: {c.autoReassignedCount} · Unresolved: {c.impactedBookingIds.length}
-                  </p>
+                  <div className="rounded-[8px] bg-[#F7F8FA] border border-[#E9EAEE] p-2.5 font-mono-tabular text-[11px] text-[#494D56] space-y-0.5">
+                    <p>
+                      {locale === 'vi'
+                        ? `Công suất trước: ${c.previousEffectiveCapacity} → Công suất sau: ${c.newEffectiveCapacity}`
+                        : `Previous operational capacity: ${c.previousEffectiveCapacity} → New: ${c.newEffectiveCapacity}`}
+                    </p>
+                    <p>
+                      {locale === 'vi'
+                        ? `Đã điều chuyển tự động: ${c.autoReassignedCount} · Chờ quản lý xử lý: ${c.impactedBookingIds.length}`
+                        : `Auto-reassigned: ${c.autoReassignedCount} · Unresolved bookings: ${c.impactedBookingIds.length}`}
+                    </p>
+                  </div>
                   {c.resolutionStatus === 'PENDING_MANAGER_DECISION' && (
-                    <div className="flex gap-2 pt-1">
+                    <div className="flex flex-wrap gap-2 pt-1">
                       <Button
                         size="sm"
                         variant="danger"
-                        onClick={() =>
-                          serviceGateway.resolveMaintenanceImpactCase(
-                            account,
-                            c.id,
-                            'CANCEL_EXCESS_BOOKINGS',
-                            'Hủy vượt quá công suất máy & hoàn lượt đầy đủ',
-                          )
-                        }
+                        onClick={() => {
+                          try {
+                            serviceGateway.resolveMaintenanceImpactCase(
+                              account,
+                              c.id,
+                              'CANCEL_EXCESS_BOOKINGS',
+                              'Hủy vượt quá công suất máy & hoàn lượt đầy đủ',
+                            );
+                            pushToast({ kind: 'warning', title: locale === 'vi' ? 'Đã hủy chỗ dư & hoàn lượt' : 'Excess bookings cancelled & restored' });
+                          } catch (err) {
+                            pushToast({
+                              kind: 'error',
+                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                            });
+                          }
+                        }}
                       >
                         {locale === 'vi' ? 'Hủy chỗ dư & Hoàn lượt' : 'Cancel Excess & Restore Credits'}
                       </Button>
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() =>
-                          serviceGateway.resolveMaintenanceImpactCase(account, c.id, 'MARK_RESOLVED', 'Đã xử lý')
-                        }
+                        onClick={() => {
+                          try {
+                            serviceGateway.resolveMaintenanceImpactCase(account, c.id, 'MARK_RESOLVED', 'Đã xử lý');
+                            pushToast({ kind: 'success', title: locale === 'vi' ? 'Đã đánh dấu xử lý xong' : 'Marked resolved' });
+                          } catch (err) {
+                            pushToast({
+                              kind: 'error',
+                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                            });
+                          }
+                        }}
                       >
                         {locale === 'vi' ? 'Đánh dấu đã xử lý' : 'Mark Resolved'}
                       </Button>

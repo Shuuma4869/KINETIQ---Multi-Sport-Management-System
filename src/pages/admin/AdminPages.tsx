@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Clock, Play, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ROLE_CAPABILITIES } from '../../domains/identity/rbac';
+import { KinetiqBusinessError } from '../../domains/shared/errors';
 import { formatDisplayDateTime } from '../../domains/shared/time';
 import { Role } from '../../domains/shared/types';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
@@ -44,7 +45,19 @@ export const AdminAndDemoControlPage: React.FC = () => {
   const locale = useLocale();
   const navigate = useNavigate();
   const account = useCurrentAccount();
-  const { db, resetAllDemoData, loginAsDemoAccount } = useKinetiqStore();
+  const {
+    db,
+    driver,
+    persistenceStatus,
+    persistenceError,
+    recoveredFromCorruption,
+    recoveryReason,
+    hasBackupSnapshot,
+    resetAllDemoData,
+    loginAsDemoAccount,
+    importSnapshot,
+    restoreBackupSnapshot,
+  } = useKinetiqStore();
   const pushToast = useToastStore((s) => s.push);
 
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | ScenarioCategory>('ALL');
@@ -89,7 +102,8 @@ export const AdminAndDemoControlPage: React.FC = () => {
       });
     } catch (err) {
       soundEngine.play('action.error');
-      pushToast({ kind: 'error', title: String(err) });
+      const msg = err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err);
+      pushToast({ kind: 'error', title: msg });
     }
   };
 
@@ -104,7 +118,8 @@ export const AdminAndDemoControlPage: React.FC = () => {
       });
     } catch (err) {
       soundEngine.play('action.error');
-      pushToast({ kind: 'error', title: String(err) });
+      const msg = err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err);
+      pushToast({ kind: 'error', title: msg });
     }
   };
 
@@ -134,7 +149,7 @@ export const AdminAndDemoControlPage: React.FC = () => {
           <p className="font-mono-tabular text-xs uppercase tracking-wider text-[#686D76]">
             {locale === 'vi' ? 'QUẢN TRỊ & TRÌNH DIỄN HỆ THỐNG' : 'ADMINISTRATION & DEMO ENGINE'}
           </p>
-          <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#17181C]">
+          <h1 className="kinetiq-page-title font-display font-extrabold text-[#17181C]">
             {locale === 'vi'
               ? `Demo Clock, ${DEMO_SCENARIOS.length} Kịch bản & Phân quyền RBAC`
               : `Demo Clock, ${DEMO_SCENARIOS.length} Scenarios & RBAC`}
@@ -193,6 +208,88 @@ export const AdminAndDemoControlPage: React.FC = () => {
             <span>{locale === 'vi' ? 'Đồng bộ theo giờ thực' : 'Sync to Real Time'}</span>
           </Button>
         </div>
+      </Surface>
+
+      {/* Browser Persistence & Validated Snapshot Export/Import */}
+      <Surface className="p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display font-bold text-base text-[#17181C]">
+              {locale === 'vi' ? 'Lưu trữ Trình duyệt & Quản lý Snapshot (AUD-34/35)' : 'Browser Persistence & Snapshot Recovery'}
+            </h2>
+            <p className="text-xs text-[#686D76]">
+              Driver: <span className="font-mono-tabular font-bold text-[#17181C]">{driver}</span> · Status:{' '}
+              <span className="font-mono-tabular font-bold text-[#17181C]">{persistenceStatus}</span>
+              {persistenceError ? ` · Error: ${persistenceError}` : ''}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const json = JSON.stringify(db, null, 2);
+                const blob = new Blob([json], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `kinetiq-snapshot-${db.demoClockIso.slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                pushToast({ kind: 'success', title: locale === 'vi' ? 'Đã xuất snapshot JSON' : 'Snapshot JSON exported' });
+              }}
+            >
+              {locale === 'vi' ? 'Xuất Snapshot JSON' : 'Export JSON'}
+            </Button>
+            <label className="inline-flex items-center h-9 px-3 rounded-[10px] border border-[#D8DBE2] bg-white text-xs font-semibold text-[#17181C] hover:bg-[#F7F8FA] cursor-pointer">
+              <span>{locale === 'vi' ? 'Nhập Snapshot JSON' : 'Import JSON'}</span>
+              <input
+                type="file"
+                accept="application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    await importSnapshot(text);
+                    soundEngine.play('action.success');
+                    pushToast({ kind: 'success', title: locale === 'vi' ? 'Đã khôi phục Snapshot hợp lệ' : 'Validated snapshot imported' });
+                  } catch (err) {
+                    soundEngine.play('action.error');
+                    pushToast({ kind: 'error', title: err instanceof Error ? err.message : String(err) });
+                  } finally {
+                    e.target.value = '';
+                  }
+                }}
+              />
+            </label>
+            {hasBackupSnapshot && (
+              <Button
+                size="sm"
+                variant="carbon"
+                onClick={async () => {
+                  try {
+                    await restoreBackupSnapshot();
+                    soundEngine.play('action.success');
+                    pushToast({ kind: 'success', title: locale === 'vi' ? 'Đã khôi phục bản sao lưu' : 'Pre-recovery backup restored' });
+                  } catch (err) {
+                    pushToast({ kind: 'error', title: err instanceof Error ? err.message : String(err) });
+                  }
+                }}
+              >
+                {locale === 'vi' ? 'Khôi phục Backup' : 'Restore Backup'}
+              </Button>
+            )}
+          </div>
+        </div>
+        {recoveredFromCorruption && (
+          <div className="p-3 rounded-[10px] bg-[#FFF7D6] border border-[#F5B700]/40 text-xs text-[#92400E]">
+            {locale === 'vi'
+              ? `Phát hiện dữ liệu lưu trước đó không hợp lệ nên hệ thống đã phục hồi an toàn (${recoveryReason ?? 'corrupt snapshot'}).`
+              : `Corrupted persisted data was detected and safely recovered (${recoveryReason ?? 'corrupt snapshot'}).`}
+          </div>
+        )}
       </Surface>
 
       {/* 24 Executable Demo Scenarios with Filter + Pagination */}

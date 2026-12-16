@@ -1,25 +1,29 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Bell,
-  Calendar,
   CheckCircle2,
-  Clock,
   CreditCard,
   QrCode,
-  ShieldCheck,
-  UserCheck,
   Volume2,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
+import { evaluateBookingEligibility } from '../../domains/bookings/specifications';
+import {
+  checkScheduleConflicts,
+  computeEffectiveSessionCapacity,
+} from '../../domains/scheduling/conflicts';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import {
   addHoursIso,
+  addMinutesIso,
+  buildVnIso,
   formatDisplayDate,
   formatDisplayDateTime,
   formatDisplayTime,
   formatVnd,
+  getVnDateKey,
+  intervalsOverlap,
+  isWithinAccessWindow,
   parseMs,
 } from '../../domains/shared/time';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
@@ -663,6 +667,16 @@ export const MemberBookingsPage: React.FC = () => {
     title: string;
     willRestore: boolean;
   } | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<{
+    bookingId: string;
+    currentSessionId: string;
+    membershipId: string;
+    disciplineId: string;
+    title: string;
+    startTime: string;
+    willRestore: boolean;
+  } | null>(null);
+  const [selectedTargetSessionId, setSelectedTargetSessionId] = useState<string>('');
   const pageSize = 10;
 
   const nowMs = parseMs(db.demoClockIso);
@@ -715,10 +729,74 @@ export const MemberBookingsPage: React.FC = () => {
     }
   };
 
+  const handleReschedule = () => {
+    if (!rescheduleTarget || !selectedTargetSessionId) return;
+    try {
+      const res = serviceGateway.rescheduleBooking(account, {
+        bookingId: rescheduleTarget.bookingId,
+        targetSessionId: selectedTargetSessionId,
+        reason: 'Member self-reschedule',
+      });
+      soundEngine.play('booking.rescheduled');
+      setRescheduleTarget(null);
+      setSelectedTargetSessionId('');
+      pushToast({
+        kind: 'success',
+        title:
+          locale === 'vi'
+            ? `Đổi lịch thành công (${res.newBooking.id.slice(0, 12)})`
+            : `Rescheduled successfully (${res.newBooking.id.slice(0, 12)})`,
+      });
+    } catch (err) {
+      soundEngine.play('action.error');
+      pushToast({
+        kind: 'error',
+        title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+      });
+    }
+  };
+
+  const rescheduleCandidates = useMemo(() => {
+    if (!rescheduleTarget) return [];
+    const targetCutoffHours = db.settings.cancellationDeadlineHours;
+    return db.sessions
+      .filter(
+        (s) =>
+          s.status === 'PUBLISHED' &&
+          s.deliveryMode === 'GROUP_CLASS' &&
+          s.id !== rescheduleTarget.currentSessionId &&
+          s.disciplineId === rescheduleTarget.disciplineId &&
+          parseMs(s.startTime) > nowMs,
+      )
+      .sort((a, b) => parseMs(a.startTime) - parseMs(b.startTime))
+      .slice(0, 14)
+      .map((s) => {
+        const evalRes = evaluateBookingEligibility(
+          db,
+          memberId,
+          s.id,
+          rescheduleTarget.membershipId,
+        );
+        const cap = computeEffectiveSessionCapacity(db, s);
+        const trainer = db.trainers.find((t) => t.id === s.trainerId);
+        const area = db.areas.find((a) => a.id === s.areaId);
+        const targetCutoffOk =
+          nowMs <= parseMs(addHoursIso(s.startTime, -targetCutoffHours));
+        return {
+          session: s,
+          evalRes,
+          cap,
+          trainerName: trainer?.fullName ?? s.trainerId,
+          areaName: area ? (locale === 'vi' ? area.nameVi : area.nameEn) : s.areaId,
+          targetCutoffOk,
+        };
+      });
+  }, [db, locale, memberId, nowMs, rescheduleTarget]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+        <h1 className="kinetiq-page-title font-display font-extrabold text-[#17181C]">
           {locale === 'vi' ? 'Lịch đặt chỗ của tôi' : 'My Bookings'}
         </h1>
         <div className="flex flex-wrap items-center gap-2">
@@ -789,28 +867,51 @@ export const MemberBookingsPage: React.FC = () => {
                   </div>
 
                   {booking.status === 'CONFIRMED' && parseMs(session.startTime) > nowMs && (
-                    <div className="flex flex-col sm:items-end gap-1">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          setCancelTarget({
-                            bookingId: booking.id,
-                            title: locale === 'vi' ? session.titleVi : session.titleEn,
-                            willRestore,
-                          })
-                        }
-                      >
-                        {locale === 'vi' ? 'Hủy đặt chỗ' : 'Cancel booking'}
-                      </Button>
+                    <div className="flex flex-col sm:items-end gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {session.deliveryMode === 'GROUP_CLASS' && (
+                          <Button
+                            size="sm"
+                            variant="carbon"
+                            disabled={!willRestore}
+                            onClick={() => {
+                              setRescheduleTarget({
+                                bookingId: booking.id,
+                                currentSessionId: session.id,
+                                membershipId: booking.membershipId,
+                                disciplineId: session.disciplineId,
+                                title: locale === 'vi' ? session.titleVi : session.titleEn,
+                                startTime: session.startTime,
+                                willRestore,
+                              });
+                              setSelectedTargetSessionId('');
+                            }}
+                          >
+                            {locale === 'vi' ? 'Đổi lịch' : 'Reschedule'}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setCancelTarget({
+                              bookingId: booking.id,
+                              title: locale === 'vi' ? session.titleVi : session.titleEn,
+                              willRestore,
+                            })
+                          }
+                        >
+                          {locale === 'vi' ? 'Hủy đặt chỗ' : 'Cancel booking'}
+                        </Button>
+                      </div>
                       <span className="text-[11px] text-[#686D76]">
                         {willRestore
                           ? locale === 'vi'
-                            ? 'Hủy lúc này sẽ được hoàn lượt'
-                            : 'Eligible for full credit restore'
+                            ? 'Trong hạn 4h+ · Đổi lịch hoặc hủy được hoàn 100% lượt'
+                            : 'Before 4h cutoff · Reschedule or full credit restore'
                           : locale === 'vi'
-                            ? 'Đã qua mốc 4h · Hủy sẽ trừ lượt'
-                            : 'Past 4h cutoff · Credit forfeits'}
+                            ? 'Đã qua mốc 4h · Không thể đổi lịch miễn phí / Hủy sẽ trừ lượt'
+                            : 'Past 4h cutoff · Reschedule locked / Cancel forfeits'}
                       </span>
                     </div>
                   )}
@@ -862,6 +963,147 @@ export const MemberBookingsPage: React.FC = () => {
             </Button>
           </div>
         </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(rescheduleTarget)}
+        onClose={() => {
+          setRescheduleTarget(null);
+          setSelectedTargetSessionId('');
+        }}
+        title={locale === 'vi' ? 'Đổi buổi tập giữ nguyên quyền lợi' : 'Reschedule Session (Atomic Swap)'}
+        subtitle={
+          rescheduleTarget
+            ? `${rescheduleTarget.title} · ${formatDisplayDateTime(rescheduleTarget.startTime, locale)}`
+            : undefined
+        }
+        maxWidthClass="max-w-3xl"
+      >
+        {rescheduleTarget && (() => {
+          const usedMembership = db.memberships.find((m) => m.id === rescheduleTarget.membershipId);
+          const usedPlan = db.plans.find((p) => p.id === usedMembership?.planId);
+          const usedBucket = db.creditBuckets.find((b) => b.membershipId === rescheduleTarget.membershipId);
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="rounded-[12px] bg-[#F7F8FA] border border-[#E9EAEE] p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <p className="text-[11px] text-[#686D76]">{locale === 'vi' ? 'Gói áp dụng' : 'Membership'}</p>
+                  <p className="font-semibold text-[#17181C]">
+                    {usedPlan ? (locale === 'vi' ? usedPlan.nameVi : usedPlan.nameEn) : rescheduleTarget.membershipId}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-[#686D76]">{locale === 'vi' ? 'Lượt khả dụng hiện tại' : 'Remaining credits'}</p>
+                  <p className="font-mono-tabular font-bold text-[#17181C]">
+                    {usedBucket
+                      ? usedBucket.model === 'UNLIMITED'
+                        ? locale === 'vi'
+                          ? 'Không giới hạn'
+                          : 'Unlimited'
+                        : `${usedBucket.availableCredits ?? 0} ${locale === 'vi' ? 'khả dụng' : 'available'} (+1 ${locale === 'vi' ? 'đang giữ' : 'reserved'})`
+                      : '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-[#686D76]">{locale === 'vi' ? 'Tác động lượt tập' : 'Credit policy'}</p>
+                  <p className="font-semibold text-[#15803D]">
+                    {locale === 'vi'
+                      ? 'Chuyển nguyên 1 lượt · không trừ thêm (nếu lỗi giữ nguyên buổi cũ)'
+                      : 'Transfers 1 reserved credit · 0 net loss (rollback safe)'}
+                  </p>
+                </div>
+              </div>
+
+              {rescheduleCandidates.length === 0 ? (
+                <EmptyState
+                  title={locale === 'vi' ? 'Không có buổi cùng bộ môn phù hợp sắp tới' : 'No upcoming alternative sessions in this discipline'}
+                />
+              ) : (
+                <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+                  {rescheduleCandidates.map(({ session: s, evalRes, cap, trainerName, areaName }) => {
+                    const isSelected = selectedTargetSessionId === s.id;
+                    const canPick = evalRes.eligible || Boolean(evalRes.activeOfferId);
+                    const failReason = !canPick
+                      ? evalRes.reasons[0]?.[locale === 'vi' ? 'messageVi' : 'messageEn'] ??
+                        (locale === 'vi' ? 'Không đủ điều kiện' : 'Ineligible')
+                      : null;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        disabled={!canPick}
+                        onClick={() => setSelectedTargetSessionId(s.id)}
+                        className={`w-full text-left p-3.5 rounded-[12px] border transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
+                          isSelected
+                            ? 'bg-[#FFF7D6] border-[#F5B700] ring-2 ring-[#FFD43B]/50'
+                            : 'bg-white border-[#E9EAEE] hover:border-[#C5CAD3]'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-sm text-[#17181C]">
+                              {locale === 'vi' ? s.titleVi : s.titleEn}
+                            </p>
+                            <p className="font-mono-tabular text-[11px] text-[#4C5057] mt-0.5">
+                              {formatDisplayDateTime(s.startTime, locale)} · {trainerName} · {areaName}
+                            </p>
+                          </div>
+                          <div className="text-right font-mono-tabular">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                evalRes.remainingSpots > 0
+                                  ? 'bg-[#E8F5EB] text-[#15803D]'
+                                  : evalRes.activeOfferId
+                                    ? 'bg-[#FFF7D6] text-[#B45309]'
+                                    : 'bg-[#FDECE9] text-[#B42318]'
+                              }`}
+                            >
+                              {evalRes.activeOfferId
+                                ? locale === 'vi'
+                                  ? 'Có Offer giữ chỗ'
+                                  : 'Active Hold Offer'
+                                : locale === 'vi'
+                                  ? `Còn ${evalRes.remainingSpots}/${cap.effectiveCapacity} chỗ`
+                                  : `${evalRes.remainingSpots}/${cap.effectiveCapacity} open`}
+                            </span>
+                            {cap.operationalEquipmentCount !== null && (
+                              <p className="text-[10px] text-[#686D76] mt-0.5">
+                                {locale === 'vi' ? 'Thiết bị khả dụng' : 'Operational gear'}:{' '}
+                                {cap.operationalEquipmentCount}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        {failReason && (
+                          <p className="text-[11px] text-[#B42318] mt-1.5 font-medium">{failReason}</p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#E9EAEE]">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setRescheduleTarget(null);
+                    setSelectedTargetSessionId('');
+                  }}
+                >
+                  {locale === 'vi' ? 'Đóng' : 'Cancel'}
+                </Button>
+                <Button
+                  variant="solar"
+                  disabled={!selectedTargetSessionId}
+                  onClick={handleReschedule}
+                >
+                  {locale === 'vi' ? 'Xác nhận đổi lịch' : 'Confirm Reschedule'}
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
       </Dialog>
     </div>
   );
@@ -1034,8 +1276,9 @@ export const MemberAppointmentsPage: React.FC = () => {
     t.qualifiedDisciplineIds.includes(selectedSrv?.disciplineId ?? 'disc_pt'),
   );
   const [trainerId, setTrainerId] = useState(eligibleTrainers[0]?.id ?? 'trn_02');
-  const [dateStr, setDateStr] = useState('2026-12-16');
-  const [timeStr, setTimeStr] = useState('14:00');
+  const [dateStr, setDateStr] = useState(() => getVnDateKey(db.demoClockIso));
+  const [timeStr, setTimeStr] = useState('15:00');
+  const [preferredMembershipId, setPreferredMembershipId] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [cancelPtTarget, setCancelPtTarget] = useState<{
     bookingId: string;
@@ -1043,6 +1286,83 @@ export const MemberAppointmentsPage: React.FC = () => {
     willRestore: boolean;
   } | null>(null);
   const nowMs = parseMs(db.demoClockIso);
+
+  const selectedDisciplineId = selectedSrv?.disciplineId ?? 'disc_pt';
+  const ptMemberships = db.memberships
+    .filter((m) => m.memberId === memberId && (m.status === 'ACTIVE' || m.status === 'SCHEDULED'))
+    .map((m) => ({
+      membership: m,
+      plan: db.plans.find((p) => p.id === m.planId),
+      bucket: db.creditBuckets.find(
+        (b) =>
+          b.membershipId === m.id &&
+          b.disciplineIds.includes(selectedDisciplineId) &&
+          b.deliveryModes.includes('APPOINTMENT') &&
+          (b.model === 'UNLIMITED' || (b.availableCredits ?? 0) > 0),
+      ),
+    }))
+    .filter((x) => Boolean(x.bucket));
+
+  const effectiveMembershipId =
+    ptMemberships.find((x) => x.membership.id === preferredMembershipId)?.membership.id ??
+    ptMemberships[0]?.membership.id ??
+    '';
+
+  const srvDuration = selectedSrv?.durationMinutes ?? 60;
+  const srvCleaningBuffer = selectedSrv?.cleaningBufferMinutes ?? 15;
+  const srvReqEquip = selectedSrv?.requiresEquipmentType;
+  const srvAreaId = srvReqEquip === 'PILATES_REFORMER' ? 'area_pilates' : 'area_pt';
+
+  const candidateHms = ['07:00', '08:30', '10:00', '13:30', '15:00', '16:30', '18:00', '19:30'];
+  const selectedMb = ptMemberships.find((x) => x.membership.id === effectiveMembershipId);
+  const ptSlots = candidateHms.map((hm) => {
+    const startIso = buildVnIso(dateStr, hm);
+    const endIso = addMinutesIso(startIso, srvDuration);
+    if (parseMs(startIso) <= nowMs) {
+      return {
+        hm,
+        available: false,
+        reason: locale === 'vi' ? 'Đã qua giờ DemoClock' : 'Past DemoClock time',
+      };
+    }
+    const conflict = checkScheduleConflicts(db, {
+      disciplineId: selectedDisciplineId,
+      areaId: srvAreaId,
+      trainerId,
+      startTime: startIso,
+      endTime: endIso,
+      cleaningBufferMinutes: srvCleaningBuffer,
+      configuredCapacity: 1,
+      requiredEquipmentType: srvReqEquip,
+    });
+    if (conflict.hasConflict) {
+      return {
+        hm,
+        available: false,
+        reason: conflict.conflicts[0][locale === 'vi' ? 'messageVi' : 'messageEn'],
+      };
+    }
+    const memberOverlap = db.bookings.some((b) => {
+      if (b.memberId !== memberId || b.status !== 'CONFIRMED') return false;
+      const other = db.sessions.find((s) => s.id === b.sessionId);
+      return other ? intervalsOverlap(startIso, endIso, other.startTime, other.endTime) : false;
+    });
+    if (memberOverlap) {
+      return {
+        hm,
+        available: false,
+        reason: locale === 'vi' ? 'Trùng lịch tập khác của bạn' : 'Overlaps another booking',
+      };
+    }
+    if (selectedMb?.bucket?.accessWindow && !isWithinAccessWindow(startIso, endIso, selectedMb.bucket.accessWindow)) {
+      return {
+        hm,
+        available: false,
+        reason: locale === 'vi' ? 'Ngoài khung giờ gói tập' : 'Outside plan access window',
+      };
+    }
+    return { hm, available: true, reason: '' };
+  });
 
   const myPtBookings = db.bookings
     .filter((b) => b.memberId === memberId)
@@ -1079,12 +1399,13 @@ export const MemberAppointmentsPage: React.FC = () => {
     e.preventDefault();
     setErrMsg(null);
     try {
-      const startTime = `${dateStr}T${timeStr}:00+07:00`;
+      const startTime = buildVnIso(dateStr, timeStr);
       serviceGateway.bookPersonalTrainingAppointment(account, {
         memberId,
         serviceId,
         trainerId,
         startTime,
+        preferredMembershipId: effectiveMembershipId || undefined,
       });
       pushToast({
         kind: 'success',
@@ -1097,7 +1418,7 @@ export const MemberAppointmentsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+      <h1 className="kinetiq-page-title font-display font-extrabold text-[#17181C]">
         {locale === 'vi' ? 'Đặt lịch Huấn luyện viên cá nhân (1-1 PT)' : '1-on-1 Personal Training'}
       </h1>
 
@@ -1140,21 +1461,81 @@ export const MemberAppointmentsPage: React.FC = () => {
                 </option>
               ))}
             </Select>
-            <div className="grid grid-cols-2 gap-3">
-              <Input
-                label={locale === 'vi' ? 'Ngày' : 'Date'}
-                type="date"
-                value={dateStr}
-                onChange={(e) => setDateStr(e.target.value)}
-              />
-              <Input
-                label={locale === 'vi' ? 'Giờ bắt đầu' : 'Start time'}
-                type="time"
-                value={timeStr}
-                onChange={(e) => setTimeStr(e.target.value)}
-              />
+            <Input
+              label={locale === 'vi' ? 'Ngày hẹn PT' : 'Appointment Date'}
+              type="date"
+              value={dateStr}
+              onChange={(e) => setDateStr(e.target.value)}
+            />
+            {ptMemberships.length > 0 && (
+              <Select
+                label={locale === 'vi' ? 'Gói áp dụng' : 'Membership Entitlement'}
+                value={effectiveMembershipId}
+                onChange={(e) => setPreferredMembershipId(e.target.value)}
+              >
+                {ptMemberships.map(({ membership, plan, bucket }) => (
+                  <option key={membership.id} value={membership.id}>
+                    {(plan ? (locale === 'vi' ? plan.nameVi : plan.nameEn) : membership.id)} (
+                    {bucket?.model === 'UNLIMITED'
+                      ? '∞'
+                      : `${bucket?.availableCredits ?? 0} ${locale === 'vi' ? 'lượt' : 'credits'}`}
+                    )
+                  </option>
+                ))}
+              </Select>
+            )}
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-[#4C5057]">
+                {locale === 'vi' ? 'Khung giờ khả dụng (tính theo lịch HLV & phòng)' : 'Calculated Available Slots'}
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {ptSlots.map((slot) => {
+                  const selected = timeStr === slot.hm;
+                  return (
+                    <button
+                      key={slot.hm}
+                      type="button"
+                      disabled={!slot.available}
+                      title={slot.reason || slot.hm}
+                      onClick={() => setTimeStr(slot.hm)}
+                      className={`px-2.5 py-2 rounded-[10px] border text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        selected
+                          ? 'bg-[#17181C] text-white border-[#17181C]'
+                          : slot.available
+                            ? 'bg-white text-[#17181C] border-[#D8DBE2] hover:border-[#17181C]'
+                            : 'bg-[#F7F8FA] text-[#8E939D] border-[#E9EAEE]'
+                      }`}
+                    >
+                      <p className="font-mono-tabular text-xs font-bold">{slot.hm}</p>
+                      <p className="text-[10px] truncate opacity-80">
+                        {slot.available
+                          ? locale === 'vi'
+                            ? 'Trống'
+                            : 'Open'
+                          : slot.reason}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+              {(() => {
+                const activeSlot = ptSlots.find((s) => s.hm === timeStr);
+                if (activeSlot && !activeSlot.available) {
+                  return (
+                    <p className="text-[11px] text-[#B42318] font-medium">
+                      {timeStr}: {activeSlot.reason}
+                    </p>
+                  );
+                }
+                return null;
+              })()}
             </div>
-            <Button type="submit" variant="solar" className="w-full">
+            <Button
+              type="submit"
+              variant="solar"
+              className="w-full"
+              disabled={!ptSlots.some((s) => s.hm === timeStr && s.available)}
+            >
               {locale === 'vi' ? 'Xác nhận lịch hẹn 1-1' : 'Confirm Appointment'}
             </Button>
           </form>
@@ -1745,7 +2126,7 @@ export const MemberNotificationsPage: React.FC = () => {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => serviceGateway.markAllNotificationsRead(account?.id ?? 'ALL')}
+            onClick={() => serviceGateway.markAllNotificationsRead(account)}
           >
             {locale === 'vi' ? 'Đánh dấu đã đọc hết' : 'Mark all read'}
           </Button>
@@ -1761,7 +2142,7 @@ export const MemberNotificationsPage: React.FC = () => {
             {paged.map((n) => (
               <div
                 key={n.id}
-                onClick={() => serviceGateway.markNotificationRead(n.id)}
+                onClick={() => serviceGateway.markNotificationRead(account, n.id)}
                 className={`py-4 px-2 cursor-pointer rounded-[8px] ${!n.isRead ? 'bg-[#FFF7D6]/40' : ''}`}
               >
                 <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[#686D76]">
