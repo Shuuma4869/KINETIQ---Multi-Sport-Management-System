@@ -525,7 +525,7 @@ Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-d
 
 ---
 
-## 19. Lộ trình phát triển & Giới hạn đã biết
+## 19. Lộ trình phát triển & Giới hạn 
 
 ### Lộ trình phát triển
 
