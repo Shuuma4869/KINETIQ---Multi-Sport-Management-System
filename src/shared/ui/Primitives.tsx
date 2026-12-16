@@ -8,10 +8,12 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { create } from 'zustand';
 import { Locale } from '../../domains/shared/types';
 import { soundEngine } from '../audio/soundEngine';
 import { translateStatus } from '../i18n/translations';
+import { MOTION_TIMING, prefersReducedMotion } from '../motion/presets';
 
 // =========================================================================
 // BUTTON
@@ -87,11 +89,13 @@ export const Surface: React.FC<{
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
+  hint?: string;
 }
 
 export const Input: React.FC<InputProps> = ({
   label,
   error,
+  hint,
   id,
   className = '',
   ...rest
@@ -115,6 +119,7 @@ export const Input: React.FC<InputProps> = ({
           error ? 'border-[#B42318]' : 'border-[#E2E4E8]'
         } ${className}`}
       />
+      {hint && !error && <span className="text-[11px] text-[#686D76]">{hint}</span>}
       {error && (
         <span id={errId} className="text-xs text-[#B42318]">
           {error}
@@ -127,6 +132,7 @@ export const Input: React.FC<InputProps> = ({
 interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
   error?: string;
+  wrapperClassName?: string;
 }
 
 export const Select: React.FC<SelectProps> = ({
@@ -134,14 +140,17 @@ export const Select: React.FC<SelectProps> = ({
   error,
   id,
   className = '',
+  wrapperClassName,
   children,
   ...rest
 }) => {
   const reactId = React.useId();
   const selectId = id ?? `sel_${reactId}`;
   const errId = error ? `${selectId}_err` : undefined;
+  const hasExplicitWidth = /\bw-/.test(className);
+  const resolvedWrapper = wrapperClassName ?? (hasExplicitWidth && !label ? 'flex flex-col gap-1.5 shrink-0' : 'flex flex-col gap-1.5 w-full');
   return (
-    <div className="flex flex-col gap-1.5 w-full">
+    <div className={resolvedWrapper}>
       {label && (
         <label htmlFor={selectId} className="text-xs sm:text-[13px] font-semibold text-[#17181C]">
           {label}
@@ -152,7 +161,7 @@ export const Select: React.FC<SelectProps> = ({
         aria-invalid={Boolean(error)}
         aria-describedby={errId}
         {...rest}
-        className={`h-11 px-3.5 rounded-[10px] border bg-white text-sm sm:text-[15px] text-[#17181C] transition-colors focus:border-[#17181C] ${
+        className={`h-11 px-3.5 rounded-[10px] border bg-white text-sm sm:text-[15px] text-[#17181C] transition-colors focus:border-[#17181C] cursor-pointer ${
           error ? 'border-[#B42318]' : 'border-[#E2E4E8]'
         } ${className}`}
       >
@@ -330,39 +339,51 @@ export const Dialog: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  const reduced = prefersReducedMotion();
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#17181C]/45"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div
-        ref={panelRef}
-        className={`w-full ${maxWidthClass} bg-white border border-[#E2E4E8] rounded-[18px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col`}
-      >
-        <div className="px-6 py-4 border-b border-[#E9EAEE] flex items-start justify-between gap-4">
-          <div>
-            <h3 className="text-lg font-bold text-[#17181C]">{title}</h3>
-            {subtitle && <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">{subtitle}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.play('ui.close');
-              onClose();
-            }}
-            aria-label="Close dialog"
-            className="w-9 h-9 rounded-[10px] flex items-center justify-center text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] cursor-pointer"
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: reduced ? 0 : MOTION_TIMING.pressSec }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#17181C]/45 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+        >
+          <motion.div
+            ref={panelRef}
+            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.985 }}
+            transition={{ duration: reduced ? 0 : MOTION_TIMING.dialogSec, ease: MOTION_TIMING.easeSolar }}
+            className={`w-full ${maxWidthClass} bg-white border border-[#E2E4E8] rounded-[18px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col`}
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-6 overflow-y-auto">{children}</div>
-      </div>
-    </div>
+            <div className="px-6 py-4 border-b border-[#E9EAEE] flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-[#17181C]">{title}</h3>
+                {subtitle && <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">{subtitle}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.play('ui.close');
+                  onClose();
+                }}
+                aria-label="Close dialog"
+                className="w-9 h-9 rounded-[10px] flex items-center justify-center text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto">{children}</div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 
@@ -394,31 +415,50 @@ export const Drawer: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  const reduced = prefersReducedMotion();
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#17181C]/40" role="dialog" aria-modal="true" aria-label={title}>
-      <div className={`w-full ${widthClass} bg-white h-full border-l border-[#E2E4E8] shadow-2xl flex flex-col`}>
-        <div className="px-6 py-4 border-b border-[#E9EAEE] flex items-start justify-between gap-4">
-          <div>
-            <h3 className="text-lg font-bold text-[#17181C]">{title}</h3>
-            {subtitle && <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">{subtitle}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.play('ui.close');
-              onClose();
-            }}
-            aria-label="Close drawer"
-            className="w-9 h-9 rounded-[10px] flex items-center justify-center text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] cursor-pointer"
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: reduced ? 0 : MOTION_TIMING.pressSec }}
+          className="fixed inset-0 z-50 flex justify-end bg-[#17181C]/40 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+        >
+          <motion.div
+            initial={reduced ? { opacity: 1 } : { x: 40, opacity: 0.85 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={reduced ? { opacity: 0 } : { x: 40, opacity: 0 }}
+            transition={{ duration: reduced ? 0 : MOTION_TIMING.drawerSec, ease: MOTION_TIMING.easeSolar }}
+            className={`w-full ${widthClass} bg-white h-full border-l border-[#E2E4E8] shadow-2xl flex flex-col`}
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-6 overflow-y-auto flex-1">{children}</div>
-      </div>
-    </div>
+            <div className="px-6 py-4 border-b border-[#E9EAEE] flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-[#17181C]">{title}</h3>
+                {subtitle && <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">{subtitle}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.play('ui.close');
+                  onClose();
+                }}
+                aria-label="Close drawer"
+                className="w-9 h-9 rounded-[10px] flex items-center justify-center text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto flex-1">{children}</div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 
@@ -582,6 +622,7 @@ interface ToastItem {
   kind: 'success' | 'error' | 'warning' | 'info';
   title: string;
   detail?: string;
+  silent?: boolean;
 }
 
 interface ToastStore {
@@ -594,9 +635,11 @@ export const useToastStore = create<ToastStore>((set) => ({
   items: [],
   push: (item) => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    if (item.kind === 'success') soundEngine.play('action.success');
-    else if (item.kind === 'error') soundEngine.play('action.error');
-    else if (item.kind === 'warning') soundEngine.play('action.warning');
+    if (!item.silent) {
+      if (item.kind === 'success') soundEngine.play('action.success');
+      else if (item.kind === 'error') soundEngine.play('action.error');
+      else if (item.kind === 'warning') soundEngine.play('action.warning');
+    }
 
     set((s) => ({ items: [...s.items.slice(-3), { ...item, id }] }));
     setTimeout(() => {
@@ -608,43 +651,49 @@ export const useToastStore = create<ToastStore>((set) => ({
 
 export const ToastHost: React.FC = () => {
   const { items, dismiss } = useToastStore();
-  if (items.length === 0) return null;
+  const reduced = prefersReducedMotion();
 
   return (
     <div
       className="fixed bottom-20 md:bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
       aria-live="polite"
     >
-      {items.map((t) => {
-        const icon =
-          t.kind === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
-          ) : t.kind === 'error' ? (
-            <AlertCircle className="w-4 h-4 text-[#B42318] shrink-0 mt-0.5" />
-          ) : (
-            <Info className="w-4 h-4 text-[#A16207] shrink-0 mt-0.5" />
-          );
+      <AnimatePresence>
+        {items.map((t) => {
+          const icon =
+            t.kind === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
+            ) : t.kind === 'error' ? (
+              <AlertCircle className="w-4 h-4 text-[#B42318] shrink-0 mt-0.5" />
+            ) : (
+              <Info className="w-4 h-4 text-[#A16207] shrink-0 mt-0.5" />
+            );
 
-        return (
-          <div
-            key={t.id}
-            className="pointer-events-auto bg-white border border-[#E2E4E8] rounded-[12px] p-3.5 shadow-lg flex items-start gap-3"
-          >
-            {icon}
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-[#17181C]">{t.title}</p>
-              {t.detail && <p className="text-xs text-[#686D76] mt-0.5">{t.detail}</p>}
-            </div>
-            <button
-              onClick={() => dismiss(t.id)}
-              aria-label="Dismiss notification"
-              className="text-[#858A93] hover:text-[#17181C] cursor-pointer"
+          return (
+            <motion.div
+              key={t.id}
+              initial={reduced ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
+              transition={{ duration: reduced ? 0 : MOTION_TIMING.pressSec }}
+              className="pointer-events-auto bg-white border border-[#E2E4E8] rounded-[12px] p-3.5 shadow-lg flex items-start gap-3"
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        );
-      })}
+              {icon}
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold text-[#17181C]">{t.title}</p>
+                {t.detail && <p className="text-xs text-[#686D76] mt-0.5">{t.detail}</p>}
+              </div>
+              <button
+                onClick={() => dismiss(t.id)}
+                aria-label="Dismiss notification"
+                className="text-[#858A93] hover:text-[#17181C] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
     </div>
   );
 };

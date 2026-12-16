@@ -25,6 +25,7 @@ import {
   ScanLine,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   UserCheck,
   UserPlus,
   Users,
@@ -141,6 +142,9 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [audioPrefs, setAudioPrefs] = useState(() => soundEngine.getPrefs());
+  React.useEffect(() => soundEngine.subscribe(setAudioPrefs), []);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof localStorage !== 'undefined') {
       return localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === 'true';
@@ -191,14 +195,20 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
   );
   const unreadCount = myNotifs.filter((n) => !n.isRead).length;
 
+  const showPersistenceWarning =
+    persistenceStatus === 'SAVE_FAILED' ||
+    persistenceStatus === 'SAVING' ||
+    persistenceStatus === 'RECOVERY_REQUIRED' ||
+    persistenceStatus === 'MEMORY_ONLY';
+
   const persistenceBadge =
     persistenceStatus === 'SAVE_FAILED'
-      ? { labelVi: 'Lỗi lưu', labelEn: 'Save Failed', cls: 'bg-[#FDECE9] text-[#B42318] border-[#B42318]/25' }
-      : persistenceStatus === 'SAVING'
-        ? { labelVi: 'Đang lưu...', labelEn: 'Saving...', cls: 'bg-[#FFF4D5] text-[#A16207] border-[#A16207]/25' }
-        : persistenceStatus === 'MEMORY_ONLY'
-          ? { labelVi: 'Tạm trên RAM', labelEn: 'Memory Only', cls: 'bg-[#F0F1F3] text-[#686D76] border-[#E2E4E8]' }
-          : { labelVi: 'Đã lưu cục bộ', labelEn: 'Saved Locally', cls: 'bg-[#E8F5EB] text-[#15803D] border-[#15803D]/20' };
+      ? { labelVi: 'Lỗi lưu dữ liệu', labelEn: 'Save Failed', cls: 'bg-[#FDECE9] text-[#B42318] border-[#B42318]/25' }
+      : persistenceStatus === 'RECOVERY_REQUIRED'
+        ? { labelVi: 'Khôi phục cần thiết', labelEn: 'Recovery Needed', cls: 'bg-[#FDECE9] text-[#B42318] border-[#B42318]/25' }
+        : persistenceStatus === 'SAVING'
+          ? { labelVi: 'Đang lưu...', labelEn: 'Saving...', cls: 'bg-[#FFF4D5] text-[#A16207] border-[#A16207]/25' }
+          : { labelVi: 'Tạm trên RAM', labelEn: 'Memory Only', cls: 'bg-[#F0F1F3] text-[#686D76] border-[#E2E4E8]' };
 
   const renderSidebar = (isMobileDrawer = false) => {
     const isNarrow = collapsed && !isMobileDrawer;
@@ -330,7 +340,7 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
               type="button"
               onClick={() => setMobileSidebarOpen((v) => !v)}
               aria-label="Toggle workspace sidebar"
-              className="lg:hidden w-10 h-10 rounded-[10px] border border-[#E2E4E8] bg-white flex items-center justify-center shrink-0"
+              className="lg:hidden w-10 h-10 rounded-[10px] border border-[#E2E4E8] bg-white flex items-center justify-center shrink-0 cursor-pointer"
             >
               {mobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -338,35 +348,130 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
               <span className="font-semibold text-[#17181C] whitespace-nowrap truncate max-w-[180px] xl:max-w-none">
                 {db.settings.centerName}
               </span>
-              <span aria-hidden="true" className="hidden sm:inline shrink-0">·</span>
+              <span aria-hidden="true" className="hidden sm:inline shrink-0 text-[#C7CAD1]">·</span>
               <span
-                className="font-mono-tabular text-xs sm:text-[13px] font-medium text-[#17181C] hidden sm:inline whitespace-nowrap shrink-0"
-                title={locale === 'vi' ? 'Đồng hồ nghiệp vụ mô phỏng (DemoClock)' : 'Simulated Business DemoClock'}
+                className="font-mono-tabular text-xs sm:text-[13px] font-medium text-[#494D56] hidden sm:inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                title={
+                  mode === 'ADMIN'
+                    ? locale === 'vi'
+                      ? 'Đồng hồ vận hành mô phỏng (DemoClock)'
+                      : 'Simulated Operational Clock (DemoClock)'
+                    : locale === 'vi'
+                      ? 'Thời gian lịch vận hành trung tâm'
+                      : 'Operational Schedule Time'
+                }
               >
-                DemoClock: {formatDisplayDateTime(db.demoClockIso, locale)}
+                <Clock className="w-3.5 h-3.5 text-[#858A93]" />
+                {mode === 'ADMIN' ? `DemoClock: ${formatDisplayDateTime(db.demoClockIso, locale)}` : formatDisplayDateTime(db.demoClockIso, locale)}
               </span>
-              <span
-                className={`hidden 2xl:inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-[6px] border whitespace-nowrap ${persistenceBadge.cls}`}
-              >
-                {locale === 'vi' ? persistenceBadge.labelVi : persistenceBadge.labelEn}
-              </span>
+              {showPersistenceWarning && (
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-[6px] border whitespace-nowrap ${persistenceBadge.cls}`}
+                >
+                  {locale === 'vi' ? persistenceBadge.labelVi : persistenceBadge.labelEn}
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={toggleDensity}
-              title={locale === 'vi' ? 'Chuyển mật độ hiển thị (Thoải mái / Gọn)' : 'Toggle display density'}
-              className="hidden xl:inline-flex items-center gap-1.5 h-9 px-2.5 rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] text-xs font-medium text-[#17181C] cursor-pointer"
-            >
-              <PanelLeft className="w-3.5 h-3.5 text-[#686D76]" />
-              <span>{density === 'comfortable' ? (locale === 'vi' ? 'Thoải mái' : 'Comfortable') : (locale === 'vi' ? 'Mật độ gọn' : 'Compact')}</span>
-            </button>
-            <div className="hidden md:block">
-              <LiveClockBadge locale={locale} compact />
+          <div className="flex items-center gap-2 shrink-0 relative">
+            <SoundLocaleBar compact />
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPrefsOpen((v) => !v)}
+                aria-expanded={prefsOpen}
+                aria-label={locale === 'vi' ? 'Cài đặt hiển thị và âm thanh' : 'Display and sound preferences'}
+                title={locale === 'vi' ? 'Hiển thị & Âm thanh' : 'Display & Audio'}
+                className={`w-9 h-9 rounded-[10px] border flex items-center justify-center cursor-pointer transition-colors ${
+                  prefsOpen ? 'border-[#17181C] bg-[#F7F8FA]' : 'border-[#E2E4E8] bg-white hover:bg-[#F0F1F3]'
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4 text-[#17181C]" />
+              </button>
+
+              {prefsOpen && (
+                <div className="absolute right-0 top-11 z-50 w-72 p-4 rounded-[14px] bg-white border border-[#E2E4E8] shadow-[0_18px_40px_rgba(23,24,28,0.14)] space-y-3.5 text-xs">
+                  <div className="flex items-center justify-between border-b border-[#E9EAEE] pb-2">
+                    <span className="font-bold text-[#17181C]">
+                      {locale === 'vi' ? 'Hiển thị & Âm thanh' : 'Display & Audio'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPrefsOpen(false)}
+                      aria-label="Close preferences"
+                      className="text-[#858A93] hover:text-[#17181C] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#494D56] font-medium">
+                      {locale === 'vi' ? 'Mật độ bảng dữ liệu' : 'Table Density'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={toggleDensity}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] border border-[#E2E4E8] bg-[#F7F8FA] hover:bg-[#E9EAEE] font-semibold text-[#17181C] cursor-pointer"
+                    >
+                      <PanelLeft className="w-3.5 h-3.5 text-[#686D76]" />
+                      <span>
+                        {density === 'comfortable'
+                          ? locale === 'vi'
+                            ? 'Thoải mái'
+                            : 'Comfortable'
+                          : locale === 'vi'
+                            ? 'Gọn'
+                            : 'Compact'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5 pt-1 border-t border-[#E9EAEE]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#494D56] font-medium">
+                        {locale === 'vi' ? 'Âm lượng phản hồi' : 'UI Sound Volume'}
+                      </span>
+                      <span className="font-mono-tabular font-semibold text-[#17181C]">
+                        {audioPrefs.enabled ? `${Math.round(audioPrefs.volume * 100)}%` : locale === 'vi' ? 'Đã tắt' : 'Muted'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      disabled={!audioPrefs.enabled}
+                      value={audioPrefs.volume}
+                      aria-label="Sound volume"
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        soundEngine.setVolume(val);
+                        setAudioPrefs(soundEngine.getPrefs());
+                      }}
+                      onMouseUp={() => soundEngine.play('ui.toggle')}
+                      className="w-full accent-[#17181C] cursor-pointer disabled:opacity-40"
+                    />
+                    <button
+                      type="button"
+                      disabled={!audioPrefs.enabled}
+                      onClick={() => soundEngine.playTestSequence()}
+                      className="w-full py-1.5 rounded-[8px] border border-[#E2E4E8] bg-white hover:bg-[#F7F8FA] font-medium text-[#17181C] disabled:opacity-40 cursor-pointer"
+                    >
+                      {locale === 'vi' ? 'Nghe thử âm thanh thao tác' : 'Preview Action Chimes'}
+                    </button>
+                  </div>
+
+                  <div className="pt-1 border-t border-[#E9EAEE] flex items-center justify-between">
+                    <span className="text-[#686D76]">{locale === 'vi' ? 'Giờ hệ thống' : 'System Clock'}</span>
+                    <LiveClockBadge locale={locale} compact />
+                  </div>
+                </div>
+              )}
             </div>
-            <SoundLocaleBar />
+
             <button
               type="button"
               onClick={() => setNotifOpen(true)}
@@ -384,7 +489,7 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
               to="/"
               className="hidden sm:inline-flex items-center px-3 h-9 rounded-[10px] border border-[#E2E4E8] text-xs sm:text-sm font-medium text-[#17181C] hover:bg-[#F0F1F3]"
             >
-              {locale === 'vi' ? 'Trang chủ Public' : 'Public Site'}
+              {locale === 'vi' ? 'Trang chủ' : 'Public Site'}
             </Link>
           </div>
         </header>

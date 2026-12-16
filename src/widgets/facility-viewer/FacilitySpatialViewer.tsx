@@ -1,12 +1,13 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { Box, Calendar, MapPin, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Wrench } from 'lucide-react';
+import { Box, MapPin, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Wrench } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
 import { computeSpatialAreaMetrics, SpatialOverlayMode } from '../../domains/reporting/spatialAnalytics';
 import { formatDisplayDateTime, parseMs } from '../../domains/shared/time';
 import { EquipmentItem, TrainingArea } from '../../domains/shared/types';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
-import { Button, Select, StatusBadge, Surface } from '../../shared/ui/Primitives';
+import { SelectField } from '../../shared/ui/Controls';
+import { Button, StatusBadge, Surface } from '../../shared/ui/Primitives';
 import { FloorPlan2D } from './FloorPlan2D';
 
 const ThreeFacilityScene = lazy(() =>
@@ -25,12 +26,18 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
   const currentAccount = useCurrentAccount();
 
   const [viewMode, setViewMode] = useState<'3D' | '2D'>('3D');
-  const [showHeatmap, setShowHeatmap] = useState(true);
   const [overlayMode, setOverlayMode] = useState<SpatialOverlayMode>('BOOKING_UTILIZATION');
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedAreaId, setSelectedAreaId] = useState<string>('area_pilates');
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>('eq_ref_08');
+
+  const isInternalRole =
+    managementMode ||
+    currentAccount?.role === 'MANAGER' ||
+    currentAccount?.role === 'SYSTEM_ADMIN' ||
+    currentAccount?.role === 'RECEPTIONIST' ||
+    currentAccount?.role === 'TRAINER';
 
   const selectedArea = db.areas.find((a) => a.id === selectedAreaId) ?? db.areas[0];
   const selectedEquipment = selectedEquipmentId
@@ -63,15 +70,61 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
     setSelectedAreaId(eq.areaId);
   };
 
+  const overlayOptions = [
+    {
+      value: 'STANDARD',
+      label: locale === 'vi' ? 'Chế độ kiến trúc chuẩn' : 'Standard Architectural View',
+    },
+    {
+      value: 'BOOKING_UTILIZATION',
+      label: locale === 'vi' ? 'Công suất đặt lịch hôm nay' : 'Booking Utilization',
+    },
+    {
+      value: 'PHYSICAL_OCCUPANCY',
+      label: locale === 'vi' ? 'Hiện diện thực tế tại khu' : 'Live Zone Occupancy',
+    },
+    {
+      value: 'EQUIPMENT_AVAILABILITY',
+      label: locale === 'vi' ? 'Tình trạng thiết bị' : 'Equipment Readiness',
+    },
+    ...(isInternalRole
+      ? [
+          {
+            value: 'MAINTENANCE_IMPACT',
+            label: locale === 'vi' ? 'Tác động bảo trì' : 'Maintenance Impact',
+          },
+        ]
+      : []),
+  ];
+
+  const legendItems =
+    overlayMode === 'STANDARD'
+      ? [
+          { color: '#BC8E5B', label: locale === 'vi' ? 'Gỗ tự nhiên / Thảm tập' : 'Natural Oak / Mat' },
+          { color: '#FFD43B', label: locale === 'vi' ? 'Viền Solar vùng chọn' : 'Selected Zone Rim' },
+          { color: '#B42318', label: locale === 'vi' ? 'Máy tạm bảo trì' : 'Unit Under Maintenance' },
+        ]
+      : overlayMode === 'PHYSICAL_OCCUPANCY' || overlayMode === 'BOOKING_UTILIZATION'
+        ? [
+            { color: '#F7F8FA', label: locale === 'vi' ? 'Còn nhiều chỗ (<50%)' : 'Low Density (<50%)' },
+            { color: '#FFF3B8', label: locale === 'vi' ? 'Đang sôi động (50–84%)' : 'Moderate (50–84%)' },
+            { color: '#FFD43B', label: locale === 'vi' ? 'Gần đầy / Cao điểm (≥85%)' : 'Peak Load (≥85%)' },
+          ]
+        : [
+            { color: '#EDF7F0', label: locale === 'vi' ? '100% sẵn sàng' : '100% Operational' },
+            { color: '#FFF0C2', label: locale === 'vi' ? 'Thiếu 1+ máy bảo trì' : 'Maintenance Offset' },
+            { color: '#FDECE9', label: locale === 'vi' ? 'Có tác động lịch lớp' : 'Session Impact Alert' },
+          ];
+
   return (
     <div
       className={
         isFullscreen
-          ? 'fixed inset-0 z-50 bg-[#F7F8FA] p-4 sm:p-6 overflow-y-auto space-y-5'
-          : 'space-y-5'
+          ? 'fixed inset-0 z-50 bg-[#F7F8FA] p-4 sm:p-6 overflow-y-auto space-y-4'
+          : 'space-y-4'
       }
     >
-      {/* Toolbar */}
+      {/* Unified Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {db.areas.map((area) => {
@@ -94,63 +147,43 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="w-56">
-            <Select
-              aria-label={locale === 'vi' ? 'Chế độ lớp phủ không gian' : 'Spatial Overlay Mode'}
-              value={overlayMode}
-              onChange={(e) => setOverlayMode(e.target.value as SpatialOverlayMode)}
-            >
-              <option value="BOOKING_UTILIZATION">
-                {locale === 'vi' ? 'Đặt chỗ lớp hôm nay (Booking)' : 'Booking Utilization'}
-              </option>
-              <option value="PHYSICAL_OCCUPANCY">
-                {locale === 'vi' ? 'Hiện diện vật lý phân khu (Live)' : 'Physical Zone Occupancy'}
-              </option>
-              <option value="EQUIPMENT_AVAILABILITY">
-                {locale === 'vi' ? 'Sẵn sàng thiết bị' : 'Equipment Availability'}
-              </option>
-              <option value="MAINTENANCE_IMPACT">
-                {locale === 'vi' ? 'Tác động bảo trì' : 'Maintenance Impact'}
-              </option>
-            </Select>
-          </div>
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Lớp hiển thị không gian' : 'Spatial display mode'}
+            value={overlayMode}
+            onChange={(v) => setOverlayMode(v as SpatialOverlayMode)}
+            className="w-full sm:w-64"
+            options={overlayOptions}
+          />
 
           <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
             <button
               type="button"
               onClick={() => setViewMode('3D')}
-              className={`h-8 px-3 rounded-[7px] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`h-9 px-3 rounded-[7px] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                 viewMode === '3D' ? 'bg-white text-[#17181C] shadow-xs' : 'text-[#686D76]'
               }`}
             >
               <Box className="w-3.5 h-3.5" />
-              <span>3D Spatial</span>
+              <span>3D</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('2D')}
-              className={`h-8 px-3 rounded-[7px] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`h-9 px-3 rounded-[7px] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                 viewMode === '2D' ? 'bg-white text-[#17181C] shadow-xs' : 'text-[#686D76]'
               }`}
             >
               <MapPin className="w-3.5 h-3.5" />
-              <span>2D Plan</span>
+              <span>2D</span>
             </button>
           </div>
 
           <Button
             size="sm"
-            variant={showHeatmap ? 'solar' : 'outline'}
-            onClick={() => setShowHeatmap((v) => !v)}
-          >
-            {locale === 'vi' ? 'Bật lớp phủ' : 'Overlay'}
-          </Button>
-
-          <Button
-            size="sm"
             variant="outline"
             onClick={() => setInspectorCollapsed((v) => !v)}
-            aria-label={inspectorCollapsed ? 'Show inspector' : 'Hide inspector'}
+            aria-label={inspectorCollapsed ? (locale === 'vi' ? 'Hiện bảng chi tiết' : 'Show inspector') : (locale === 'vi' ? 'Thu gọn bảng chi tiết' : 'Hide inspector')}
+            title={inspectorCollapsed ? (locale === 'vi' ? 'Hiện bảng chi tiết' : 'Show inspector') : (locale === 'vi' ? 'Thu gọn bảng chi tiết' : 'Hide inspector')}
           >
             {inspectorCollapsed ? <PanelRightOpen className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
           </Button>
@@ -159,11 +192,28 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
             size="sm"
             variant="outline"
             onClick={() => setIsFullscreen((v) => !v)}
-            aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen spatial viewer'}
+            aria-label={isFullscreen ? (locale === 'vi' ? 'Thu nhỏ' : 'Exit fullscreen') : (locale === 'vi' ? 'Toàn màn hình' : 'Fullscreen spatial viewer')}
+            title={isFullscreen ? (locale === 'vi' ? 'Thu nhỏ' : 'Exit fullscreen') : (locale === 'vi' ? 'Toàn màn hình' : 'Fullscreen')}
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </Button>
         </div>
+      </div>
+
+      {/* Single Dynamic Synchronized Legend Strip */}
+      <div className="px-4 py-2.5 rounded-[12px] bg-white border border-[#E2E4E8] flex flex-wrap items-center justify-between gap-3 text-xs text-[#494D56]">
+        <div className="flex flex-wrap items-center gap-4">
+          {legendItems.map((it) => (
+            <span key={it.label} className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-3 h-3 rounded-xs border border-[#17181C]/15 inline-block shrink-0" style={{ backgroundColor: it.color }} />
+              {it.label}
+            </span>
+          ))}
+        </div>
+        <span className="font-mono-tabular text-[11px] text-[#686D76]">
+          {locale === 'vi' ? 'Diện tích & Sức chứa chuẩn xác · Cập nhật:' : 'Authoritative Space Telemetry · Updated:'}{' '}
+          {formatDisplayDateTime(selectedMetric.calculatedAtIso, locale)}
+        </span>
       </div>
 
       {/* Main Spatial Canvas + Synchronized Resource Inspector */}
@@ -173,7 +223,7 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
             <Suspense
               fallback={
                 <div className="h-[520px] rounded-[16px] bg-[#17181C] border border-[#25272C] flex items-center justify-center text-sm text-[#9EA3AE]">
-                  {locale === 'vi' ? 'Đang tải không gian 3D Three.js...' : 'Loading Three.js 3D viewer...'}
+                  {locale === 'vi' ? 'Đang tải không gian 3D tương tác...' : 'Loading interactive 3D space...'}
                 </div>
               }
             >
@@ -182,9 +232,7 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
                 selectedEquipmentId={selectedEquipmentId}
                 onSelectArea={handleSelectArea}
                 onSelectEquipment={handleSelectEquipment}
-                showHeatmap={showHeatmap}
                 overlayMode={overlayMode}
-                onToggleHeatmap={() => setShowHeatmap((v) => !v)}
                 onFallbackTo2D={() => setViewMode('2D')}
                 isFullscreen={isFullscreen}
                 onToggleFullscreen={() => setIsFullscreen((v) => !v)}
@@ -197,7 +245,6 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
               selectedEquipmentId={selectedEquipmentId}
               onSelectArea={handleSelectArea}
               onSelectEquipment={handleSelectEquipment}
-              showHeatmap={showHeatmap}
               overlayMode={overlayMode}
               locale={locale}
             />
@@ -223,13 +270,13 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
                 {locale === 'vi' ? selectedArea.descriptionVi : selectedArea.descriptionEn}
               </p>
 
-              {/* Authoritative Metric Readout (AUD-32: numerator/denominator + timestamp) */}
+              {/* Metric Summary Readout */}
               <div className="mt-3 p-3.5 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-1">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#17181C]">
                     {locale === 'vi' ? selectedMetric.statusLabelVi : selectedMetric.statusLabelEn}
                   </span>
-                  {selectedMetric.hasData && (
+                  {selectedMetric.hasData && overlayMode !== 'STANDARD' && (
                     <span className="font-mono-tabular font-bold text-[#17181C]">
                       {selectedMetric.ratioPercent}%
                     </span>
@@ -238,10 +285,6 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
                 <p className="text-xs text-[#686D76]">
                   {locale === 'vi' ? selectedMetric.detailVi : selectedMetric.detailEn}
                 </p>
-                <p className="font-mono-tabular text-[11px] text-[#858A93]">
-                  {locale === 'vi' ? 'Tính tại:' : 'As of:'}{' '}
-                  {formatDisplayDateTime(selectedMetric.calculatedAtIso, locale)}
-                </p>
               </div>
             </div>
 
@@ -249,11 +292,11 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
               <div className="pt-4 border-t border-[#E9EAEE] space-y-2.5">
                 <div className="flex items-center justify-between text-xs sm:text-sm">
                   <span className="font-semibold text-[#17181C]">
-                    {locale === 'vi' ? 'Thiết bị trong khu vực' : 'Zone Equipment'}
+                    {locale === 'vi' ? 'Thiết bị trong khu vực' : 'Zone Stations'}
                   </span>
                   <span className="font-mono-tabular text-[#686D76]">
                     {operationalCount}/{areaEquipments.length}{' '}
-                    {locale === 'vi' ? 'đạt chuẩn' : 'operational'}
+                    {locale === 'vi' ? 'sẵn sàng' : 'ready'}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -275,7 +318,9 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-mono-tabular text-xs font-bold">{eq.code}</span>
-                          <span className="text-[11px] opacity-85">{isMaint ? 'MAINT' : 'OK'}</span>
+                          <span className="text-[11px] opacity-85">
+                            {isMaint ? (locale === 'vi' ? 'BẢO TRÌ' : 'MAINT') : 'OK'}
+                          </span>
                         </div>
                       </button>
                     );
@@ -295,20 +340,33 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
                 <p className="text-sm font-semibold text-[#17181C]">
                   {locale === 'vi' ? selectedEquipment.nameVi : selectedEquipment.nameEn}
                 </p>
-                <p className="font-mono-tabular text-xs text-[#686D76]">
-                  SN: {selectedEquipment.serialNumber}
-                </p>
-                {selectedEquipment.notes && (
-                  <p className="text-xs text-[#686D76]">{selectedEquipment.notes}</p>
+                {isInternalRole && (
+                  <>
+                    <p className="font-mono-tabular text-xs text-[#686D76]">
+                      SN: {selectedEquipment.serialNumber}
+                    </p>
+                    {selectedEquipment.notes && (
+                      <p className="text-xs text-[#686D76]">{selectedEquipment.notes}</p>
+                    )}
+                    <Link
+                      to="/management/maintenance"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#17181C] underline pt-1"
+                    >
+                      <Wrench className="w-3.5 h-3.5" />
+                      <span>{locale === 'vi' ? 'Mở bảng Bảo trì & Tác động' : 'Open Maintenance Console'}</span>
+                    </Link>
+                  </>
                 )}
-                {(managementMode || currentAccount?.role === 'MANAGER' || currentAccount?.role === 'SYSTEM_ADMIN') && (
-                  <Link
-                    to="/management/maintenance"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#17181C] underline pt-1"
-                  >
-                    <Wrench className="w-3.5 h-3.5" />
-                    <span>{locale === 'vi' ? 'Mở bảng Bảo trì & Tác động' : 'Open Maintenance Console'}</span>
-                  </Link>
+                {!isInternalRole && (
+                  <p className="text-xs text-[#686D76]">
+                    {selectedEquipment.technicalStatus === 'OPERATIONAL'
+                      ? locale === 'vi'
+                        ? 'Thiết bị đạt chuẩn an toàn và sẵn sàng phục vụ đặt chỗ.'
+                        : 'Certified operational station available for booking.'
+                      : locale === 'vi'
+                        ? 'Thiết bị đang bảo trì định kỳ — không nhận đặt chỗ trên vị trí này.'
+                        : 'Scheduled maintenance — temporarily excluded from bookings.'}
+                  </p>
                 )}
               </div>
             )}
@@ -320,8 +378,8 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
               {areaSessions.length === 0 ? (
                 <p className="text-xs sm:text-sm text-[#686D76]">
                   {locale === 'vi'
-                    ? 'Không có lớp nhóm sắp tới (Open Access).'
-                    : 'No scheduled group sessions (Open Access zone).'}
+                    ? 'Không gian tập tự do theo khung giờ mở cửa.'
+                    : 'Open floor training available during center hours.'}
                 </p>
               ) : (
                 <div className="space-y-2.5">
@@ -347,16 +405,19 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
                           <div>
                             <Link
                               to={
-                                managementMode
+                                isInternalRole
                                   ? `/management/sessions/${ses.id}`
-                                  : currentAccount?.role === 'MEMBER'
-                                    ? `/member/classes/${ses.id}`
-                                    : '/timetable'
+                                  : `/member/classes/${ses.id}`
                               }
-                              className="text-xs font-semibold text-[#17181C] hover:underline inline-flex items-center gap-1"
+                              className="text-xs font-semibold text-[#17181C] underline"
                             >
-                              <Calendar className="w-3 h-3" />
-                              <span>{locale === 'vi' ? 'Chi tiết' : 'Inspect'}</span>
+                              {isInternalRole
+                                ? locale === 'vi'
+                                  ? 'Quản lý'
+                                  : 'Manage'
+                                : locale === 'vi'
+                                  ? 'Đặt chỗ'
+                                  : 'Book'}
                             </Link>
                           </div>
                         </div>
