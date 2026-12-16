@@ -74,7 +74,8 @@
     font-family: var(--font-body);
     background-color: var(--background);
     color: var(--text-primary);
-    line-height: 1.55;
+    font-size: 15px;
+    line-height: 1.6;
     overflow-x: clip;
   }
 
@@ -91,6 +92,83 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Adaptive Responsive Container & Display Scale System (100% browser zoom ready) */
+.kinetiq-container-editorial {
+  width: 100%;
+  max-width: 1760px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: clamp(1rem, 2.5vw, 3.5rem);
+  padding-right: clamp(1rem, 2.5vw, 3.5rem);
+}
+
+.kinetiq-container-wide {
+  width: 100%;
+  max-width: 1840px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: clamp(1rem, 2.5vw, 3.5rem);
+  padding-right: clamp(1rem, 2.5vw, 3.5rem);
+}
+
+.kinetiq-container-workspace {
+  width: 100%;
+  max-width: 1920px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.kinetiq-container-reading {
+  width: 100%;
+  max-width: 1080px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: clamp(1rem, 2vw, 2.5rem);
+  padding-right: clamp(1rem, 2vw, 2.5rem);
+}
+
+.kinetiq-hero-headline {
+  font-size: clamp(2.65rem, 4.4vw, 5.125rem);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+}
+
+.kinetiq-section-heading {
+  font-size: clamp(1.8rem, 2.6vw, 2.85rem);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+.kinetiq-page-title {
+  font-size: clamp(1.55rem, 1.85vw, 2.15rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.kinetiq-kpi-value {
+  font-size: clamp(1.4rem, 1.55vw, 1.95rem);
+  line-height: 1.15;
+}
+
+[data-density="compact"] table td,
+[data-density="compact"] table th {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  font-size: 13px;
+}
+
+[data-density="comfortable"] table th {
+  padding-top: 0.875rem;
+  padding-bottom: 0.875rem;
+  font-size: 13px;
+}
+
+[data-density="comfortable"] table td {
+  padding-top: 0.9rem;
+  padding-bottom: 0.9rem;
+  font-size: 14px;
 }
 
 .glass-surface {

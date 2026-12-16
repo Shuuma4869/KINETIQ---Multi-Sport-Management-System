@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -13,22 +13,25 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Clock } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   computeDailyBookingsSeries,
-  computeDisciplineRevenueBreakdown,
   computeOperationalKpis,
+  computePlanRevenueBreakdown,
 } from '../../domains/reporting/analytics';
 import { formatDisplayDateTime, formatVnd } from '../../domains/shared/time';
 import { useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
-import { Button, StatusBadge, Surface } from '../../shared/ui/Primitives';
+import { Button, Input, StatusBadge, Surface } from '../../shared/ui/Primitives';
 
 export const ManagementDashboardPage: React.FC = () => {
   const locale = useLocale();
   const navigate = useNavigate();
   const { db } = useKinetiqStore();
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const filter = dateFrom || dateTo ? { dateFrom: dateFrom || undefined, dateTo: dateTo || undefined } : undefined;
 
-  const kpis = computeOperationalKpis(db);
+  const kpis = computeOperationalKpis(db, filter);
   const dailySeries = computeDailyBookingsSeries(db, 6);
-  const revByPlan = computeDisciplineRevenueBreakdown(db);
+  const revByPlan = computePlanRevenueBreakdown(db, filter);
 
   const openMaintenance = db.maintenanceOrders.filter((m) => m.status !== 'RESOLVED');
   const pendingImpact = db.maintenanceImpactCases.filter(
@@ -38,17 +41,33 @@ export const ManagementDashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+        <div className="space-y-1.5">
           <p className="font-mono-tabular text-xs uppercase tracking-wider text-[#686D76]">
             {locale === 'vi' ? 'TRUNG TÂM ĐIỀU HÀNH' : 'OPERATIONAL COMMAND CENTER'}
           </p>
-          <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#17181C]">
+          <h1 className="font-display font-extrabold kinetiq-page-title text-[#17181C]">
             {locale === 'vi' ? 'Tổng quan vận hành KINETIQ' : 'KINETIQ Center Overview'}
           </h1>
           <LiveClockBadge locale={locale} compact />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-38">
+            <Input
+              type="date"
+              label={locale === 'vi' ? 'Từ ngày' : 'From'}
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+            />
+          </div>
+          <div className="w-38">
+            <Input
+              type="date"
+              label={locale === 'vi' ? 'Đến ngày' : 'To'}
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+            />
+          </div>
           <Button variant="outline" onClick={() => navigate('/management/tasks')}>
             {locale === 'vi' ? 'Trung tâm tác vụ' : 'Action Queue'}
           </Button>
@@ -60,30 +79,31 @@ export const ManagementDashboardPage: React.FC = () => {
       </div>
 
       {/* Derived KPI Strip with Direct Drill-Downs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <Link to="/management/members" className="block">
-          <Surface className="p-4 hover:border-[#17181C] transition-colors">
-            <p className="text-xs text-[#686D76]">
-              {locale === 'vi' ? 'Hội viên đang hoạt động' : 'Active Members'}
+          <Surface className="p-5 sm:p-6 hover:border-[#17181C] transition-colors h-full">
+            <p className="text-sm font-medium text-[#686D76]">
+              {locale === 'vi' ? 'Hồ sơ hoạt động & Gói hiệu lực' : 'Active Profiles & Memberships'}
             </p>
-            <p className="font-mono-tabular text-2xl font-extrabold text-[#17181C] mt-1">
+            <p className="font-mono-tabular kinetiq-kpi-value font-extrabold text-[#17181C] mt-1.5">
               {kpis.activeMembersCount}
             </p>
-            <p className="text-[11px] font-mono-tabular text-[#686D76] mt-1">
+            <p className="text-xs font-mono-tabular text-[#686D76] mt-2">
+              {kpis.membersWithValidMembershipCount} {locale === 'vi' ? 'giữ gói còn hạn' : 'valid plans'} ·{' '}
               {kpis.currentFacilityOccupancy} {locale === 'vi' ? 'đang trong trung tâm' : 'in facility'}
             </p>
           </Surface>
         </Link>
 
         <Link to="/management/bookings" className="block">
-          <Surface className="p-4 hover:border-[#17181C] transition-colors">
-            <p className="text-xs text-[#686D76]">
+          <Surface className="p-5 sm:p-6 hover:border-[#17181C] transition-colors h-full">
+            <p className="text-sm font-medium text-[#686D76]">
               {locale === 'vi' ? 'Tỷ lệ lấp đầy & Điểm danh' : 'Fill & Attendance Rate'}
             </p>
-            <p className="font-mono-tabular text-2xl font-extrabold text-[#17181C] mt-1">
+            <p className="font-mono-tabular kinetiq-kpi-value font-extrabold text-[#17181C] mt-1.5">
               {kpis.classFillRatePercent}%
             </p>
-            <p className="text-[11px] font-mono-tabular text-[#686D76] mt-1">
+            <p className="text-xs font-mono-tabular text-[#686D76] mt-2">
               {locale === 'vi' ? 'Có mặt:' : 'Present:'} {kpis.attendanceRatePercent}% · No-show:{' '}
               {kpis.noShowRatePercent}%
             </p>
@@ -91,28 +111,29 @@ export const ManagementDashboardPage: React.FC = () => {
         </Link>
 
         <Link to="/management/finance" className="block">
-          <Surface className="p-4 hover:border-[#17181C] transition-colors">
-            <p className="text-xs text-[#686D76]">
+          <Surface className="p-5 sm:p-6 hover:border-[#17181C] transition-colors h-full">
+            <p className="text-sm font-medium text-[#686D76]">
               {locale === 'vi' ? 'Thực thu ròng (Net Collected)' : 'Net Collected Revenue'}
             </p>
-            <p className="font-mono-tabular text-2xl font-extrabold text-[#17181C] mt-1">
+            <p className="font-mono-tabular kinetiq-kpi-value font-extrabold text-[#17181C] mt-1.5">
               {formatVnd(kpis.netCollectedVnd, locale)}
             </p>
-            <p className="text-[11px] font-mono-tabular text-[#686D76] mt-1">
-              {locale === 'vi' ? 'Hoàn tiền:' : 'Refunds:'} {formatVnd(kpis.totalRefundedVnd, locale)}
+            <p className="text-xs font-mono-tabular text-[#686D76] mt-2">
+              {locale === 'vi' ? 'Thu:' : 'Gross:'} {formatVnd(kpis.grossCollectedVnd, locale)} ·{' '}
+              {locale === 'vi' ? 'Hoàn:' : 'Refunds:'} {formatVnd(kpis.totalRefundedVnd, locale)}
             </p>
           </Surface>
         </Link>
 
         <Link to="/management/maintenance" className="block">
-          <Surface className="p-4 hover:border-[#17181C] transition-colors">
-            <p className="text-xs text-[#686D76]">
+          <Surface className="p-5 sm:p-6 hover:border-[#17181C] transition-colors h-full">
+            <p className="text-sm font-medium text-[#686D76]">
               {locale === 'vi' ? 'Sẵn sàng thiết bị' : 'Equipment Readiness'}
             </p>
-            <p className="font-mono-tabular text-2xl font-extrabold text-[#17181C] mt-1">
+            <p className="font-mono-tabular kinetiq-kpi-value font-extrabold text-[#17181C] mt-1.5">
               {kpis.operationalEquipmentCount}/{kpis.totalEquipmentCount}
             </p>
-            <p className="text-[11px] font-mono-tabular text-[#B42318] mt-1">
+            <p className="text-xs font-mono-tabular text-[#B42318] mt-2">
               {kpis.openMaintenanceCount} {locale === 'vi' ? 'phiếu bảo trì mở' : 'open work orders'}
             </p>
           </Surface>
@@ -120,17 +141,17 @@ export const ManagementDashboardPage: React.FC = () => {
       </div>
 
       {/* Operational Alerts + Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <Surface className="lg:col-span-7 p-5 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        <Surface className="xl:col-span-7 p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-display font-bold text-base text-[#17181C]">
+            <h2 className="font-display font-bold text-lg text-[#17181C]">
               {locale === 'vi' ? 'Biểu đồ Đặt chỗ & Điểm danh theo ngày' : 'Daily Bookings & Attendance'}
             </h2>
-            <span className="font-mono-tabular text-xs text-[#686D76]">
+            <span className="font-mono-tabular text-xs sm:text-sm text-[#686D76]">
               {db.bookings.length} bookings
             </span>
           </div>
-          <div className="h-[260px] w-full">
+          <div className="h-[320px] sm:h-[360px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={dailySeries}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E9EAEE" />
@@ -161,8 +182,8 @@ export const ManagementDashboardPage: React.FC = () => {
           </div>
         </Surface>
 
-        <Surface className="lg:col-span-5 p-5 space-y-4">
-          <h2 className="font-display font-bold text-base text-[#17181C]">
+        <Surface className="xl:col-span-5 p-6 space-y-4">
+          <h2 className="font-display font-bold text-lg text-[#17181C]">
             {locale === 'vi' ? 'Cảnh báo & Cần xử lý ngay' : 'Actionable Operational Alerts'}
           </h2>
           <div className="space-y-2.5">

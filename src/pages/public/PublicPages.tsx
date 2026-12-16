@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Calendar,
   Check,
   ChevronDown,
   Clock,
@@ -30,7 +29,6 @@ import {
   Pagination,
   SearchField,
   Select,
-  StatusBadge,
   Surface,
   Tabs,
 } from '../../shared/ui/Primitives';
@@ -44,7 +42,7 @@ const PageHero: React.FC<{
   cta?: React.ReactNode;
 }> = ({ kicker, title, subtitle, cta }) => (
   <section className="bg-white border-b border-[#E2E4E8]">
-    <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-12 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+    <div className="kinetiq-container-editorial py-12 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
       <div className="max-w-2xl space-y-2.5">
         <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">{kicker}</p>
         <h1 className="font-display font-extrabold text-3xl sm:text-4xl tracking-[-0.025em] text-[#17181C]">
@@ -86,7 +84,7 @@ export const AboutPage: React.FC = () => {
         }
       />
 
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-12 space-y-12">
+      <div className="kinetiq-container-editorial py-12 space-y-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6 rounded-[16px] overflow-hidden border border-[#E2E4E8] h-[360px]">
             <MediaFrame assetKey="pt" locale={locale} className="w-full h-full" />
@@ -157,7 +155,7 @@ export const DisciplinesPage: React.FC = () => {
             : 'Covering Open Access floor training, equipment-capped Group Classes, and 1-on-1 Personal Training.'}
       />
 
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="kinetiq-container-editorial py-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {db.disciplines.map((disc) => {
           const services = db.services.filter((s) => s.disciplineId === disc.id);
           return (
@@ -232,7 +230,7 @@ export const DisciplineDetailPage: React.FC = () => {
         }
       />
 
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-12 space-y-10">
+      <div className="kinetiq-container-editorial py-12 space-y-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           <div className="lg:col-span-5 rounded-[14px] overflow-hidden border border-[#E2E4E8] h-[320px]">
             <MediaFrame assetKey={disc.assetKey} locale={locale} className="w-full h-full" />
@@ -414,7 +412,7 @@ export const TimetablePage: React.FC = () => {
         }
       />
 
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-10 space-y-6">
+      <div className="kinetiq-container-editorial py-10 space-y-6">
         <Surface className="p-4 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
             <div className="lg:col-span-2">
@@ -659,7 +657,7 @@ export const TrainersPage: React.FC = () => {
         }
       />
 
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-10 space-y-6">
+      <div className="kinetiq-container-editorial py-10 space-y-6">
         <Surface className="p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             <button
@@ -860,7 +858,7 @@ export const PlansPage: React.FC = () => {
         }
       />
 
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-10 space-y-10">
+      <div className="kinetiq-container-editorial py-10 space-y-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Tabs
             activeId={modeFilter}
@@ -1044,7 +1042,7 @@ export const PublicFacilityPage: React.FC = () => {
         }
       />
 
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-10">
+      <div className="kinetiq-container-editorial py-10">
         <FacilitySpatialViewer />
       </div>
     </div>

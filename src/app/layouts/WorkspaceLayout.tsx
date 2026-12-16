@@ -7,6 +7,8 @@ import {
   Building2,
   Calendar,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Clock,
   CreditCard,
@@ -17,6 +19,7 @@ import {
   ListChecks,
   LogOut,
   Menu,
+  PanelLeft,
   Receipt,
   RefreshCcw,
   ScanLine,
@@ -41,79 +44,142 @@ import { SoundLocaleBar } from '../../shared/ui/SoundLocaleBar';
 
 export type WorkspaceMode = 'MANAGEMENT' | 'RECEPTION' | 'TRAINER' | 'FINANCE' | 'ADMIN';
 
+type NavGroupId =
+  | 'OVERVIEW'
+  | 'CUSTOMERS'
+  | 'OPERATIONS'
+  | 'FACILITY'
+  | 'PEOPLE'
+  | 'FINANCE'
+  | 'REPORTS'
+  | 'SYSTEM';
+
 interface NavEntry {
   to: string;
   labelVi: string;
   labelEn: string;
+  group: NavGroupId;
   icon: React.ComponentType<{ className?: string }>;
   end?: boolean;
 }
 
+const GROUP_LABELS: Record<NavGroupId, { vi: string; en: string }> = {
+  OVERVIEW: { vi: 'Tổng quan', en: 'Overview' },
+  CUSTOMERS: { vi: 'Khách hàng', en: 'Customers' },
+  OPERATIONS: { vi: 'Vận hành & Lịch', en: 'Operations' },
+  FACILITY: { vi: 'Cơ sở & Thiết bị', en: 'Facility & Equipment' },
+  PEOPLE: { vi: 'Nhân sự & Danh mục', en: 'People & Catalog' },
+  FINANCE: { vi: 'Tài chính', en: 'Finance' },
+  REPORTS: { vi: 'Báo cáo', en: 'Reports' },
+  SYSTEM: { vi: 'Hệ thống', en: 'System' },
+};
+
 const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
   MANAGEMENT: [
-    { to: '/management', labelVi: 'Tổng quan vận hành', labelEn: 'Command Center', icon: LayoutDashboard, end: true },
-    { to: '/management/tasks', labelVi: 'Trung tâm tác vụ', labelEn: 'Tasks', icon: ListChecks },
-    { to: '/management/schedule', labelVi: 'Lịch đa tài nguyên', labelEn: 'Scheduling', icon: Calendar },
-    { to: '/management/bookings', labelVi: 'Đặt chỗ', labelEn: 'Bookings', icon: CheckSquare },
-    { to: '/management/waitlist', labelVi: 'Danh sách chờ', labelEn: 'Waitlist', icon: Clock },
-    { to: '/management/members', labelVi: 'Hội viên (360)', labelEn: 'Members 360', icon: Users },
-    { to: '/management/leads', labelVi: 'CRM & Tập thử', labelEn: 'CRM Leads', icon: UserPlus },
-    { to: '/management/plans', labelVi: 'Gói & Phiên bản', labelEn: 'Plans & Versions', icon: Layers },
-    { to: '/management/memberships', labelVi: 'Thẻ hội viên', labelEn: 'Memberships', icon: CreditCard },
-    { to: '/management/disciplines', labelVi: 'Bộ môn', labelEn: 'Disciplines', icon: Award },
-    { to: '/management/services', labelVi: 'Dịch vụ', labelEn: 'Services', icon: Activity },
-    { to: '/management/trainers', labelVi: 'Huấn luyện viên', labelEn: 'Trainers', icon: UserCheck },
-    { to: '/management/staff', labelVi: 'Nhân sự', labelEn: 'Staff', icon: Users },
-    { to: '/management/facility', labelVi: 'Không gian 3D/2D', labelEn: 'Spatial 3D/2D', icon: Building2 },
-    { to: '/management/rooms', labelVi: 'Phòng tập', labelEn: 'Rooms', icon: Building2 },
-    { to: '/management/equipment', labelVi: 'Thiết bị', labelEn: 'Equipment', icon: Dumbbell },
-    { to: '/management/maintenance', labelVi: 'Bảo trì & Tác động', labelEn: 'Maintenance', icon: Wrench },
-    { to: '/management/attendance', labelVi: 'Điểm danh', labelEn: 'Attendance', icon: ClipboardCheck },
-    { to: '/management/finance', labelVi: 'Tổng hợp tài chính', labelEn: 'Finance Summary', icon: Receipt },
-    { to: '/management/reports', labelVi: 'Báo cáo vận hành', labelEn: 'Operational Reports', icon: BarChart3 },
-    { to: '/management/notifications', labelVi: 'Thông báo', labelEn: 'Notifications', icon: Bell },
-    { to: '/management/audit', labelVi: 'Nhật ký kiểm toán', labelEn: 'Audit Log', icon: FileText },
-    { to: '/management/settings', labelVi: 'Cấu hình trung tâm', labelEn: 'Center Settings', icon: Settings },
+    { to: '/management', labelVi: 'Tổng quan vận hành', labelEn: 'Command Center', group: 'OVERVIEW', icon: LayoutDashboard, end: true },
+    { to: '/management/tasks', labelVi: 'Trung tâm tác vụ', labelEn: 'Tasks', group: 'OVERVIEW', icon: ListChecks },
+    { to: '/management/leads', labelVi: 'CRM & Tập thử', labelEn: 'CRM Leads', group: 'CUSTOMERS', icon: UserPlus },
+    { to: '/management/members', labelVi: 'Hội viên (360)', labelEn: 'Members 360', group: 'CUSTOMERS', icon: Users },
+    { to: '/management/memberships', labelVi: 'Thẻ hội viên', labelEn: 'Memberships', group: 'CUSTOMERS', icon: CreditCard },
+    { to: '/management/schedule', labelVi: 'Lịch đa tài nguyên', labelEn: 'Scheduling', group: 'OPERATIONS', icon: Calendar },
+    { to: '/management/bookings', labelVi: 'Đặt chỗ', labelEn: 'Bookings', group: 'OPERATIONS', icon: CheckSquare },
+    { to: '/management/waitlist', labelVi: 'Danh sách chờ', labelEn: 'Waitlist', group: 'OPERATIONS', icon: Clock },
+    { to: '/management/attendance', labelVi: 'Điểm danh', labelEn: 'Attendance', group: 'OPERATIONS', icon: ClipboardCheck },
+    { to: '/management/facility', labelVi: 'Không gian 3D/2D', labelEn: 'Spatial 3D/2D', group: 'FACILITY', icon: Building2 },
+    { to: '/management/rooms', labelVi: 'Phòng tập', labelEn: 'Rooms', group: 'FACILITY', icon: Building2 },
+    { to: '/management/equipment', labelVi: 'Thiết bị', labelEn: 'Equipment', group: 'FACILITY', icon: Dumbbell },
+    { to: '/management/maintenance', labelVi: 'Bảo trì & Tác động', labelEn: 'Maintenance', group: 'FACILITY', icon: Wrench },
+    { to: '/management/plans', labelVi: 'Gói & Phiên bản', labelEn: 'Plans & Versions', group: 'PEOPLE', icon: Layers },
+    { to: '/management/disciplines', labelVi: 'Bộ môn', labelEn: 'Disciplines', group: 'PEOPLE', icon: Award },
+    { to: '/management/services', labelVi: 'Dịch vụ', labelEn: 'Services', group: 'PEOPLE', icon: Activity },
+    { to: '/management/trainers', labelVi: 'Huấn luyện viên', labelEn: 'Trainers', group: 'PEOPLE', icon: UserCheck },
+    { to: '/management/staff', labelVi: 'Nhân sự', labelEn: 'Staff', group: 'PEOPLE', icon: Users },
+    { to: '/management/finance', labelVi: 'Tổng hợp tài chính', labelEn: 'Finance Summary', group: 'FINANCE', icon: Receipt },
+    { to: '/management/reports', labelVi: 'Báo cáo vận hành', labelEn: 'Operational Reports', group: 'REPORTS', icon: BarChart3 },
+    { to: '/management/notifications', labelVi: 'Thông báo', labelEn: 'Notifications', group: 'SYSTEM', icon: Bell },
+    { to: '/management/audit', labelVi: 'Nhật ký kiểm toán', labelEn: 'Audit Log', group: 'SYSTEM', icon: FileText },
+    { to: '/management/settings', labelVi: 'Cấu hình trung tâm', labelEn: 'Center Settings', group: 'SYSTEM', icon: Settings },
   ],
   RECEPTION: [
-    { to: '/reception', labelVi: 'Bàn lễ tân nhanh', labelEn: 'Front Desk', icon: LayoutDashboard, end: true },
-    { to: '/reception/check-in', labelVi: 'Check-in / QR', labelEn: 'Check-in / QR', icon: ScanLine },
-    { to: '/reception/members', labelVi: 'Tra cứu hội viên', labelEn: 'Member Lookup', icon: Users },
-    { to: '/reception/leads', labelVi: 'Khách tập thử', labelEn: 'Trial Leads', icon: UserPlus },
-    { to: '/reception/sales', labelVi: 'Bán gói mới (POS)', labelEn: 'POS Sales', icon: CreditCard },
-    { to: '/reception/bookings', labelVi: 'Đặt hộ lịch tập', labelEn: 'Assisted Booking', icon: Calendar },
+    { to: '/reception', labelVi: 'Bàn lễ tân nhanh', labelEn: 'Front Desk', group: 'OVERVIEW', icon: LayoutDashboard, end: true },
+    { to: '/reception/check-in', labelVi: 'Check-in / Phân khu', labelEn: 'Check-in & Zones', group: 'OPERATIONS', icon: ScanLine },
+    { to: '/reception/leads', labelVi: 'Khách tập thử', labelEn: 'Trial Leads', group: 'CUSTOMERS', icon: UserPlus },
+    { to: '/reception/members', labelVi: 'Tra cứu hội viên', labelEn: 'Member Lookup', group: 'CUSTOMERS', icon: Users },
+    { to: '/reception/sales', labelVi: 'Bán gói mới (POS)', labelEn: 'POS Sales', group: 'FINANCE', icon: CreditCard },
+    { to: '/reception/bookings', labelVi: 'Đặt hộ lịch tập', labelEn: 'Assisted Booking', group: 'OPERATIONS', icon: Calendar },
   ],
   TRAINER: [
-    { to: '/trainer', labelVi: 'Lịch dạy hôm nay', labelEn: "Today's Roster", icon: LayoutDashboard, end: true },
-    { to: '/trainer/schedule', labelVi: 'Lịch tuần của tôi', labelEn: 'My Schedule', icon: Calendar },
-    { to: '/trainer/attendance', labelVi: 'Điểm danh lớp', labelEn: 'Attendance', icon: ClipboardCheck },
-    { to: '/trainer/appointments', labelVi: 'Lịch hẹn PT 1-1', labelEn: 'PT Appointments', icon: UserCheck },
-    { to: '/trainer/profile', labelVi: 'Hồ sơ & Báo hỏng', labelEn: 'Profile & Issues', icon: Wrench },
+    { to: '/trainer', labelVi: 'Lịch dạy hôm nay', labelEn: "Today's Roster", group: 'OVERVIEW', icon: LayoutDashboard, end: true },
+    { to: '/trainer/schedule', labelVi: 'Lịch tuần của tôi', labelEn: 'My Schedule', group: 'OPERATIONS', icon: Calendar },
+    { to: '/trainer/attendance', labelVi: 'Điểm danh lớp', labelEn: 'Attendance', group: 'OPERATIONS', icon: ClipboardCheck },
+    { to: '/trainer/appointments', labelVi: 'Lịch hẹn PT 1-1', labelEn: 'PT Appointments', group: 'OPERATIONS', icon: UserCheck },
+    { to: '/trainer/profile', labelVi: 'Hồ sơ & Báo hỏng', labelEn: 'Profile & Issues', group: 'FACILITY', icon: Wrench },
   ],
   FINANCE: [
-    { to: '/finance', labelVi: 'Tổng quan tài chính', labelEn: 'Finance Overview', icon: LayoutDashboard, end: true },
-    { to: '/finance/invoices', labelVi: 'Hóa đơn', labelEn: 'Invoices', icon: FileText },
-    { to: '/finance/payments', labelVi: 'Giao dịch thu', labelEn: 'Collections', icon: Receipt },
-    { to: '/finance/refunds', labelVi: 'Hoàn tiền & Duyệt', labelEn: 'Refunds & Approvals', icon: RefreshCcw },
-    { to: '/finance/reports', labelVi: 'Đối soát & Xuất CSV', labelEn: 'Reports & CSV', icon: BarChart3 },
+    { to: '/finance', labelVi: 'Tổng quan tài chính', labelEn: 'Finance Overview', group: 'OVERVIEW', icon: LayoutDashboard, end: true },
+    { to: '/finance/invoices', labelVi: 'Hóa đơn', labelEn: 'Invoices', group: 'FINANCE', icon: FileText },
+    { to: '/finance/payments', labelVi: 'Giao dịch thu', labelEn: 'Collections', group: 'FINANCE', icon: Receipt },
+    { to: '/finance/refunds', labelVi: 'Hoàn tiền & Duyệt', labelEn: 'Refunds & Approvals', group: 'FINANCE', icon: RefreshCcw },
+    { to: '/finance/reports', labelVi: 'Đối soát & Xuất CSV', labelEn: 'Reports & CSV', group: 'REPORTS', icon: BarChart3 },
   ],
   ADMIN: [
-    { to: '/admin', labelVi: 'Quản trị & Demo Runner', labelEn: 'System & Scenarios', icon: ShieldCheck, end: true },
-    { to: '/admin/staff', labelVi: 'Nhân sự & Tài khoản', labelEn: 'Staff & Accounts', icon: Users },
-    { to: '/admin/audit', labelVi: 'Nhật ký kiểm toán', labelEn: 'Audit Trail', icon: FileText },
-    { to: '/admin/settings', labelVi: 'Cấu hình trung tâm', labelEn: 'Center Settings', icon: Settings },
+    { to: '/admin', labelVi: 'Quản trị & Demo Runner', labelEn: 'System & Scenarios', group: 'SYSTEM', icon: ShieldCheck, end: true },
+    { to: '/admin/staff', labelVi: 'Nhân sự & Tài khoản', labelEn: 'Staff & Accounts', group: 'PEOPLE', icon: Users },
+    { to: '/admin/audit', labelVi: 'Nhật ký kiểm toán', labelEn: 'Audit Trail', group: 'SYSTEM', icon: FileText },
+    { to: '/admin/settings', labelVi: 'Cấu hình & Snapshot', labelEn: 'Settings & Snapshots', group: 'SYSTEM', icon: Settings },
   ],
 };
+
+const SIDEBAR_COLLAPSE_KEY = 'kinetiq_sidebar_collapsed';
+const DENSITY_KEY = 'kinetiq_ui_density';
 
 export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => {
   const locale = useLocale();
   const currentAccount = useCurrentAccount();
-  const { db, logout } = useKinetiqStore();
+  const { db, logout, persistenceStatus } = useKinetiqStore();
   const navigate = useNavigate();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === 'true';
+    }
+    return false;
+  });
+  const [density, setDensity] = useState<'comfortable' | 'compact'>(() => {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(DENSITY_KEY) === 'compact') {
+      return 'compact';
+    }
+    return 'comfortable';
+  });
+
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SIDEBAR_COLLAPSE_KEY, String(next));
+    }
+    soundEngine.play('ui.toggle');
+  };
+
+  const toggleDensity = () => {
+    const next = density === 'comfortable' ? 'compact' : 'comfortable';
+    setDensity(next);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DENSITY_KEY, next);
+    }
+    soundEngine.play('ui.toggle');
+  };
 
   const navItems = WORKSPACE_NAV[mode];
+  const groupedNav = navItems.reduce<Array<{ group: NavGroupId; items: NavEntry[] }>>((acc, item) => {
+    const existing = acc.find((g) => g.group === item.group);
+    if (existing) existing.items.push(item);
+    else acc.push({ group: item.group, items: [item] });
+    return acc;
+  }, []);
+
   const myNotifs = db.notifications.filter(
     (n) =>
       n.recipientActorId === currentAccount?.id ||
@@ -125,147 +191,205 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
   );
   const unreadCount = myNotifs.filter((n) => !n.isRead).length;
 
-  const sidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-[#E2E4E8]">
-      <div className="h-14 px-4 border-b border-[#E9EAEE] flex items-center justify-between shrink-0">
-        <Link to="/" className="shrink-0">
-          <KinetiqLogo size="sm" />
-        </Link>
-        <span className="font-mono-tabular text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F0F1F3] text-[#17181C]">
-          {mode}
-        </span>
-      </div>
+  const persistenceBadge =
+    persistenceStatus === 'SAVE_FAILED'
+      ? { labelVi: 'Lỗi lưu', labelEn: 'Save Failed', cls: 'bg-[#FDECE9] text-[#B42318] border-[#B42318]/25' }
+      : persistenceStatus === 'SAVING'
+        ? { labelVi: 'Đang lưu...', labelEn: 'Saving...', cls: 'bg-[#FFF4D5] text-[#A16207] border-[#A16207]/25' }
+        : persistenceStatus === 'MEMORY_ONLY'
+          ? { labelVi: 'Tạm trên RAM', labelEn: 'Memory Only', cls: 'bg-[#F0F1F3] text-[#686D76] border-[#E2E4E8]' }
+          : { labelVi: 'Đã lưu cục bộ', labelEn: 'Saved Locally', cls: 'bg-[#E8F5EB] text-[#15803D] border-[#15803D]/20' };
 
-      <nav className="flex-1 overflow-y-auto p-2.5 space-y-0.5" aria-label={`${mode} navigation`}>
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              onClick={() => setSidebarOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-[13px] transition-colors ${
-                  isActive
-                    ? 'bg-[#17181C] text-white font-semibold'
-                    : 'text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] font-medium'
-                }`
-              }
+  const renderSidebar = (isMobileDrawer = false) => {
+    const isNarrow = collapsed && !isMobileDrawer;
+    return (
+      <div className="flex flex-col h-full bg-white border-r border-[#E2E4E8]">
+        <div className="h-[68px] px-4 border-b border-[#E9EAEE] flex items-center justify-between shrink-0 gap-2">
+          {!isNarrow && (
+            <Link to="/" className="shrink-0">
+              <KinetiqLogo size="sm" />
+            </Link>
+          )}
+          {!isNarrow && (
+            <span className="font-mono-tabular text-[11px] font-semibold px-2 py-0.5 rounded bg-[#F0F1F3] text-[#17181C]">
+              {mode}
+            </span>
+          )}
+          {!isMobileDrawer && (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label={isNarrow ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={isNarrow ? (locale === 'vi' ? 'Mở rộng thanh bên' : 'Expand sidebar') : (locale === 'vi' ? 'Thu gọn thanh bên' : 'Collapse sidebar')}
+              className="w-8 h-8 rounded-[8px] border border-[#E2E4E8] bg-[#F7F8FA] hover:bg-[#E9EAEE] flex items-center justify-center text-[#17181C] mx-auto lg:mx-0 shrink-0 cursor-pointer"
             >
-              {({ isActive }) => (
-                <>
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#FFD43B]' : 'text-[#686D76]'}`} />
-                  <span className="truncate">{locale === 'vi' ? item.labelVi : item.labelEn}</span>
-                </>
-              )}
-            </NavLink>
-          );
-        })}
-      </nav>
+              {isNarrow ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+            </button>
+          )}
+        </div>
 
-      {/* Current Actor Footer */}
-      <div className="p-3 border-t border-[#E9EAEE] bg-[#F7F8FA] shrink-0">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-[#17181C] truncate">
-              {currentAccount?.displayName ?? 'Guest'}
-            </p>
-            <p className="text-[11px] text-[#686D76] truncate">
-              {currentAccount ? translateRole(currentAccount.role, locale) : ''}
-            </p>
+        <nav className="flex-1 overflow-y-auto p-3 space-y-4" aria-label={`${mode} navigation`}>
+          {groupedNav.map(({ group, items }) => (
+            <div key={group} className="space-y-1">
+              {!isNarrow && (
+                <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-[#858A93]">
+                  {locale === 'vi' ? GROUP_LABELS[group].vi : GROUP_LABELS[group].en}
+                </p>
+              )}
+              {items.map((item) => {
+                const Icon = item.icon;
+                const label = locale === 'vi' ? item.labelVi : item.labelEn;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    title={isNarrow ? label : undefined}
+                    onClick={() => setMobileSidebarOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center ${isNarrow ? 'justify-center px-2' : 'gap-3 px-3'} py-2.5 rounded-[10px] text-sm transition-colors ${
+                        isActive
+                          ? 'bg-[#17181C] text-white font-semibold'
+                          : 'text-[#686D76] hover:bg-[#F0F1F3] hover:text-[#17181C] font-medium'
+                      }`
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#FFD43B]' : 'text-[#686D76]'}`} />
+                        {!isNarrow && <span className="truncate">{label}</span>}
+                      </>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        {/* Current Actor Footer */}
+        <div className="p-3.5 border-t border-[#E9EAEE] bg-[#F7F8FA] shrink-0">
+          <div className={`flex items-center ${isNarrow ? 'justify-center' : 'justify-between'} gap-2`}>
+            {!isNarrow && (
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#17181C] truncate">
+                  {currentAccount?.displayName ?? 'Guest'}
+                </p>
+                <p className="text-xs text-[#686D76] truncate">
+                  {currentAccount ? translateRole(currentAccount.role, locale) : ''}
+                </p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.play('ui.close');
+                logout();
+                navigate('/login');
+              }}
+              title={locale === 'vi' ? 'Đăng xuất' : 'Sign out'}
+              className="w-9 h-9 rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center text-[#686D76] hover:text-[#17181C] shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.play('ui.close');
-              logout();
-              navigate('/login');
-            }}
-            title={locale === 'vi' ? 'Đăng xuất' : 'Sign out'}
-            className="w-8 h-8 rounded-[8px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center text-[#686D76] hover:text-[#17181C] shrink-0 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-          </button>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#17181C] flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-[248px] shrink-0 sticky top-0 h-screen">
-        {sidebarContent}
+    <div className="min-h-screen bg-[#F7F8FA] text-[#17181C] flex" data-density={density}>
+      {/* Collapsible Desktop Sidebar (272px expanded ↔ 80px collapsed) */}
+      <aside
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen transition-[width] duration-200 ${
+          collapsed ? 'w-[80px]' : 'w-[272px]'
+        }`}
+      >
+        {renderSidebar(false)}
       </aside>
 
       {/* Mobile Sidebar Overlay */}
-      {sidebarOpen && (
+      {mobileSidebarOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="w-[260px] h-full">{sidebarContent}</div>
+          <div className="w-[280px] h-full">{renderSidebar(true)}</div>
           <button
             type="button"
             aria-label="Close sidebar"
-            onClick={() => setSidebarOpen(false)}
+            onClick={() => setMobileSidebarOpen(false)}
             className="flex-1 bg-[#17181C]/40"
           />
         </div>
       )}
 
-      {/* Main Content */}
+      {/* Fluid Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E2E4E8] px-4 sm:px-6 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 h-[68px] bg-white/95 backdrop-blur-md border-b border-[#E2E4E8] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
+              onClick={() => setMobileSidebarOpen((v) => !v)}
               aria-label="Toggle workspace sidebar"
-              className="lg:hidden w-9 h-9 rounded-[8px] border border-[#E2E4E8] bg-white flex items-center justify-center shrink-0"
+              className="lg:hidden w-10 h-10 rounded-[10px] border border-[#E2E4E8] bg-white flex items-center justify-center shrink-0"
             >
-              {sidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              {mobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <div className="flex items-center gap-2 text-xs text-[#686D76] min-w-0">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[#686D76] min-w-0">
               <span className="font-semibold text-[#17181C] whitespace-nowrap truncate max-w-[180px] xl:max-w-none">
                 {db.settings.centerName}
               </span>
               <span aria-hidden="true" className="hidden sm:inline shrink-0">·</span>
               <span
-                className="font-mono-tabular text-[#17181C] hidden sm:inline whitespace-nowrap shrink-0"
+                className="font-mono-tabular text-xs sm:text-[13px] font-medium text-[#17181C] hidden sm:inline whitespace-nowrap shrink-0"
                 title={locale === 'vi' ? 'Đồng hồ nghiệp vụ mô phỏng (DemoClock)' : 'Simulated Business DemoClock'}
               >
                 DemoClock: {formatDisplayDateTime(db.demoClockIso, locale)}
               </span>
+              <span
+                className={`hidden 2xl:inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-[6px] border whitespace-nowrap ${persistenceBadge.cls}`}
+              >
+                {locale === 'vi' ? persistenceBadge.labelVi : persistenceBadge.labelEn}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleDensity}
+              title={locale === 'vi' ? 'Chuyển mật độ hiển thị (Thoải mái / Gọn)' : 'Toggle display density'}
+              className="hidden xl:inline-flex items-center gap-1.5 h-9 px-2.5 rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] text-xs font-medium text-[#17181C] cursor-pointer"
+            >
+              <PanelLeft className="w-3.5 h-3.5 text-[#686D76]" />
+              <span>{density === 'comfortable' ? (locale === 'vi' ? 'Thoải mái' : 'Comfortable') : (locale === 'vi' ? 'Mật độ gọn' : 'Compact')}</span>
+            </button>
             <div className="hidden md:block">
               <LiveClockBadge locale={locale} compact />
             </div>
-            <SoundLocaleBar compact />
+            <SoundLocaleBar />
             <button
               type="button"
               onClick={() => setNotifOpen(true)}
               aria-label="Open notifications"
-              className="relative w-8 h-8 rounded-[8px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center cursor-pointer"
+              className="relative w-9 h-9 rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center cursor-pointer"
             >
               <Bell className="w-4 h-4 text-[#17181C]" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 px-1 min-w-[16px] h-4 rounded-full bg-[#FFD43B] text-[#17181C] text-[10px] font-bold font-mono-tabular flex items-center justify-center border border-[#17181C]/20">
+                <span className="absolute -top-1 -right-1 px-1 min-w-[18px] h-[18px] rounded-full bg-[#FFD43B] text-[#17181C] text-[10px] font-bold font-mono-tabular flex items-center justify-center border border-[#17181C]/20">
                   {unreadCount}
                 </span>
               )}
             </button>
             <Link
               to="/"
-              className="hidden sm:inline-flex items-center px-2.5 h-8 rounded-[8px] border border-[#E2E4E8] text-xs font-medium text-[#17181C] hover:bg-[#F0F1F3]"
+              className="hidden sm:inline-flex items-center px-3 h-9 rounded-[10px] border border-[#E2E4E8] text-xs sm:text-sm font-medium text-[#17181C] hover:bg-[#F0F1F3]"
             >
               {locale === 'vi' ? 'Trang chủ Public' : 'Public Site'}
             </Link>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-5 sm:p-6 lg:p-8 2xl:px-10 kinetiq-container-workspace">
           <Outlet />
         </main>
       </div>
@@ -285,7 +409,7 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
           {myNotifs.length > 0 && unreadCount > 0 && (
             <button
               type="button"
-              onClick={() => serviceGateway.markAllNotificationsRead(currentAccount?.id ?? 'ALL')}
+              onClick={() => serviceGateway.markAllNotificationsRead(currentAccount)}
               className="text-xs font-semibold text-[#17181C] underline cursor-pointer"
             >
               {locale === 'vi' ? 'Đánh dấu tất cả đã đọc' : 'Mark all as read'}
@@ -295,7 +419,7 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
             <div
               key={n.id}
               onClick={() => {
-                serviceGateway.markNotificationRead(n.id);
+                serviceGateway.markNotificationRead(currentAccount, n.id);
                 setNotifOpen(false);
                 if (
                   (mode === 'ADMIN' && n.linkTo.startsWith('/admin')) ||
@@ -307,20 +431,20 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
                   navigate(n.linkTo);
                 }
               }}
-              className={`p-3 rounded-[10px] border cursor-pointer transition-colors ${
+              className={`p-3.5 rounded-[12px] border cursor-pointer transition-colors ${
                 n.isRead
                   ? 'bg-white border-[#E9EAEE]'
                   : 'bg-[#FFF7D6]/45 border-[#FFD43B]'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 text-[11px] text-[#686D76]">
+              <div className="flex items-center justify-between gap-2 text-xs text-[#686D76]">
                 <span className="font-mono-tabular">{n.category}</span>
                 <span className="font-mono-tabular">{formatDisplayDateTime(n.createdAt, locale)}</span>
               </div>
-              <p className="text-xs font-semibold text-[#17181C] mt-1">
+              <p className="text-sm font-semibold text-[#17181C] mt-1">
                 {locale === 'vi' ? n.titleVi : n.titleEn}
               </p>
-              <p className="text-xs text-[#686D76] mt-0.5">
+              <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">
                 {locale === 'vi' ? n.bodyVi : n.bodyEn}
               </p>
             </div>

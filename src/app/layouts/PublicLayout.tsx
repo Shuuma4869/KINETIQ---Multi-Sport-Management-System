@@ -44,20 +44,20 @@ export const PublicLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#17181C]">
-      {/* 3-Zone Top Bar Contract */}
+      {/* 3-Zone Adaptive Top Bar */}
       <header className="sticky top-0 z-40 glass-surface border-b border-[#E2E4E8]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+        <div className="kinetiq-container-editorial h-[72px] flex items-center justify-between gap-8">
           <Link to="/" aria-label="KINETIQ Home" className="shrink-0">
             <KinetiqLogo size="md" />
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-7" aria-label="Primary navigation">
+          <nav className="hidden lg:flex items-center gap-8" aria-label="Primary navigation">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `text-sm font-medium whitespace-nowrap shrink-0 transition-colors pb-0.5 border-b-2 ${
+                  `text-[15px] font-semibold whitespace-nowrap shrink-0 transition-colors pb-1 border-b-2 ${
                     isActive
                       ? 'text-[#17181C] border-[#FFD43B]'
                       : 'text-[#686D76] hover:text-[#17181C] border-transparent'
@@ -71,10 +71,10 @@ export const PublicLayout: React.FC = () => {
 
           <div className="flex items-center gap-3 shrink-0">
             <div className="hidden md:flex items-center gap-3">
-              <SoundLocaleBar compact />
+              <SoundLocaleBar />
               <Link
                 to={currentAccount ? getWorkspaceHome(currentAccount.role) : '/login'}
-                className="text-sm font-medium text-[#17181C] hover:text-[#686D76] whitespace-nowrap shrink-0 px-2"
+                className="text-sm font-semibold text-[#17181C] hover:text-[#686D76] whitespace-nowrap shrink-0 px-2.5"
               >
                 {currentAccount
                   ? currentAccount.role === 'MEMBER'
@@ -183,7 +183,7 @@ export const PublicLayout: React.FC = () => {
 
       {/* Selective Dark Carbon Footer */}
       <footer className="bg-[#17181C] text-white border-t border-[#25272C]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-14 grid grid-cols-1 md:grid-cols-12 gap-10">
+        <div className="kinetiq-container-editorial py-16 grid grid-cols-1 md:grid-cols-12 gap-10">
           <div className="md:col-span-4 space-y-4">
             <KinetiqLogo inverted size="lg" />
             <p className="text-sm text-[#A6AAB3] max-w-sm leading-relaxed">
@@ -257,7 +257,7 @@ export const PublicLayout: React.FC = () => {
         </div>
 
         <div className="border-t border-[#25272C]">
-          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#858A93]">
+          <div className="kinetiq-container-editorial py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm text-[#858A93]">
             <span>
               © 2026 KINETIQ Solar Velocity Edition · {locale === 'vi' ? 'Tác giả' : 'Author'}:{' '}
               <a
