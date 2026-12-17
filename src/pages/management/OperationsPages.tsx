@@ -45,6 +45,7 @@ export const ScheduleCalendarPage: React.FC = () => {
   const pushToast = useToastStore((s) => s.push);
 
   const [viewMode, setViewMode] = useState<'LIST' | 'WEEK'>('LIST');
+  const [timeHorizon, setTimeHorizon] = useState<'UPCOMING' | 'ALL'>('UPCOMING');
   const [discFilter, setDiscFilter] = useState('ALL');
   const [areaFilter, setAreaFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -113,8 +114,10 @@ export const ScheduleCalendarPage: React.FC = () => {
 
   const sessions = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const todayStartMs = parseMs(buildVnIso(getVnDateKey(db.demoClockIso), '00:00'));
     return db.sessions
       .filter((s) => {
+        if (timeHorizon === 'UPCOMING' && parseMs(s.endTime) < todayStartMs) return false;
         if (discFilter !== 'ALL' && s.disciplineId !== discFilter) return false;
         if (areaFilter !== 'ALL' && s.areaId !== areaFilter) return false;
         if (statusFilter !== 'ALL' && s.status !== statusFilter) return false;
@@ -128,7 +131,7 @@ export const ScheduleCalendarPage: React.FC = () => {
         );
       })
       .sort((a, b) => parseMs(a.startTime) - parseMs(b.startTime));
-  }, [db.sessions, db.trainers, discFilter, areaFilter, statusFilter, search]);
+  }, [db.sessions, db.trainers, db.demoClockIso, timeHorizon, discFilter, areaFilter, statusFilter, search]);
 
   const totalPages = Math.max(1, Math.ceil(sessions.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -192,12 +195,12 @@ export const ScheduleCalendarPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        overline="MULTI-RESOURCE SCHEDULING"
-        title={locale === 'vi' ? 'Lịch trình đa tài nguyên & Kiểm tra xung đột' : 'Multi-Resource Scheduling'}
+        overline={locale === 'vi' ? 'ĐIỀU PHỐI LỚP TẬP' : 'CLASS OPERATIONS'}
+        title={locale === 'vi' ? 'Lịch tập và điều phối lớp' : 'Class Scheduling & Coordination'}
         subtitle={
           locale === 'vi'
-            ? 'Kiểm tra đồng thời phòng tập, thời gian dọn phòng, bằng cấp & ca làm HLV và thiết bị khả dụng.'
-            : 'Conflict validation checks room capacity, cleaning buffers, trainer qualifications, shifts, and equipment.'
+            ? 'Kiểm soát sức chứa phòng, bằng cấp & ca làm HLV, thời gian vệ sinh và thiết bị khả dụng.'
+            : 'Coordinates studio capacity, trainer availability, turnaround buffers, and equipment status.'
         }
         actions={
           <>
@@ -216,39 +219,69 @@ export const ScheduleCalendarPage: React.FC = () => {
           (search.trim() ? 1 : 0) +
           (discFilter !== 'ALL' ? 1 : 0) +
           (areaFilter !== 'ALL' ? 1 : 0) +
-          (statusFilter !== 'ALL' ? 1 : 0)
+          (statusFilter !== 'ALL' ? 1 : 0) +
+          (timeHorizon !== 'UPCOMING' ? 1 : 0)
         }
         onResetFilters={() => {
           setSearch('');
           setDiscFilter('ALL');
           setAreaFilter('ALL');
           setStatusFilter('ALL');
+          setTimeHorizon('UPCOMING');
           setPage(1);
         }}
         resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
         resultText={
-          locale === 'vi' ? `${sessions.length} / ${db.sessions.length} buổi` : `${sessions.length} / ${db.sessions.length}`
+          locale === 'vi' ? `${sessions.length} buổi` : `${sessions.length} sessions`
         }
         rightSlot={
-          <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
-            <button
-              type="button"
-              onClick={() => setViewMode('LIST')}
-              className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
-                viewMode === 'LIST' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
-              }`}
-            >
-              {locale === 'vi' ? 'Danh sách / Agenda' : 'Agenda List'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('WEEK')}
-              className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
-                viewMode === 'WEEK' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
-              }`}
-            >
-              {locale === 'vi' ? 'Lưới khu vực' : 'Zone Matrix'}
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeHorizon('UPCOMING');
+                  setPage(1);
+                }}
+                className={`h-8 px-2.5 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                  timeHorizon === 'UPCOMING' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+                }`}
+              >
+                {locale === 'vi' ? 'Hôm nay & Tới' : 'Upcoming'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeHorizon('ALL');
+                  setPage(1);
+                }}
+                className={`h-8 px-2.5 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                  timeHorizon === 'ALL' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+                }`}
+              >
+                {locale === 'vi' ? 'Lịch sử' : 'All History'}
+              </button>
+            </div>
+            <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
+              <button
+                type="button"
+                onClick={() => setViewMode('LIST')}
+                className={`h-8 px-2.5 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                  viewMode === 'LIST' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+                }`}
+              >
+                {locale === 'vi' ? 'Danh sách' : 'List'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('WEEK')}
+                className={`h-8 px-2.5 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                  viewMode === 'WEEK' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+                }`}
+              >
+                {locale === 'vi' ? 'Theo khu' : 'Zones'}
+              </button>
+            </div>
           </div>
         }
       >
@@ -258,8 +291,8 @@ export const ScheduleCalendarPage: React.FC = () => {
             setSearch(val);
             setPage(1);
           }}
-          placeholder={locale === 'vi' ? 'Tìm lớp, ID, HLV...' : 'Search session, ID, trainer...'}
-          className="w-full sm:w-44"
+          placeholder={locale === 'vi' ? 'Tìm lớp, HLV...' : 'Search session, coach...'}
+          className="w-full sm:w-36"
         />
         <SelectField
           ariaLabel={locale === 'vi' ? 'Lọc theo bộ môn' : 'Filter by discipline'}
@@ -268,7 +301,7 @@ export const ScheduleCalendarPage: React.FC = () => {
             setDiscFilter(v);
             setPage(1);
           }}
-          className="w-full sm:w-40"
+          className="w-full sm:w-36"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Mọi bộ môn' : 'All disciplines' },
             ...db.disciplines.map((d) => ({
@@ -284,9 +317,9 @@ export const ScheduleCalendarPage: React.FC = () => {
             setAreaFilter(v);
             setPage(1);
           }}
-          className="w-full sm:w-44"
+          className="w-full sm:w-36"
           options={[
-            { value: 'ALL', label: locale === 'vi' ? 'Mọi khu vực' : 'All rooms/areas' },
+            { value: 'ALL', label: locale === 'vi' ? 'Mọi khu vực' : 'All areas' },
             ...db.areas.map((a) => ({
               value: a.id,
               label: locale === 'vi' ? a.nameVi : a.nameEn,

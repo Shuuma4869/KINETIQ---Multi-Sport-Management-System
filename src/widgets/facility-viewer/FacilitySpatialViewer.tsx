@@ -193,10 +193,13 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
             size="sm"
             variant="outline"
             onClick={() => setIsFullscreen((v) => !v)}
-            aria-label={isFullscreen ? (locale === 'vi' ? 'Thu nhỏ' : 'Exit fullscreen') : (locale === 'vi' ? 'Toàn màn hình' : 'Fullscreen spatial viewer')}
-            title={isFullscreen ? (locale === 'vi' ? 'Thu nhỏ' : 'Exit fullscreen') : (locale === 'vi' ? 'Toàn màn hình' : 'Fullscreen')}
+            aria-label={isFullscreen ? (locale === 'vi' ? 'Thu gọn khung xem' : 'Collapse viewer') : (locale === 'vi' ? 'Mở rộng khung xem' : 'Expand viewer')}
+            title={isFullscreen ? (locale === 'vi' ? 'Thu gọn khung xem' : 'Collapse viewer') : (locale === 'vi' ? 'Mở rộng khung xem' : 'Expand viewer')}
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            <span className="hidden md:inline text-xs">
+              {isFullscreen ? (locale === 'vi' ? 'Thu gọn' : 'Collapse') : (locale === 'vi' ? 'Mở rộng' : 'Expand')}
+            </span>
           </Button>
         </div>
       </div>
@@ -223,7 +226,7 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
           {viewMode === '3D' ? (
             <Suspense
               fallback={
-                <div className="h-[520px] rounded-[16px] bg-[#17181C] border border-[#25272C] flex items-center justify-center text-sm text-[#9EA3AE]">
+                <div className="h-[560px] rounded-[16px] bg-[#17181C] border border-[#25272C] flex items-center justify-center text-sm text-[#9EA3AE]">
                   {locale === 'vi' ? 'Đang tải không gian 3D tương tác...' : 'Loading interactive 3D space...'}
                 </div>
               }
@@ -235,8 +238,6 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
                 onSelectEquipment={handleSelectEquipment}
                 overlayMode={overlayMode}
                 onFallbackTo2D={() => setViewMode('2D')}
-                isFullscreen={isFullscreen}
-                onToggleFullscreen={() => setIsFullscreen((v) => !v)}
                 locale={locale}
               />
             </Suspense>

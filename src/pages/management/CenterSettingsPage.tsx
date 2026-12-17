@@ -23,6 +23,7 @@ export const CenterSettingsPage: React.FC = () => {
     closeHour: s.closeHour,
     cancellationDeadlineHours: s.cancellationDeadlineHours,
     waitlistOfferDurationMinutes: s.waitlistOfferDurationMinutes,
+    classArrivalOpenBeforeMinutes: s.classArrivalOpenBeforeMinutes ?? 45,
     attendanceOpenBeforeMinutes: s.attendanceOpenBeforeMinutes,
     noShowFinalizeAfterMinutes: s.noShowFinalizeAfterMinutes,
     cleaningBufferDefaultMinutes: s.cleaningBufferDefaultMinutes,
@@ -47,6 +48,7 @@ export const CenterSettingsPage: React.FC = () => {
       form.closeHour !== db.settings.closeHour ||
       form.cancellationDeadlineHours !== db.settings.cancellationDeadlineHours ||
       form.waitlistOfferDurationMinutes !== db.settings.waitlistOfferDurationMinutes ||
+      form.classArrivalOpenBeforeMinutes !== (db.settings.classArrivalOpenBeforeMinutes ?? 45) ||
       form.attendanceOpenBeforeMinutes !== db.settings.attendanceOpenBeforeMinutes ||
       form.noShowFinalizeAfterMinutes !== db.settings.noShowFinalizeAfterMinutes ||
       form.cleaningBufferDefaultMinutes !== db.settings.cleaningBufferDefaultMinutes ||
@@ -100,6 +102,7 @@ export const CenterSettingsPage: React.FC = () => {
       closeHour: db.settings.closeHour,
       cancellationDeadlineHours: db.settings.cancellationDeadlineHours,
       waitlistOfferDurationMinutes: db.settings.waitlistOfferDurationMinutes,
+      classArrivalOpenBeforeMinutes: db.settings.classArrivalOpenBeforeMinutes ?? 45,
       attendanceOpenBeforeMinutes: db.settings.attendanceOpenBeforeMinutes,
       noShowFinalizeAfterMinutes: db.settings.noShowFinalizeAfterMinutes,
       cleaningBufferDefaultMinutes: db.settings.cleaningBufferDefaultMinutes,
@@ -253,7 +256,7 @@ export const CenterSettingsPage: React.FC = () => {
               />
               <Input
                 label={locale === 'vi' ? 'Múi giờ' : 'Timezone'}
-                value="Asia/Ho_Chi_Minh"
+                value={locale === 'vi' ? 'Việt Nam — UTC+7' : 'Vietnam — UTC+7'}
                 disabled
               />
             </div>
@@ -320,7 +323,16 @@ export const CenterSettingsPage: React.FC = () => {
                 hint={locale === 'vi' ? 'Hết hạn tự chuyển người kế tiếp.' : 'Auto-promotes next FIFO member on expiry.'}
               />
               <Input
-                label={locale === 'vi' ? 'Mở điểm danh trước giờ lớp (phút)' : 'Attendance Open Before Start (min)'}
+                label={locale === 'vi' ? 'Mở check-in đến lớp trước (phút)' : 'Class Arrival Open Before (min)'}
+                type="number"
+                min={0}
+                max={240}
+                value={form.classArrivalOpenBeforeMinutes}
+                onChange={(e) => setForm((f) => ({ ...f, classArrivalOpenBeforeMinutes: Number(e.target.value) }))}
+                hint={locale === 'vi' ? 'Áp dụng thống nhất tại quầy & cổng khu tập.' : 'Unified across front-desk & zone gates.'}
+              />
+              <Input
+                label={locale === 'vi' ? 'HLV mở điểm danh trước (phút)' : 'Trainer Attendance Open Before (min)'}
                 type="number"
                 min={0}
                 max={180}
@@ -428,13 +440,22 @@ export const CenterSettingsPage: React.FC = () => {
               />
             </div>
 
-            {(closureImpact.affectedSessions.length > 0 || closureImpact.affectedTrialsCount > 0) && (
+            {(closureImpact.affectedSessions.length > 0 ||
+              closureImpact.affectedTrialsCount > 0 ||
+              closureImpact.activeVisitsInScopeCount > 0) && (
               <div className="p-3.5 rounded-[10px] bg-[#FDECE9] border border-[#B42318]/25 text-xs text-[#17181C] space-y-2">
                 <p className="font-semibold text-[#B42318]">
                   {locale === 'vi'
                     ? `Ảnh hưởng ${closureImpact.affectedSessions.length} buổi tập · ${closureImpact.affectedBookingsCount} đặt chỗ · ${closureImpact.affectedTrialsCount} lịch tập thử`
                     : `Impacts ${closureImpact.affectedSessions.length} session(s) · ${closureImpact.affectedBookingsCount} bookings · ${closureImpact.affectedTrialsCount} trial(s)`}
                 </p>
+                {closureImpact.activeVisitsInScopeCount > 0 && (
+                  <p className="text-[11px] text-[#7A271A]">
+                    {locale === 'vi'
+                      ? `Lưu ý: Hiện có ${closureImpact.activeVisitsInScopeCount} hội viên đang ở trong phạm vi đóng cửa (họ vẫn được phép check-out bình thường).`
+                      : `Note: ${closureImpact.activeVisitsInScopeCount} member(s) are currently inside this scope (check-out remains permitted).`}
+                  </p>
+                )}
                 <SelectField
                   label={locale === 'vi' ? 'Phương án xử lý lớp trùng lịch' : 'Overlap Handling'}
                   value={clsPolicy}
@@ -513,6 +534,34 @@ export const CenterSettingsPage: React.FC = () => {
           )}
         </Surface>
       </div>
+
+      <Surface className="p-6 space-y-3">
+        <h2 className="font-display font-bold text-base text-[#17181C]">
+          {locale === 'vi' ? 'Lịch sử thay đổi cấu hình & đóng cửa' : 'Governance & Closure Change History'}
+        </h2>
+        {db.auditLogs.filter((a) => a.entityType === 'CenterSettings' || a.entityType === 'FacilityClosure').length === 0 ? (
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi' ? 'Chưa có thay đổi cấu hình hoặc đóng cửa nào được ghi nhận.' : 'No governance or closure changes logged yet.'}
+          </p>
+        ) : (
+          <div className="divide-y divide-[#E9EAEE] text-xs">
+            {db.auditLogs
+              .filter((a) => a.entityType === 'CenterSettings' || a.entityType === 'FacilityClosure')
+              .slice(0, 8)
+              .map((a) => (
+                <div key={a.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono-tabular font-bold text-[#17181C]">{a.action}</span>
+                    {a.newState && <span className="ml-2 text-[#494D56]">{a.newState}</span>}
+                  </div>
+                  <span className="font-mono-tabular text-[#686D76]">
+                    {formatDisplayDateTime(a.timestamp, locale)}
+                  </span>
+                </div>
+              ))}
+          </div>
+        )}
+      </Surface>
 
       <ConfirmDialog
         open={confirmSaveSettingsOpen}

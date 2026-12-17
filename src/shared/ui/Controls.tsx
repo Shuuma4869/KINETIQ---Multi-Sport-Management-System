@@ -29,6 +29,7 @@ export interface SelectFieldProps {
   triggerClassName?: string;
   ariaLabel?: string;
   id?: string;
+  allowClosedTypeahead?: boolean;
 }
 
 export const SelectField: React.FC<SelectFieldProps> = ({
@@ -46,6 +47,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
   triggerClassName = '',
   ariaLabel,
   id,
+  allowClosedTypeahead = false,
 }) => {
   const reactId = useId();
   const fieldId = id ?? `selfield_${reactId}`;
@@ -187,7 +189,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
         e.preventDefault();
         soundEngine.play('ui.tap');
         openMenu();
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      } else if (allowClosedTypeahead && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const ch = e.key.toLowerCase();
         const found = options.find((o) => !o.disabled && o.label.toLowerCase().startsWith(ch));
         if (found) {

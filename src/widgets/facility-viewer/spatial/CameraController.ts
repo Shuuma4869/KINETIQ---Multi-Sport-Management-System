@@ -1,47 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import {
+  areaIdToCanonicalPreset,
+  CanonicalCameraPresetKey,
+  CanonicalSpatialFacility,
+} from './model/canonicalFacility';
 
-export type CameraPresetKey = 'OVERVIEW' | 'PILATES' | 'GYM' | 'YOGA' | 'DANCE' | 'PT';
-
-interface CameraPose {
-  position: THREE.Vector3;
-  target: THREE.Vector3;
-}
-
-export const CAMERA_PRESETS: Record<CameraPresetKey, CameraPose> = {
-  OVERVIEW: {
-    position: new THREE.Vector3(21, 19, 25),
-    target: new THREE.Vector3(0, 0.4, 0),
-  },
-  PILATES: {
-    position: new THREE.Vector3(14, 9.5, 13.5),
-    target: new THREE.Vector3(4.5, 0.4, 3.2),
-  },
-  GYM: {
-    position: new THREE.Vector3(-14.5, 10.5, 13.5),
-    target: new THREE.Vector3(-8.2, 0.5, 0.4),
-  },
-  YOGA: {
-    position: new THREE.Vector3(-12, 9.5, -13),
-    target: new THREE.Vector3(-8, 0.4, -4),
-  },
-  DANCE: {
-    position: new THREE.Vector3(12, 9.5, -13),
-    target: new THREE.Vector3(7.5, 0.4, -4),
-  },
-  PT: {
-    position: new THREE.Vector3(4, 9, 14),
-    target: new THREE.Vector3(0.5, 0.4, 5),
-  },
-};
+export type CameraPresetKey = CanonicalCameraPresetKey;
 
 export function areaIdToPreset(areaId: string): CameraPresetKey {
-  if (areaId === 'area_pilates') return 'PILATES';
-  if (areaId === 'area_gym') return 'GYM';
-  if (areaId === 'area_yoga') return 'YOGA';
-  if (areaId === 'area_dance') return 'DANCE';
-  if (areaId === 'area_pt') return 'PT';
-  return 'OVERVIEW';
+  return areaIdToCanonicalPreset(areaId);
 }
 
 export class SpatialCameraController {
@@ -54,6 +22,7 @@ export class SpatialCameraController {
   constructor(
     private camera: THREE.PerspectiveCamera,
     private controls: OrbitControls,
+    private facility: CanonicalSpatialFacility,
     private requestRender: () => void,
     private isReducedMotion = false,
   ) {
@@ -102,6 +71,7 @@ export class SpatialCameraController {
         this.controls.target.copy(this.goalTarget);
         this.controls.update();
         this.animating = false;
+        this.rafId = 0;
         this.requestRender();
         return;
       }
@@ -111,13 +81,15 @@ export class SpatialCameraController {
   }
 
   public flyTo(preset: CameraPresetKey) {
-    const pose = CAMERA_PRESETS[preset];
-    if (!pose) return;
-    this.animateTo(pose.position, pose.target);
+    const anchor = this.facility.cameraAnchors[preset] ?? this.facility.cameraAnchors.OVERVIEW;
+    const pos = new THREE.Vector3(...anchor.position);
+    const target = new THREE.Vector3(...anchor.target);
+    this.animateTo(pos, target);
   }
 
-  public focusPoint(target: THREE.Vector3, offset = new THREE.Vector3(3.4, 3.8, 4.4)) {
+  public focusPoint(target: THREE.Vector3, offset = new THREE.Vector3(3.1, 3.3, 4.0)) {
     const goalCam = target.clone().add(offset);
+    goalCam.y = Math.max(2.4, goalCam.y);
     this.animateTo(goalCam, target);
   }
 

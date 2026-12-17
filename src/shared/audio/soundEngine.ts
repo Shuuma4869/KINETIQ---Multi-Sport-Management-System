@@ -188,7 +188,7 @@ class KinetiqSoundEngine {
     gainScale = 1,
     endFreq?: number,
   ) {
-    if (this.activeNodes.size >= MAX_CONCURRENT_TONES) return;
+    if (this.prefs.volume <= 0 || this.activeNodes.size >= MAX_CONCURRENT_TONES) return;
     const graph = this.ensureGraph();
     if (!graph) return;
     const { ctx, destination } = graph;
@@ -196,7 +196,7 @@ class KinetiqSoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    const peak = Math.max(0.015, Math.min(0.65, this.prefs.volume * 0.55 * gainScale));
+    const peak = Math.max(0.005, Math.min(0.65, this.prefs.volume * 0.55 * gainScale));
 
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);

@@ -13,26 +13,37 @@ precision mediump float;
 varying vec2 vUv;
 uniform vec3 uBaseColor;
 uniform vec3 uOverlayColor;
+uniform vec3 uPrevOverlayColor;
 uniform float uOverlayMix;
+uniform float uPrevOverlayMix;
+uniform float uTransition;
 uniform float uRatio;
+uniform float uOverCapacity;
 uniform float uTime;
 
 void main() {
   vec2 centered = vUv - 0.5;
-  float dist = length(centered) * 1.414;
-  float edge = smoothstep(0.45, 0.5, max(abs(centered.x), abs(centered.y)));
+  float maxEdge = max(abs(centered.x), abs(centered.y));
+  float borderBand = smoothstep(0.455, 0.495, maxEdge);
 
-  // Subtle architectural tile lines every 10% UV
+  // Fine architectural floor tile modular lines
   vec2 gridUv = fract(vUv * 8.0);
-  float lineX = 1.0 - smoothstep(0.0, 0.035, min(gridUv.x, 1.0 - gridUv.x));
-  float lineY = 1.0 - smoothstep(0.0, 0.035, min(gridUv.y, 1.0 - gridUv.y));
-  float gridLine = max(lineX, lineY) * 0.065;
+  float lineX = 1.0 - smoothstep(0.0, 0.03, min(gridUv.x, 1.0 - gridUv.x));
+  float lineY = 1.0 - smoothstep(0.0, 0.03, min(gridUv.y, 1.0 - gridUv.y));
+  float gridLine = max(lineX, lineY) * 0.055;
 
-  // Radial metric warmth when overlay active
-  float radial = clamp(1.0 - dist * 0.45, 0.35, 1.0) * (0.4 + 0.6 * uRatio);
-  vec3 metricTone = mix(uBaseColor, uOverlayColor, clamp(uOverlayMix * (0.55 + 0.45 * radial), 0.0, 1.0));
+  // Honest flat-per-zone color interpolation (never faking spatial position heatmaps)
+  vec3 prevTone = mix(uBaseColor, uPrevOverlayColor, clamp(uPrevOverlayMix, 0.0, 1.0));
+  vec3 nextTone = mix(uBaseColor, uOverlayColor, clamp(uOverlayMix, 0.0, 1.0));
+  vec3 metricTone = mix(prevTone, nextTone, clamp(uTransition, 0.0, 1.0));
+
   vec3 withGrid = mix(metricTone, metricTone * 0.90, gridLine);
-  vec3 finalColor = mix(withGrid, vec3(0.78, 0.80, 0.84), edge * 0.45);
+
+  // Subtle perimeter fill-ratio frame bar along outer 4% border; Crimson alert tint if > 100%
+  vec3 frameColor = uOverCapacity > 0.5
+    ? vec3(0.76, 0.14, 0.10)
+    : mix(vec3(0.78, 0.80, 0.84), uOverlayColor * 0.72, clamp(uRatio * uOverlayMix, 0.0, 1.0));
+  vec3 finalColor = mix(withGrid, frameColor, borderBand * (0.48 + 0.35 * uOverCapacity));
 
   gl_FragColor = vec4(finalColor, 0.96);
 }
@@ -51,10 +62,10 @@ void main() {
   float dy = min(vUv.y, 1.0 - vUv.y);
   float borderDist = min(dx, dy);
 
-  float pulse = 0.85 + 0.15 * sin(uTime * 3.2);
-  float outerBand = 1.0 - smoothstep(0.012, 0.045, borderDist);
-  float innerGlow = (1.0 - smoothstep(0.0, 0.12, borderDist)) * 0.22;
-  float alpha = clamp((outerBand * 0.92 + innerGlow) * uActive * pulse, 0.0, 0.95);
+  float pulse = 0.88 + 0.12 * sin(uTime * 3.0);
+  float outerBand = 1.0 - smoothstep(0.010, 0.036, borderDist);
+  float innerGlow = (1.0 - smoothstep(0.0, 0.095, borderDist)) * 0.18;
+  float alpha = clamp((outerBand * 0.94 + innerGlow) * uActive * pulse, 0.0, 0.96);
 
   gl_FragColor = vec4(uRimColor, alpha);
 }
@@ -66,7 +77,7 @@ varying vec2 vUv;
 uniform float uTime;
 
 void main() {
-  float wave = fract((vUv.x + vUv.y) * 6.0 - uTime * 0.35);
+  float wave = fract((vUv.x + vUv.y) * 5.0 - uTime * 0.3);
   float stripe = step(0.5, wave);
   vec3 crimson = vec3(0.706, 0.137, 0.094);
   vec3 amber = vec3(0.961, 0.718, 0.0);
@@ -79,8 +90,12 @@ export interface ZoneOverlayShaderUniforms {
   [uniform: string]: THREE.IUniform<unknown>;
   uBaseColor: THREE.IUniform<THREE.Color>;
   uOverlayColor: THREE.IUniform<THREE.Color>;
+  uPrevOverlayColor: THREE.IUniform<THREE.Color>;
   uOverlayMix: THREE.IUniform<number>;
+  uPrevOverlayMix: THREE.IUniform<number>;
+  uTransition: THREE.IUniform<number>;
   uRatio: THREE.IUniform<number>;
+  uOverCapacity: THREE.IUniform<number>;
   uTime: THREE.IUniform<number>;
 }
 
@@ -88,8 +103,12 @@ export function createZoneOverlayShaderMaterial(baseHex: string): THREE.ShaderMa
   const uniforms: ZoneOverlayShaderUniforms = {
     uBaseColor: { value: new THREE.Color(baseHex || '#F7F8FA') },
     uOverlayColor: { value: new THREE.Color('#FFF7D6') },
+    uPrevOverlayColor: { value: new THREE.Color(baseHex || '#F7F8FA') },
     uOverlayMix: { value: 0 },
+    uPrevOverlayMix: { value: 0 },
+    uTransition: { value: 1 },
     uRatio: { value: 0 },
+    uOverCapacity: { value: 0 },
     uTime: { value: 0 },
   };
   return new THREE.ShaderMaterial({

@@ -91,6 +91,65 @@ export const CommercialPhotoHero: React.FC<{
   );
 };
 
+export const EditorialSplitHero: React.FC<{
+  assetKey: string;
+  locale: Locale;
+  kicker: string;
+  title: string;
+  subtitle: string;
+  cta?: React.ReactNode;
+  metrics?: HeroMetric[];
+}> = ({ assetKey, locale, kicker, title, subtitle, cta, metrics }) => {
+  const entry = getAssetForKey(assetKey);
+  const reduced = prefersReducedMotion();
+
+  return (
+    <section className="bg-white border-b border-[#E2E4E8]">
+      <div className="kinetiq-container-editorial py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <motion.div
+          initial={reduced ? false : 'hidden'}
+          animate="visible"
+          variants={REVEAL_VARIANTS}
+          className="lg:col-span-6 space-y-4"
+        >
+          <div className="inline-flex items-center gap-2 font-mono-tabular text-xs uppercase tracking-[0.16em] text-[#686D76]">
+            <span className="w-2.5 h-2.5 bg-[#FFD43B] inline-block" aria-hidden="true" />
+            <span>{kicker}</span>
+          </div>
+          <h1 className="font-display font-extrabold text-3xl sm:text-4xl lg:text-5xl tracking-[-0.025em] leading-[1.08] text-[#17181C]">
+            {title}
+          </h1>
+          <p className="text-sm sm:text-base lg:text-lg text-[#686D76] leading-relaxed max-w-xl">
+            {subtitle}
+          </p>
+          {cta && <div className="flex flex-wrap items-center gap-3 pt-1">{cta}</div>}
+          {metrics && metrics.length > 0 && (
+            <div className="pt-4 grid grid-cols-3 gap-5 border-t border-[#E9EAEE] max-w-lg">
+              {metrics.map((m) => (
+                <div key={m.label}>
+                  <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-[#17181C]">
+                    {m.value}
+                  </p>
+                  <p className="text-xs text-[#686D76] mt-0.5">{m.label}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </motion.div>
+        <div className="lg:col-span-6 h-[260px] sm:h-[320px] lg:h-[360px] rounded-[18px] overflow-hidden border border-[#E2E4E8] bg-[#F7F8FA]">
+          <img
+            src={entry.src}
+            alt={locale === 'vi' ? entry.altVi : entry.altEn}
+            loading="eager"
+            decoding="async"
+            className="w-full h-full object-cover object-center"
+          />
+        </div>
+      </div>
+    </section>
+  );
+};
+
 export const MinimalPageHeader: React.FC<{
   kicker: string;
   title: string;

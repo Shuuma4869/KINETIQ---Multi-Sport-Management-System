@@ -22,7 +22,7 @@ import { TrialForm } from '../../features/trial-registration/TrialForm';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { FilterBar, SelectField } from '../../shared/ui/Controls';
-import { CommercialPhotoHero, MinimalPageHeader } from '../../shared/ui/Hero';
+import { CommercialPhotoHero, EditorialSplitHero, MinimalPageHeader } from '../../shared/ui/Hero';
 import { MediaFrame } from '../../shared/ui/MediaFrame';
 import {
   Button,
@@ -129,10 +129,9 @@ export const DisciplinesPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <CommercialPhotoHero
+      <EditorialSplitHero
         assetKey="gym"
         locale={locale}
-        compact
         kicker={locale === 'vi' ? 'DANH MỤC BỘ MÔN' : 'DISCIPLINE DIRECTORY'}
         title={locale === 'vi' ? 'Năm bộ môn — Ba hình thức tập luyện.' : 'Five disciplines — Three ways to train.'}
         subtitle={
@@ -666,7 +665,7 @@ export const TrainersPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <CommercialPhotoHero
+      <EditorialSplitHero
         assetKey="trainersHero"
         locale={locale}
         kicker={locale === 'vi' ? 'ĐỘI NGŨ CHUYÊN GIA' : 'COACHING ROSTER'}
@@ -680,6 +679,11 @@ export const TrainersPage: React.FC = () => {
             ? `${db.trainers.length} huấn luyện viên được đào tạo chuyên sâu về Strength, Yoga, Pilates Reformer và Shuffle Dance, theo sát kỹ thuật ở từng buổi tập.`
             : `${db.trainers.length} specialists certified across Strength, Yoga, Pilates Reformer, and Dance, committed to safe progression every session.`
         }
+        metrics={[
+          { value: String(db.trainers.length), label: locale === 'vi' ? 'Huấn luyện viên' : 'Certified coaches' },
+          { value: '5', label: locale === 'vi' ? 'Bộ môn chuyên sâu' : 'Core disciplines' },
+          { value: '1-1', label: locale === 'vi' ? 'Kèm riêng theo lịch' : 'Private PT sessions' },
+        ]}
       />
 
       <div className="kinetiq-container-editorial py-10 space-y-6">
@@ -1054,10 +1058,7 @@ export const PublicFacilityPage: React.FC = () => {
 
   return (
     <div className="bg-[#F7F8FA]">
-      <CommercialPhotoHero
-        assetKey="facility"
-        locale={locale}
-        compact
+      <MinimalPageHeader
         kicker={locale === 'vi' ? 'KHÔNG GIAN TẬP LUYỆN 850 M²' : '850 SQM ATHLETIC SPACE'}
         title={locale === 'vi' ? 'Khám phá 5 phân khu trực quan trước khi ghé thăm.' : 'Explore all 5 studios & zones before you visit.'}
         subtitle={

@@ -345,7 +345,10 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
               {mobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[#686D76] min-w-0">
-              <span className="font-semibold text-[#17181C] whitespace-nowrap truncate max-w-[180px] xl:max-w-none">
+              <span className="font-display font-bold text-[#17181C] sm:hidden whitespace-nowrap">
+                KINETIQ
+              </span>
+              <span className="hidden sm:inline font-semibold text-[#17181C] whitespace-nowrap truncate max-w-[220px] xl:max-w-none">
                 {db.settings.centerName}
               </span>
               <span aria-hidden="true" className="hidden sm:inline shrink-0 text-[#C7CAD1]">·</span>
@@ -375,7 +378,9 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
           </div>
 
           <div className="flex items-center gap-2 shrink-0 relative">
-            <SoundLocaleBar compact />
+            <div className="hidden sm:flex items-center">
+              <SoundLocaleBar compact />
+            </div>
 
             <div className="relative">
               <button
