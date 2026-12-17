@@ -7,7 +7,7 @@ const PROJECT_DIR = process.cwd();
 const PORT = Number(process.env.KINETIQ_PREVIEW_PORT ?? 4173);
 const BASE_URL = process.env.KINETIQ_TEST_URL ?? `http://127.0.0.1:${PORT}`;
 const CDP_PORT = Number(process.env.KINETIQ_CDP_PORT ?? 9229);
-const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-6', 'after');
+const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-7', 'after');
 const PROFILE_DIR = path.join(os.tmpdir(), `kinetiq-cdp-profile-${Date.now()}`);
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -290,7 +290,72 @@ async function main() {
     assertCond(!plansLayout.overflow && plansLayout.brokenCount === 0, 'Plans photo hero & matrix loaded cleanly');
     await capture('public/04-plans-1440.png');
 
-    // Public Spatial 3D Overview + Reception + All Zones + Reformer Close-Up + 2D Parity
+    // Public Membership Prestige Collection Coverflow + 360° 3D Metal Card Studio (Journeys A & B)
+    await spaNavigate('/membership-collection', 1350);
+    const collLayout = await checkLayout('membership-collection-1440');
+    const coverflowCount = await evalJs(`document.querySelectorAll('[data-coverflow-card]').length`);
+    const collText = await evalJs(`document.body.textContent || ''`);
+    assertCond(!collLayout.overflow && collLayout.rawSelectCount === 0, 'Public /membership-collection zero overflow & portal controls');
+    assertCond(coverflowCount === 4, `Coverflow renders all 4 metal card tiers (${coverflowCount}/4)`);
+    assertCond(collText.includes('KINETIQ SPECIMEN'), 'Public collection strictly displays specimen identity with zero private member leak');
+    await capture('membership/01-public-coverflow-apex-1440.png');
+
+    for (const [tierCode, shotName] of [
+      ['CORE', 'membership/02-coverflow-core-1440.png'],
+      ['PRO', 'membership/03-coverflow-pro-1440.png'],
+      ['ELITE', 'membership/04-coverflow-elite-1440.png'],
+      ['APEX', null],
+    ]) {
+      await evalJs(`document.querySelector('[data-coverflow-card="${tierCode}"]')?.click()`);
+      await sleep(520);
+      if (shotName) await capture(shotName);
+    }
+
+    // Scroll to 360° 3D Metal Card Studio & verify extruded thickness, embossed relief & presets
+    await evalJs(`(() => {
+      const studio = document.querySelector('[data-card-studio="true"]');
+      if (studio) studio.scrollIntoView({ behavior: 'instant', block: 'center' });
+    })()`);
+    await sleep(600);
+    const cardTelemetry = await evalJs(`(() => {
+      const host = document.querySelector('[data-card-studio="true"] [role="img"]');
+      const canvas = host?.querySelector('canvas');
+      return {
+        tier: host?.dataset?.cardTier || '',
+        thickness: Number(host?.dataset?.cardThickness || 0),
+        embossed: Number(host?.dataset?.cardEmbossed || 0),
+        triangles: Number(host?.dataset?.cardTriangles || 0),
+        canvasW: canvas ? canvas.getBoundingClientRect().width : 0,
+        canvasH: canvas ? canvas.getBoundingClientRect().height : 0,
+      };
+    })()`);
+    assertCond(
+      cardTelemetry.thickness > 0.18 && cardTelemetry.embossed >= 6 && cardTelemetry.triangles > 400,
+      `3D Metal Card rendered real physical thickness=${cardTelemetry.thickness}, embossedMeshes=${cardTelemetry.embossed}, triangles=${cardTelemetry.triangles}`,
+    );
+    assertCond(
+      cardTelemetry.canvasW > 380 && cardTelemetry.canvasH > 280,
+      `Card Studio 360 WebGL canvas sized cleanly (${cardTelemetry.canvasW}x${cardTelemetry.canvasH})`,
+    );
+    await capture('membership/05-card-studio-apex-front.png');
+
+    for (const [presetText, shotName] of [
+      ['45°', 'membership/06-card-studio-apex-45deg.png'],
+      ['Cạnh vát', 'membership/07-card-studio-apex-bevel-edge.png'],
+      ['Mặt sau', 'membership/08-card-studio-apex-back-180.png'],
+      ['Huy hiệu', 'membership/09-card-studio-apex-macro-crest.png'],
+      ['Vân khắc', 'membership/10-card-studio-apex-macro-engraving.png'],
+    ]) {
+      await evalJs(`(() => {
+        const btns = Array.from(document.querySelectorAll('[data-card-studio="true"] button'));
+        const btn = btns.find((b) => (b.textContent || '').includes(${JSON.stringify(presetText)}));
+        if (btn) btn.click();
+      })()`);
+      await sleep(750);
+      await capture(shotName);
+    }
+
+    // Public Spatial 3D Overview + Isometric + Top-Down + Reception + All Zones + Reformer Close-Up + 2D Parity
     await spaNavigate('/facility', 1300);
     await evalJs(`(() => {
       const canvas = document.querySelector('canvas');
@@ -310,10 +375,15 @@ async function main() {
     })()`);
     assertCond(!facLayout.overflow && facLayout.rawSelectCount === 0, 'Public Facility 3D zero overflow & portal controls');
     assertCond(spatialTelemetry.canvasW > 500 && spatialTelemetry.canvasH > 350, `Spatial 3D canvas sized properly (${spatialTelemetry.canvasW}x${spatialTelemetry.canvasH})`);
-    assertCond(spatialTelemetry.drawCalls > 10 && spatialTelemetry.triangles > 1000, `Spatial 3D rendered scene geometry (calls=${spatialTelemetry.drawCalls}, tris=${spatialTelemetry.triangles})`);
+    assertCond(
+      spatialTelemetry.drawCalls > 10 && spatialTelemetry.drawCalls < 120 && spatialTelemetry.triangles > 14000,
+      `Architectural Prestige 3D batched drawCalls=${spatialTelemetry.drawCalls} (<120 vs Phase 6's 587) & triangles=${spatialTelemetry.triangles} (>14000)`,
+    );
     await capture('spatial/01-spatial-3d-overview-1440.png');
 
     for (const [presetLabel, shotName] of [
+      ['Góc chéo', 'spatial/01b-spatial-3d-isometric-1440.png'],
+      ['Mặt bằng', 'spatial/01c-spatial-3d-topdown-1440.png'],
       ['Lễ tân & QR', 'spatial/02-spatial-3d-reception-1440.png'],
       ['Gym', 'spatial/03-spatial-3d-gym-1440.png'],
       ['Yoga', 'spatial/04-spatial-3d-yoga-1440.png'],
@@ -386,9 +456,31 @@ async function main() {
     const guestRedirected = await evalJs(`window.location.pathname.includes('/login') || window.location.pathname === '/'`);
     assertCond(guestRedirected, 'Unauthenticated guest blocked from /management');
 
-    // Member books 7th seat on ses_pilates_demo04
+    // Member Standing Panel, Personalized 3D Card Collection, Checkout Privileges & 7th Reformer Booking
     await loginRole('member@kinetiq.demo');
+    const memHomeText = await evalJs('document.body.textContent || ""');
+    assertCond(
+      memHomeText.includes('Mở Card Studio 360°') || memHomeText.includes('Open 360° Card Studio'),
+      'Member Portal home displays authoritative MembershipStandingPanel & 360° Card Studio CTA',
+    );
     await capture('member/01-member-portal-1440.png');
+
+    await spaNavigate('/member/collection', 1100);
+    const memCollText = await evalJs('document.body.textContent || ""');
+    assertCond(
+      !memCollText.includes('KINETIQ SPECIMEN') && memCollText.includes('KNTQ-0001'),
+      'Authenticated Member /member/collection personalizes 3D Card with own member identity',
+    );
+    await capture('membership/11-member-personalized-collection-1440.png');
+
+    await spaNavigate('/member/checkout?plan=plan_pilates_8', 800);
+    const chkText = await evalJs('document.body.textContent || ""');
+    assertCond(
+      chkText.includes('Đặc quyền hạng thẻ') || chkText.includes('Tier Privilege'),
+      'Member Checkout integrates Tier Privilege & Promotional Offer selector',
+    );
+    await capture('membership/12-member-checkout-privileges-1440.png');
+
     await spaNavigate('/member/classes/ses_pilates_demo04', 700);
     const bookClicked = await evalJs(`(() => {
       const btn = Array.from(document.querySelectorAll('button')).find(b => /Đặt chỗ ngay|Book Now/i.test(b.textContent || ''));
@@ -420,6 +512,17 @@ async function main() {
     await spaNavigate('/reception/check-in', 700);
     const recCheckInLayout = await checkLayout('reception-checkin');
     assertCond(recCheckInLayout.rawSelectCount === 0, 'Zero raw <select> in Reception Check-In');
+    await evalJs(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === 'QR-KNTQ-0001');
+      if (btn) btn.click();
+    })()`);
+    await sleep(300);
+    const recStandingText = await evalJs('document.body.textContent || ""');
+    assertCond(
+      recStandingText.includes('Guest Pass') && (recStandingText.includes('CORE') || recStandingText.includes('PRO') || recStandingText.includes('ELITE') || recStandingText.includes('APEX')),
+      'Reception Check-In resolves Member Tier/Standing card & Guest Pass redemption form',
+    );
+    await capture('membership/13-reception-checkin-standing-1440.png');
 
     await loginRole('trainer@kinetiq.demo');
     await spaNavigate('/trainer', 700);
@@ -464,6 +567,26 @@ async function main() {
     assertCond(filterSingleRow, 'Manager Schedule FilterBar aligns dropdowns cleanly in a single row at 1440px');
     await capture('management/03-schedule-1440.png');
 
+    // Manager Membership Identity & 3D Card Governance Workspace (Journey F)
+    await spaNavigate('/management/membership-identity', 950);
+    const mgmtIdLayout = await checkLayout('management-membership-identity');
+    assertCond(!mgmtIdLayout.overflow && mgmtIdLayout.rawSelectCount === 0, 'Manager /management/membership-identity zero overflow & portal controls');
+    await capture('membership/14-manager-identity-overview-1440.png');
+
+    for (const [tabLabel, shotName, waitMs] of [
+      ['Chính sách 4 Hạng', 'membership/15-manager-tier-policies-1440.png', 450],
+      ['Card Designer 3D', 'membership/16-manager-3d-card-designer-1440.png', 1200],
+      ['Ưu đãi & Lịch sử dùng', 'membership/17-manager-offers-log-1440.png', 450],
+    ]) {
+      await evalJs(`(() => {
+        const tabs = Array.from(document.querySelectorAll('[role="tab"], button'));
+        const tab = tabs.find((b) => (b.textContent || '').includes(${JSON.stringify(tabLabel)}));
+        if (tab) tab.click();
+      })()`);
+      await sleep(waitMs);
+      await capture(shotName);
+    }
+
     // Admin Staff RBAC + Admin Console
     await loginRole('admin@kinetiq.demo');
     await spaNavigate('/admin/staff', 700);
@@ -490,6 +613,8 @@ async function main() {
       { w: 390, h: 844, mobile: true, route: '/management', shot: 'responsive/management-390.png' },
       { w: 360, h: 800, mobile: true, route: '/management', shot: null },
       { w: 320, h: 640, mobile: true, route: '/management', shot: 'responsive/management-320.png' },
+      { w: 390, h: 844, mobile: true, route: '/membership-collection', shot: 'responsive/collection-390.png' },
+      { w: 320, h: 640, mobile: true, route: '/membership-collection', shot: null },
       { w: 390, h: 844, mobile: true, route: '/', shot: 'responsive/home-390.png' },
       { w: 320, h: 640, mobile: true, route: '/', shot: null },
     ];
