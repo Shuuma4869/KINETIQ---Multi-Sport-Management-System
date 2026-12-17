@@ -10,10 +10,10 @@ import {
   getVnDateKey,
   parseMs,
 } from '../../domains/shared/time';
-import { AccountStatus, Lead, LeadStatus } from '../../domains/shared/types';
+import { AccountStatus, Lead, LeadStatus, TrialAppointment } from '../../domains/shared/types';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
-import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
+import { ConfirmDialog, FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
   Dialog,
@@ -566,6 +566,9 @@ export const LeadsCrmPage: React.FC = () => {
   const [trialTrainerId, setTrialTrainerId] = useState(db.trainers[0]?.id ?? 'trn_01');
   const [trialNote, setTrialNote] = useState('');
   const [trialErr, setTrialErr] = useState<string | null>(null);
+  const [rescheduleTargetAppt, setRescheduleTargetAppt] = useState<TrialAppointment | null>(null);
+  const [cancelTrialTarget, setCancelTrialTarget] = useState<TrialAppointment | null>(null);
+  const [cancelTrialReason, setCancelTrialReason] = useState('');
 
   const trialCandidateSessions = useMemo(() => {
     if (!scheduleLeadTarget) return [];
@@ -585,8 +588,9 @@ export const LeadsCrmPage: React.FC = () => {
       .slice(0, 12);
   }, [db, scheduleLeadTarget]);
 
-  const openScheduleTrial = (lead: Lead) => {
+  const openScheduleTrial = (lead: Lead, existingAppt?: TrialAppointment) => {
     setScheduleLeadTarget(lead);
+    setRescheduleTargetAppt(existingAppt ?? null);
     setTrialErr(null);
     setTrialNote('');
     setTrialDate(getVnDateKey(db.demoClockIso));
@@ -615,19 +619,31 @@ export const LeadsCrmPage: React.FC = () => {
     if (!scheduleLeadTarget) return;
     setTrialErr(null);
     try {
-      serviceGateway.updateLeadStatus(
-        account,
-        scheduleLeadTarget.id,
-        'TRIAL_SCHEDULED',
-        trialNote.trim() || (locale === 'vi' ? 'Đã xác nhận lịch tập thử' : 'Trial session scheduled'),
-        trialMode === 'CLASS' ? trialSessionId : undefined,
-        trialMode === 'CUSTOM' ? buildVnIso(trialDate, trialTime) : undefined,
-        trialMode === 'CUSTOM' ? trialTrainerId : undefined,
-      );
+      const payload = {
+        sessionId: trialMode === 'CLASS' ? trialSessionId : undefined,
+        startTime: trialMode === 'CUSTOM' ? buildVnIso(trialDate, trialTime) : undefined,
+        trainerId: trialMode === 'CUSTOM' ? trialTrainerId : undefined,
+        note: trialNote.trim() || (locale === 'vi' ? 'Đã xác nhận lịch tập thử' : 'Trial session scheduled'),
+      };
+      if (rescheduleTargetAppt) {
+        serviceGateway.rescheduleTrialAppointment(account, rescheduleTargetAppt.id, payload);
+      } else {
+        serviceGateway.scheduleTrialAppointment(account, {
+          leadId: scheduleLeadTarget.id,
+          ...payload,
+        });
+      }
       setScheduleLeadTarget(null);
+      setRescheduleTargetAppt(null);
       pushToast({
         kind: 'success',
-        title: locale === 'vi' ? 'Đã lên lịch tập thử cho khách hàng' : 'Trial visit scheduled',
+        title: rescheduleTargetAppt
+          ? locale === 'vi'
+            ? 'Đã đổi lịch hẹn tập thử'
+            : 'Trial appointment rescheduled'
+          : locale === 'vi'
+            ? 'Đã lên lịch tập thử cho khách hàng'
+            : 'Trial visit scheduled',
       });
     } catch (err) {
       setTrialErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
@@ -760,11 +776,26 @@ export const LeadsCrmPage: React.FC = () => {
           <div className="divide-y divide-[#E9EAEE]">
             {pagedLeads.map((lead) => {
               const disc = db.disciplines.find((d) => d.id === lead.interestedDisciplineId);
+              const activeTrial = (db.trialAppointments ?? []).find(
+                (t) => t.leadId === lead.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
+              );
+              const eqCode = activeTrial?.allocatedEquipmentId
+                ? db.equipment.find((e) => e.id === activeTrial.allocatedEquipmentId)?.code
+                : undefined;
+              const trialTrainer = activeTrial?.trainerId
+                ? db.trainers.find((tr) => tr.id === activeTrial.trainerId)
+                : undefined;
               return (
                 <div key={lead.id} className="py-4 first:pt-1 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge status={lead.status} locale={locale} />
+                      {activeTrial && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#FFF7D6] border border-[#F5B700]/45 font-mono-tabular text-[11px] font-semibold text-[#17181C]">
+                          {activeTrial.status}
+                          {eqCode ? ` · ${eqCode}` : ''}
+                        </span>
+                      )}
                       <span className="font-mono-tabular text-[11px] text-[#686D76]">
                         {lead.source} · {formatDisplayDateTime(lead.createdAt, locale)}
                       </span>
@@ -775,10 +806,15 @@ export const LeadsCrmPage: React.FC = () => {
                     <p className="text-xs text-[#686D76]">
                       {locale === 'vi' ? disc?.nameVi : disc?.nameEn} · {lead.preferredTimeSlot} · {lead.email}
                     </p>
-                    {(lead.trialScheduledAt || lead.trialSessionId) && (
+                    {(activeTrial || lead.trialScheduledAt || lead.trialSessionId) && (
                       <p className="text-xs font-medium text-[#15803D] font-mono-tabular">
                         {locale === 'vi' ? 'Lịch hẹn tập thử:' : 'Scheduled trial:'}{' '}
-                        {lead.trialScheduledAt ? formatDisplayDateTime(lead.trialScheduledAt, locale) : lead.trialSessionId}
+                        {activeTrial
+                          ? formatDisplayDateTime(activeTrial.startTime, locale)
+                          : lead.trialScheduledAt
+                            ? formatDisplayDateTime(lead.trialScheduledAt, locale)
+                            : lead.trialSessionId}
+                        {trialTrainer ? ` · ${trialTrainer.fullName}` : ''}
                       </p>
                     )}
                   </div>
@@ -804,7 +840,97 @@ export const LeadsCrmPage: React.FC = () => {
                         {locale === 'vi' ? 'Hẹn lịch tập thử' : 'Schedule Trial'}
                       </Button>
                     )}
-                    {lead.status === 'TRIAL_SCHEDULED' && (
+                    {lead.status === 'TRIAL_SCHEDULED' && activeTrial && (
+                      <>
+                        {activeTrial.status === 'SCHEDULED' && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                try {
+                                  serviceGateway.markTrialAttendance(account, activeTrial.id, 'ARRIVED');
+                                  pushToast({
+                                    kind: 'success',
+                                    title: locale === 'vi' ? 'Khách đã đến trung tâm' : 'Trial visitor arrived',
+                                  });
+                                } catch (err) {
+                                  pushToast({
+                                    kind: 'error',
+                                    title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                                  });
+                                }
+                              }}
+                            >
+                              {locale === 'vi' ? 'Đã đến' : 'Mark Arrived'}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openScheduleTrial(lead, activeTrial)}
+                            >
+                              {locale === 'vi' ? 'Đổi lịch thử' : 'Reschedule'}
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            try {
+                              serviceGateway.markTrialAttendance(
+                                account,
+                                activeTrial.id,
+                                'COMPLETED',
+                                locale === 'vi' ? 'Hoàn tất buổi trải nghiệm' : 'Completed trial visit',
+                              );
+                              pushToast({
+                                kind: 'success',
+                                title: locale === 'vi' ? 'Đã hoàn tất tập thử' : 'Trial completed',
+                              });
+                            } catch (err) {
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Hoàn tất tập thử' : 'Complete Trial'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            try {
+                              serviceGateway.markTrialAttendance(account, activeTrial.id, 'NO_SHOW');
+                              pushToast({
+                                kind: 'info',
+                                title: locale === 'vi' ? 'Đã ghi nhận vắng mặt (giải phóng chỗ)' : 'Marked no-show (slot released)',
+                              });
+                            } catch (err) {
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          No-Show
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setCancelTrialReason('');
+                            setCancelTrialTarget(activeTrial);
+                          }}
+                        >
+                          {locale === 'vi' ? 'Hủy hẹn' : 'Cancel Trial'}
+                        </Button>
+                      </>
+                    )}
+                    {lead.status === 'TRIAL_SCHEDULED' && !activeTrial && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -853,8 +979,19 @@ export const LeadsCrmPage: React.FC = () => {
       )}
       <Dialog
         open={Boolean(scheduleLeadTarget)}
-        onClose={() => setScheduleLeadTarget(null)}
-        title={locale === 'vi' ? 'Xếp lịch buổi tập thử' : 'Schedule Trial Session'}
+        onClose={() => {
+          setScheduleLeadTarget(null);
+          setRescheduleTargetAppt(null);
+        }}
+        title={
+          rescheduleTargetAppt
+            ? locale === 'vi'
+              ? 'Đổi lịch hẹn tập thử'
+              : 'Reschedule Trial Appointment'
+            : locale === 'vi'
+              ? 'Xếp lịch buổi tập thử'
+              : 'Schedule Trial Session'
+        }
         subtitle={scheduleLeadTarget ? `${scheduleLeadTarget.fullName} · ${scheduleLeadTarget.phone}` : undefined}
       >
         <form onSubmit={submitScheduleTrial} className="space-y-4 text-xs">
@@ -942,7 +1079,7 @@ export const LeadsCrmPage: React.FC = () => {
           />
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setScheduleLeadTarget(null)}>
+            <Button type="button" variant="outline" onClick={() => { setScheduleLeadTarget(null); setRescheduleTargetAppt(null); }}>
               {locale === 'vi' ? 'Hủy' : 'Cancel'}
             </Button>
             <Button type="submit" variant="solar" disabled={trialMode === 'CLASS' && !trialSessionId}>
@@ -951,6 +1088,46 @@ export const LeadsCrmPage: React.FC = () => {
           </div>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(cancelTrialTarget)}
+        onClose={() => setCancelTrialTarget(null)}
+        title={locale === 'vi' ? 'Hủy lịch hẹn tập thử' : 'Cancel Trial Appointment'}
+        description={
+          locale === 'vi'
+            ? 'Hủy lịch hẹn sẽ giải phóng chỗ & thiết bị đã giữ cho buổi tập này và chuyển Lead về trạng thái Đã liên hệ.'
+            : 'Cancelling frees the reserved seat/equipment and returns the lead to Contacted.'
+        }
+        variant="danger"
+        confirmLabel={locale === 'vi' ? 'Xác nhận hủy lịch thử' : 'Cancel Appointment'}
+        onConfirm={() => {
+          if (!cancelTrialTarget) return;
+          try {
+            serviceGateway.cancelTrialAppointment(
+              account,
+              cancelTrialTarget.id,
+              cancelTrialReason.trim() || (locale === 'vi' ? 'Khách báo dời lịch' : 'Cancelled by staff'),
+            );
+            setCancelTrialTarget(null);
+            pushToast({
+              kind: 'info',
+              title: locale === 'vi' ? 'Đã hủy lịch tập thử & giải phóng tài nguyên' : 'Trial cancelled & capacity released',
+            });
+          } catch (err) {
+            pushToast({
+              kind: 'error',
+              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+            });
+          }
+        }}
+      >
+        <Input
+          label={locale === 'vi' ? 'Lý do hủy lịch hẹn' : 'Cancellation Reason'}
+          value={cancelTrialReason}
+          onChange={(e) => setCancelTrialReason(e.target.value)}
+          placeholder={locale === 'vi' ? 'VD: Khách bận đột xuất' : 'e.g., Visitor requested reschedule'}
+        />
+      </ConfirmDialog>
     </div>
   );
 };

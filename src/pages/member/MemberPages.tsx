@@ -40,7 +40,6 @@ import {
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   useToastStore,
@@ -603,21 +602,19 @@ export const MemberClassDetailPage: React.FC = () => {
           </p>
           {evalRes.eligiblePairs.length > 1 && (
             <div className="pt-2 border-t border-[#E2E4E8]">
-              <Select
+              <SelectField
                 label={locale === 'vi' ? 'Chọn gói hội viên áp dụng' : 'Select Membership Bucket'}
                 value={evalRes.selectedMembership?.id ?? ''}
-                onChange={(e) => setPreferredMembershipId(e.target.value)}
-              >
-                {evalRes.eligiblePairs.map(({ membership, bucket }) => (
-                  <option key={membership.id} value={membership.id}>
-                    {locale === 'vi' ? membership.planNameSnapshotVi : membership.planNameSnapshotEn} (
-                    {bucket.model === 'UNLIMITED'
+                onChange={setPreferredMembershipId}
+                options={evalRes.eligiblePairs.map(({ membership, bucket }) => ({
+                  value: membership.id,
+                  label: `${locale === 'vi' ? membership.planNameSnapshotVi : membership.planNameSnapshotEn} (${
+                    bucket.model === 'UNLIMITED'
                       ? 'Unlimited'
-                      : `${bucket.availableCredits} ${locale === 'vi' ? 'lượt' : 'credits'}`}
-                    )
-                  </option>
-                ))}
-              </Select>
+                      : `${bucket.availableCredits} ${locale === 'vi' ? 'lượt' : 'credits'}`
+                  })`,
+                }))}
+              />
             </div>
           )}
         </div>
@@ -1443,11 +1440,10 @@ export const MemberAppointmentsPage: React.FC = () => {
           </h2>
           {errMsg && <ErrorState message={errMsg} />}
           <form onSubmit={handleBookPt} className="space-y-3.5">
-            <Select
+            <SelectField
               label={locale === 'vi' ? 'Dịch vụ 1-1' : 'PT Service'}
               value={serviceId}
-              onChange={(e) => {
-                const nextSrvId = e.target.value;
+              onChange={(nextSrvId) => {
                 setServiceId(nextSrvId);
                 const nextSrv = ptServices.find((s) => s.id === nextSrvId);
                 const nextEligible = db.trainers.filter((t) =>
@@ -1457,24 +1453,20 @@ export const MemberAppointmentsPage: React.FC = () => {
                   setTrainerId(nextEligible[0].id);
                 }
               }}
-            >
-              {ptServices.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {locale === 'vi' ? s.nameVi : s.nameEn}
-                </option>
-              ))}
-            </Select>
-            <Select
+              options={ptServices.map((s) => ({
+                value: s.id,
+                label: locale === 'vi' ? s.nameVi : s.nameEn,
+              }))}
+            />
+            <SelectField
               label={locale === 'vi' ? 'Huấn luyện viên' : 'Coach'}
               value={trainerId}
-              onChange={(e) => setTrainerId(e.target.value)}
-            >
-              {eligibleTrainers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.fullName}
-                </option>
-              ))}
-            </Select>
+              onChange={setTrainerId}
+              options={eligibleTrainers.map((t) => ({
+                value: t.id,
+                label: t.fullName,
+              }))}
+            />
             <Input
               label={locale === 'vi' ? 'Ngày hẹn PT' : 'Appointment Date'}
               type="date"
@@ -1482,21 +1474,19 @@ export const MemberAppointmentsPage: React.FC = () => {
               onChange={(e) => setDateStr(e.target.value)}
             />
             {ptMemberships.length > 0 && (
-              <Select
+              <SelectField
                 label={locale === 'vi' ? 'Gói áp dụng' : 'Membership Entitlement'}
                 value={effectiveMembershipId}
-                onChange={(e) => setPreferredMembershipId(e.target.value)}
-              >
-                {ptMemberships.map(({ membership, plan, bucket }) => (
-                  <option key={membership.id} value={membership.id}>
-                    {(plan ? (locale === 'vi' ? plan.nameVi : plan.nameEn) : membership.id)} (
-                    {bucket?.model === 'UNLIMITED'
+                onChange={setPreferredMembershipId}
+                options={ptMemberships.map(({ membership, plan, bucket }) => ({
+                  value: membership.id,
+                  label: `${plan ? (locale === 'vi' ? plan.nameVi : plan.nameEn) : membership.id} (${
+                    bucket?.model === 'UNLIMITED'
                       ? '∞'
-                      : `${bucket?.availableCredits ?? 0} ${locale === 'vi' ? 'lượt' : 'credits'}`}
-                    )
-                  </option>
-                ))}
-              </Select>
+                      : `${bucket?.availableCredits ?? 0} ${locale === 'vi' ? 'lượt' : 'credits'}`
+                  })`,
+                }))}
+              />
             )}
             <div className="space-y-1.5">
               <p className="text-xs font-semibold text-[#4C5057]">
@@ -1733,20 +1723,18 @@ export const MemberMembershipsPage: React.FC = () => {
             </h2>
           </div>
 
-          <Select
+          <SelectField
             label={locale === 'vi' ? 'Chọn gói muốn thanh toán' : 'Select Plan'}
             value={selectedPlanId}
-            onChange={(e) => setSelectedPlanId(e.target.value)}
-          >
-            {db.plans.filter((p) => p.isActive).map((p) => {
+            onChange={setSelectedPlanId}
+            options={db.plans.filter((p) => p.isActive).map((p) => {
               const pv = p.versions.find((v) => v.id === p.currentVersionId) ?? p.versions[0];
-              return (
-                <option key={p.id} value={p.id}>
-                  {locale === 'vi' ? p.nameVi : p.nameEn} — {formatVnd(pv.priceVnd, locale)} (v{pv.versionNumber})
-                </option>
-              );
+              return {
+                value: p.id,
+                label: `${locale === 'vi' ? p.nameVi : p.nameEn} — ${formatVnd(pv.priceVnd, locale)} (v${pv.versionNumber})`,
+              };
             })}
-          </Select>
+          />
 
           {selectedPv && (
             <div className="p-4 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-2 text-xs">
@@ -1938,20 +1926,22 @@ export const MemberPaymentsPage: React.FC = () => {
           placeholder={locale === 'vi' ? 'Tìm mã hóa đơn, tên gói...' : 'Search invoice #, plan...'}
           className="w-60"
         />
-        <Select
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc trạng thái hóa đơn' : 'Filter invoice status'}
           value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
+          onChange={(v) => {
+            setStatusFilter(v);
             setPage(1);
           }}
-          className="w-44"
-        >
-          <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
-          <option value="PAID">PAID</option>
-          <option value="FAILED">FAILED</option>
-          <option value="PARTIALLY_REFUNDED">PARTIALLY_REFUNDED</option>
-          <option value="REFUNDED">REFUNDED</option>
-        </Select>
+          className="w-48"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
+            { value: 'PAID', label: 'PAID' },
+            { value: 'FAILED', label: 'FAILED' },
+            { value: 'PARTIALLY_REFUNDED', label: 'PARTIALLY_REFUNDED' },
+            { value: 'REFUNDED', label: 'REFUNDED' },
+          ]}
+        />
       </div>
 
       {paged.length === 0 ? (
@@ -2126,17 +2116,19 @@ export const MemberNotificationsPage: React.FC = () => {
           {locale === 'vi' ? 'Thông báo của bạn' : 'Notifications'}
         </h1>
         <div className="flex items-center gap-2">
-          <Select
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Lọc thông báo' : 'Filter notifications'}
             value={readFilter}
-            onChange={(e) => {
-              setReadFilter(e.target.value as 'ALL' | 'UNREAD');
+            onChange={(v) => {
+              setReadFilter(v as 'ALL' | 'UNREAD');
               setPage(1);
             }}
-            className="w-36"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả' : 'All'}</option>
-            <option value="UNREAD">{locale === 'vi' ? 'Chưa đọc' : 'Unread'}</option>
-          </Select>
+            className="w-40"
+            options={[
+              { value: 'ALL', label: locale === 'vi' ? 'Tất cả' : 'All' },
+              { value: 'UNREAD', label: locale === 'vi' ? 'Chưa đọc' : 'Unread' },
+            ]}
+          />
           <Button
             size="sm"
             variant="outline"

@@ -28,6 +28,17 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('node_modules/three/')) return 'three-vendor';
+            if (id.includes('node_modules/recharts/')) return 'charts-vendor';
+            if (id.includes('node_modules/motion/')) return 'motion-vendor';
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

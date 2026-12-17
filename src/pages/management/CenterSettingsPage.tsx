@@ -55,19 +55,29 @@ export const CenterSettingsPage: React.FC = () => {
     [db.settings, form],
   );
 
-  const hoursImpact = useMemo(
-    () =>
-      serviceGateway.previewCenterSettingsImpact({
-        openHour: form.openHour,
-        closeHour: form.closeHour,
-      }),
-    [form.openHour, form.closeHour],
-  );
+  const [settingsResolution, setSettingsResolution] = useState<'BLOCK_IF_CONFLICT' | 'CANCEL_AND_RESTORE_IMPACTED'>('BLOCK_IF_CONFLICT');
+  const [confirmSaveSettingsOpen, setConfirmSaveSettingsOpen] = useState(false);
+
+  const hoursImpact = useMemo(() => {
+    void db.sessions;
+    void db.trialAppointments;
+    return serviceGateway.previewCenterSettingsImpact({
+      openHour: form.openHour,
+      closeHour: form.closeHour,
+    });
+  }, [form.openHour, form.closeHour, db.sessions, db.trialAppointments]);
+
+  const hasHoursConflict = hoursImpact.impactedSessionsCount > 0 || hoursImpact.impactedTrialsCount > 0;
 
   const saveSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    setConfirmSaveSettingsOpen(true);
+  };
+
+  const commitSettingsUpdate = () => {
     try {
-      serviceGateway.updateCenterSettings(account, form);
+      serviceGateway.updateCenterSettings(account, form, settingsResolution);
+      setConfirmSaveSettingsOpen(false);
       pushToast({
         kind: 'success',
         title: locale === 'vi' ? 'Đã lưu cấu hình trung tâm' : 'Center settings updated',
@@ -248,14 +258,35 @@ export const CenterSettingsPage: React.FC = () => {
               />
             </div>
 
-            {hoursImpact.impactedSessionsCount > 0 && (
-              <div className="p-3.5 rounded-[10px] bg-[#FFF7D6] border border-[#F5B700]/60 flex items-start gap-2.5 text-xs text-[#17181C]">
-                <AlertTriangle className="w-4 h-4 text-[#A16207] shrink-0 mt-0.5" />
-                <span>
-                  {locale === 'vi'
-                    ? `Cảnh báo: Khung giờ ${form.openHour}–${form.closeHour} hiện nằm ngoài giờ của ${hoursImpact.impactedSessionsCount} buổi tập tương lai (${hoursImpact.impactedBookingCount} đặt chỗ đã xác nhận).`
-                    : `Warning: ${hoursImpact.impactedSessionsCount} upcoming session(s) (${hoursImpact.impactedBookingCount} bookings) fall outside ${form.openHour}–${form.closeHour}.`}
-                </span>
+            {hasHoursConflict && (
+              <div className="p-3.5 rounded-[10px] bg-[#FFF7D6] border border-[#F5B700]/60 space-y-2.5 text-xs text-[#17181C]">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-[#A16207] shrink-0 mt-0.5" />
+                  <span>
+                    {locale === 'vi'
+                      ? `Cảnh báo tác động: Khung giờ ${form.openHour}–${form.closeHour} xung đột với ${hoursImpact.impactedSessionsCount} buổi tập (${hoursImpact.impactedBookingCount} đặt chỗ) và ${hoursImpact.impactedTrialsCount} lịch tập thử tương lai.`
+                      : `Impact Preview: ${hoursImpact.impactedSessionsCount} upcoming session(s) (${hoursImpact.impactedBookingCount} bookings) and ${hoursImpact.impactedTrialsCount} trial(s) fall outside ${form.openHour}–${form.closeHour}.`}
+                  </span>
+                </div>
+                <SelectField
+                  label={locale === 'vi' ? 'Phương án xử lý xung đột giờ mở cửa' : 'Conflict Resolution Strategy'}
+                  value={settingsResolution}
+                  onChange={(v) => setSettingsResolution(v as 'BLOCK_IF_CONFLICT' | 'CANCEL_AND_RESTORE_IMPACTED')}
+                  options={[
+                    {
+                      value: 'BLOCK_IF_CONFLICT',
+                      label: locale === 'vi'
+                        ? 'Chặn lưu nếu còn buổi tập/tập thử ngoài khung giờ'
+                        : 'Block save if active sessions/trials fall outside hours',
+                    },
+                    {
+                      value: 'CANCEL_AND_RESTORE_IMPACTED',
+                      label: locale === 'vi'
+                        ? 'Hủy buổi tập & lịch thử ngoài giờ + Hoàn 100% lượt'
+                        : 'Cancel out-of-hours sessions & trials + Restore 100% credits',
+                    },
+                  ]}
+                />
               </div>
             )}
           </Surface>
@@ -397,12 +428,12 @@ export const CenterSettingsPage: React.FC = () => {
               />
             </div>
 
-            {closureImpact.affectedSessions.length > 0 && (
+            {(closureImpact.affectedSessions.length > 0 || closureImpact.affectedTrialsCount > 0) && (
               <div className="p-3.5 rounded-[10px] bg-[#FDECE9] border border-[#B42318]/25 text-xs text-[#17181C] space-y-2">
                 <p className="font-semibold text-[#B42318]">
                   {locale === 'vi'
-                    ? `Ảnh hưởng ${closureImpact.affectedSessions.length} buổi tập · ${closureImpact.affectedBookingsCount} đặt chỗ đã xác nhận`
-                    : `Impacts ${closureImpact.affectedSessions.length} session(s) · ${closureImpact.affectedBookingsCount} confirmed bookings`}
+                    ? `Ảnh hưởng ${closureImpact.affectedSessions.length} buổi tập · ${closureImpact.affectedBookingsCount} đặt chỗ · ${closureImpact.affectedTrialsCount} lịch tập thử`
+                    : `Impacts ${closureImpact.affectedSessions.length} session(s) · ${closureImpact.affectedBookingsCount} bookings · ${closureImpact.affectedTrialsCount} trial(s)`}
                 </p>
                 <SelectField
                   label={locale === 'vi' ? 'Phương án xử lý lớp trùng lịch' : 'Overlap Handling'}
@@ -482,6 +513,28 @@ export const CenterSettingsPage: React.FC = () => {
           )}
         </Surface>
       </div>
+
+      <ConfirmDialog
+        open={confirmSaveSettingsOpen}
+        onClose={() => setConfirmSaveSettingsOpen(false)}
+        onConfirm={commitSettingsUpdate}
+        title={locale === 'vi' ? 'Xác nhận lưu cấu hình trung tâm' : 'Confirm Center Settings Update'}
+        description={
+          hasHoursConflict
+            ? settingsResolution === 'CANCEL_AND_RESTORE_IMPACTED'
+              ? locale === 'vi'
+                ? `Thay đổi giờ hoạt động thành ${form.openHour}–${form.closeHour} sẽ hủy ${hoursImpact.impactedSessionsCount} buổi tập & ${hoursImpact.impactedTrialsCount} lịch thử ngoài giờ, hoàn 100% lượt cho ${hoursImpact.impactedBookingCount} đặt chỗ và ghi vào nhật ký kiểm toán.`
+                : `Updating hours to ${form.openHour}–${form.closeHour} will cancel ${hoursImpact.impactedSessionsCount} session(s) & ${hoursImpact.impactedTrialsCount} trial(s), restore ${hoursImpact.impactedBookingCount} booking credits, and write an audit log.`
+              : locale === 'vi'
+                ? `Có ${hoursImpact.impactedSessionsCount} buổi tập & ${hoursImpact.impactedTrialsCount} lịch thử nằm ngoài giờ ${form.openHour}–${form.closeHour}. Chính sách hiện tại sẽ chặn lưu cho đến khi bạn chọn phương án hủy hoặc điều chỉnh giờ.`
+                : `${hoursImpact.impactedSessionsCount} session(s) & ${hoursImpact.impactedTrialsCount} trial(s) fall outside ${form.openHour}–${form.closeHour}. Current resolution strategy will block commit.`
+            : locale === 'vi'
+              ? `Áp dụng cấu hình mới (${form.openHour}–${form.closeHour}, hủy trước ${form.cancellationDeadlineHours}h, giữ chỗ ${form.waitlistOfferDurationMinutes}p) cho toàn trung tâm?`
+              : `Apply updated settings (${form.openHour}–${form.closeHour}, ${form.cancellationDeadlineHours}h cancel cutoff, ${form.waitlistOfferDurationMinutes}m waitlist hold)?`
+        }
+        variant={hasHoursConflict && settingsResolution === 'CANCEL_AND_RESTORE_IMPACTED' ? 'danger' : 'solar'}
+        confirmLabel={locale === 'vi' ? 'Xác nhận & Lưu cấu hình' : 'Confirm & Save'}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTargetId)}

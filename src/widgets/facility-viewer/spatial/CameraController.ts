@@ -49,6 +49,7 @@ export class SpatialCameraController {
   private goalPos = new THREE.Vector3();
   private goalTarget = new THREE.Vector3();
   private rafId = 0;
+  private lastTimeMs = 0;
 
   constructor(
     private camera: THREE.PerspectiveCamera,
@@ -67,26 +68,30 @@ export class SpatialCameraController {
     }
   };
 
-  public flyTo(preset: CameraPresetKey) {
-    const pose = CAMERA_PRESETS[preset];
-    if (!pose) return;
+  private animateTo(pos: THREE.Vector3, target: THREE.Vector3) {
     this.cancel();
 
     if (this.isReducedMotion) {
-      this.camera.position.copy(pose.position);
-      this.controls.target.copy(pose.target);
+      this.camera.position.copy(pos);
+      this.controls.target.copy(target);
       this.controls.update();
       this.requestRender();
       return;
     }
 
-    this.goalPos.copy(pose.position);
-    this.goalTarget.copy(pose.target);
+    this.goalPos.copy(pos);
+    this.goalTarget.copy(target);
     this.animating = true;
-    const step = () => {
+    this.lastTimeMs = performance.now();
+
+    const step = (nowMs: number) => {
       if (!this.animating) return;
-      this.camera.position.lerp(this.goalPos, 0.14);
-      this.controls.target.lerp(this.goalTarget, 0.14);
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastTimeMs) * 0.001));
+      this.lastTimeMs = nowMs;
+      const alpha = 1 - Math.exp(-8.5 * dt);
+
+      this.camera.position.lerp(this.goalPos, alpha);
+      this.controls.target.lerp(this.goalTarget, alpha);
       this.controls.update();
       this.requestRender();
 
@@ -103,6 +108,17 @@ export class SpatialCameraController {
       this.rafId = requestAnimationFrame(step);
     };
     this.rafId = requestAnimationFrame(step);
+  }
+
+  public flyTo(preset: CameraPresetKey) {
+    const pose = CAMERA_PRESETS[preset];
+    if (!pose) return;
+    this.animateTo(pose.position, pose.target);
+  }
+
+  public focusPoint(target: THREE.Vector3, offset = new THREE.Vector3(3.4, 3.8, 4.4)) {
+    const goalCam = target.clone().add(offset);
+    this.animateTo(goalCam, target);
   }
 
   public dispose() {

@@ -62,13 +62,20 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   const camControllerRef = useRef<SpatialCameraController | null>(null);
   const requestRenderRef = useRef<() => void>(() => {});
   const resourcesRef = useRef<BuiltFacilityResources | null>(null);
+  const shaderActiveRef = useRef<boolean>(false);
+  const areasRef = useRef(db.areas);
+  const equipmentRef = useRef(db.equipment);
+
+  const structuralKey = `${db.areas.map((a) => a.id).join(',')}::${db.equipment.map((e) => e.id).join(',')}`;
 
   const onSelectAreaRef = useRef(onSelectArea);
   const onSelectEqRef = useRef(onSelectEquipment);
   useEffect(() => {
     onSelectAreaRef.current = onSelectArea;
     onSelectEqRef.current = onSelectEquipment;
-  }, [onSelectArea, onSelectEquipment]);
+    areasRef.current = db.areas;
+    equipmentRef.current = db.equipment;
+  }, [onSelectArea, onSelectEquipment, db.areas, db.equipment]);
 
   useEffect(() => {
     if (webglFailed) return;
@@ -142,10 +149,16 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     }
     scene.add(sun);
 
-    const built = buildArchitecturalFacility(scene, db.areas, db.equipment, isSoftwareGl);
+    const built = buildArchitecturalFacility(
+      scene,
+      areasRef.current,
+      equipmentRef.current,
+      isSoftwareGl,
+    );
     resourcesRef.current = built;
 
     let rafId = 0;
+    let shaderLoopId = 0;
     let renderRequested = false;
     const startMs = performance.now();
     const reduced = prefersReducedMotion();
@@ -173,6 +186,36 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     };
     requestRenderRef.current = requestRender;
     controls.addEventListener('change', requestRender);
+
+    // Visible-tab throttled shader clock (~24fps) ONLY when an animated shader rim or maintenance hazard strip is active
+    let lastShaderTick = 0;
+    const shaderTick = (now: number) => {
+      if (reduced || document.hidden || !shaderActiveRef.current) {
+        shaderLoopId = 0;
+        return;
+      }
+      if (now - lastShaderTick >= 42) {
+        lastShaderTick = now;
+        requestRender();
+      }
+      shaderLoopId = requestAnimationFrame(shaderTick);
+    };
+    const ensureShaderLoop = () => {
+      if (!reduced && !document.hidden && shaderActiveRef.current && !shaderLoopId) {
+        shaderLoopId = requestAnimationFrame(shaderTick);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden && shaderLoopId) {
+        cancelAnimationFrame(shaderLoopId);
+        shaderLoopId = 0;
+      } else {
+        ensureShaderLoop();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    (requestRenderRef as React.MutableRefObject<(() => void) & { kickShader?: () => void }>).current =
+      Object.assign(requestRender, { kickShader: ensureShaderLoop });
 
     const camCtrl = new SpatialCameraController(camera, controls, requestRender, reduced);
     camControllerRef.current = camCtrl;
@@ -221,6 +264,8 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      cancelAnimationFrame(shaderLoopId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', handleResize);
       ro?.disconnect();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
@@ -237,9 +282,9 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       resourcesRef.current = null;
       camControllerRef.current = null;
     };
-  }, [db.areas, db.equipment, webglFailed]);
+  }, [structuralKey, webglFailed]);
 
-  // Synchronize GLSL overlay metrics & non-overwriting selection rim highlight
+  // Incremental GLSL overlay metrics, selection rim, equipment status & hazard strips (zero WebGL rebuild)
   useEffect(() => {
     const built = resourcesRef.current;
     if (!built) return;
@@ -264,27 +309,53 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       rimMat.uniforms.uActive.value = areaId === selectedAreaId ? 1.0 : 0.0;
     });
 
+    let hasMaint = false;
     built.eqMeshes.forEach((mesh, eqId) => {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       const eq = db.equipment.find((e) => e.id === eqId);
       if (!eq) return;
+      const isMaint = eq.technicalStatus !== 'OPERATIONAL';
+      if (isMaint) hasMaint = true;
+
+      mesh.userData = { kind: 'EQUIPMENT', equipment: eq };
       if (eqId === selectedEquipmentId) {
         mat.color.set('#FFD43B');
-      } else if (eq.technicalStatus !== 'OPERATIONAL') {
+      } else if (isMaint) {
         mat.color.set('#B42318');
       } else if (eq.equipmentType === 'PILATES_REFORMER') {
         mat.color.set('#17181C');
       } else {
         mat.color.set('#353840');
       }
+
+      const stripMat = built.eqStripMats.get(eqId);
+      if (stripMat) {
+        stripMat.color.set(isMaint ? '#B42318' : eq.allocationStatus === 'RESERVED' ? '#F5B700' : '#15803D');
+        stripMat.emissive.set(isMaint ? '#B42318' : '#000000');
+        stripMat.emissiveIntensity = isMaint ? 0.4 : 0;
+      }
+      const hazardPlane = built.eqHazardPlanes.get(eqId);
+      if (hazardPlane) {
+        hazardPlane.visible = isMaint;
+      }
     });
 
-    requestRenderRef.current();
+    shaderActiveRef.current = Boolean(selectedAreaId) || hasMaint;
+    const fn = requestRenderRef.current as (() => void) & { kickShader?: () => void };
+    fn();
+    fn.kickShader?.();
   }, [selectedAreaId, selectedEquipmentId, overlayMode, db]);
 
   const applyCameraPreset = (preset: CameraPresetKey) => {
     setPresetView(preset);
     camControllerRef.current?.flyTo(preset);
+  };
+
+  const focusSelectedEquipment = () => {
+    if (!selectedEquipmentId) return;
+    const eq = db.equipment.find((e) => e.id === selectedEquipmentId);
+    if (!eq) return;
+    camControllerRef.current?.focusPoint(new THREE.Vector3(eq.spatialPos.x, 0.45, eq.spatialPos.z));
   };
 
   if (webglFailed) {
@@ -377,6 +448,15 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
                   className="h-8 px-3 rounded-[8px] text-xs font-medium hover:bg-[#25272C] text-[#FFD43B] cursor-pointer"
                 >
                   {locale === 'vi' ? 'Focus vùng chọn' : 'Focus Selected'}
+                </button>
+              )}
+              {selectedEquipmentId && (
+                <button
+                  type="button"
+                  onClick={focusSelectedEquipment}
+                  className="h-8 px-3 rounded-[8px] text-xs font-medium hover:bg-[#25272C] text-white border border-[#3A3E47] cursor-pointer"
+                >
+                  {locale === 'vi' ? 'Focus máy' : 'Focus Unit'}
                 </button>
               )}
             </>

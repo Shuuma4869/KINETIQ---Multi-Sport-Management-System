@@ -547,21 +547,25 @@ export const Pagination: React.FC<{
             : `${safePage} / ${totalPages}${totalItems !== undefined ? ` · ${totalItems}` : ''}`}
         </span>
         {onPageSizeChange && pageSize !== undefined && (
-          <select
-            aria-label="Rows per page"
-            value={pageSize}
-            onChange={(e) => {
-              soundEngine.play('ui.toggle');
-              onPageSizeChange(Number(e.target.value));
-            }}
-            className="h-8 px-2 rounded-[8px] border border-[#E2E4E8] bg-white text-xs text-[#17181C] font-mono-tabular cursor-pointer"
-          >
+          <div className="inline-flex items-center gap-1 rounded-[8px] border border-[#E2E4E8] bg-[#F7F8FA] p-0.5" role="group" aria-label="Rows per page">
             {pageSizeOptions.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt} / trang
-              </option>
+              <button
+                key={opt}
+                type="button"
+                onClick={() => {
+                  soundEngine.play('ui.toggle');
+                  onPageSizeChange(opt);
+                }}
+                className={`h-7 px-2 rounded-[6px] font-mono-tabular text-[11px] font-semibold transition-colors cursor-pointer ${
+                  opt === pageSize
+                    ? 'bg-[#17181C] text-white'
+                    : 'text-[#686D76] hover:text-[#17181C]'
+                }`}
+              >
+                {opt}
+              </button>
             ))}
-          </select>
+          </div>
         )}
       </div>
 

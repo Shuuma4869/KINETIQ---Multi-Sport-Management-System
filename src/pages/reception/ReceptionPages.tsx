@@ -16,7 +16,6 @@ import {
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   useToastStore,
@@ -216,18 +215,18 @@ export const ReceptionCheckInPage: React.FC = () => {
               required
             />
             {upcomingArrivalBookings.length > 0 && (
-              <Select
+              <SelectField
                 label={locale === 'vi' ? 'Ghi nhận đến lớp (tùy chọn — không trừ lượt)' : 'Mark Class Arrival (Optional)'}
                 value={bookingIdToArrive}
-                onChange={(e) => setBookingIdToArrive(e.target.value)}
-              >
-                <option value="">{locale === 'vi' ? 'Chỉ vào cửa / tập Gym' : 'Facility Entry Only'}</option>
-                {upcomingArrivalBookings.map(({ booking, session }) => (
-                  <option key={booking.id} value={booking.id}>
-                    {locale === 'vi' ? session!.titleVi : session!.titleEn} ({formatDisplayDateTime(session!.startTime, locale)})
-                  </option>
-                ))}
-              </Select>
+                onChange={setBookingIdToArrive}
+                options={[
+                  { value: '', label: locale === 'vi' ? 'Chỉ vào cửa / tập Gym' : 'Facility Entry Only' },
+                  ...upcomingArrivalBookings.map(({ booking, session }) => ({
+                    value: booking.id,
+                    label: `${locale === 'vi' ? session!.titleVi : session!.titleEn} (${formatDisplayDateTime(session!.startTime, locale)})`,
+                  })),
+                ]}
+              />
             )}
             <Button type="submit" variant="solar" className="w-full">
               {locale === 'vi' ? 'Xác nhận Check-in vào trung tâm' : 'Validate & Check In'}
@@ -317,20 +316,20 @@ export const ReceptionCheckInPage: React.FC = () => {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <select
-                          aria-label="Zone selection"
+                        <SelectField
+                          ariaLabel={locale === 'vi' ? 'Chọn phân khu vào tập' : 'Zone selection'}
                           value={chosenAreaId}
-                          onChange={(e) =>
-                            setZoneSelections((prev) => ({ ...prev, [v.id]: e.target.value }))
+                          onChange={(val) =>
+                            setZoneSelections((prev) => ({ ...prev, [v.id]: val }))
                           }
-                          className="h-8 px-2 rounded-[8px] border border-[#D8DBE2] bg-white text-[11px]"
-                        >
-                          {db.areas.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {locale === 'vi' ? a.nameVi : a.nameEn}
-                            </option>
-                          ))}
-                        </select>
+                          className="w-52"
+                          triggerClassName="h-9 text-xs"
+                          options={db.areas.map((a) => ({
+                            value: a.id,
+                            label: locale === 'vi' ? a.nameVi : a.nameEn,
+                            badge: a.code,
+                          }))}
+                        />
                         <Button
                           size="sm"
                           variant="carbon"

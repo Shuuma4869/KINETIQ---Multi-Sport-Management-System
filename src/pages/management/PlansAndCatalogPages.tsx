@@ -2,16 +2,16 @@ import React, { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import { formatDisplayDate, formatVnd, parseMs } from '../../domains/shared/time';
+import { Role } from '../../domains/shared/types';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { translateRole } from '../../shared/i18n/translations';
-import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
+import { ConfirmDialog, FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   useToastStore,
@@ -532,21 +532,22 @@ export const TrainersAdminPage: React.FC = () => {
             placeholder={locale === 'vi' ? 'Tìm HLV, chứng chỉ...' : 'Search coach, cert...'}
             className="w-56"
           />
-          <Select
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Lọc theo bộ môn' : 'Filter by discipline'}
             value={discFilter}
-            onChange={(e) => {
-              setDiscFilter(e.target.value);
+            onChange={(v) => {
+              setDiscFilter(v);
               setPage(1);
             }}
-            className="w-44"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines'}</option>
-            {db.disciplines.map((d) => (
-              <option key={d.id} value={d.id}>
-                {locale === 'vi' ? d.nameVi : d.nameEn}
-              </option>
-            ))}
-          </Select>
+            className="w-48"
+            options={[
+              { value: 'ALL', label: locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines' },
+              ...db.disciplines.map((d) => ({
+                value: d.id,
+                label: locale === 'vi' ? d.nameVi : d.nameEn,
+              })),
+            ]}
+          />
         </div>
       </div>
 
@@ -582,6 +583,32 @@ export const StaffAdminPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [page, setPage] = useState(1);
   const pageSize = 10;
+  const [pendingRoleChange, setPendingRoleChange] = useState<{
+    accountId: string;
+    email: string;
+    displayName: string;
+    currentRole: Role;
+    targetRole: Role;
+  } | null>(null);
+  const [roleReason, setRoleReason] = useState('');
+  const [pendingStatusChange, setPendingStatusChange] = useState<{
+    accountId: string;
+    email: string;
+    nextStatus: 'ACTIVE' | 'SUSPENDED';
+  } | null>(null);
+
+  const rolePreview = useMemo(() => {
+    if (!pendingRoleChange || !account) return null;
+    try {
+      return serviceGateway.previewAccountRoleChangeImpact(
+        account,
+        pendingRoleChange.accountId,
+        pendingRoleChange.targetRole,
+      );
+    } catch {
+      return null;
+    }
+  }, [account, pendingRoleChange]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -671,42 +698,42 @@ export const StaffAdminPage: React.FC = () => {
                     <td className="py-3 px-4">
                       {account?.role === 'SYSTEM_ADMIN' && acc ? (
                         <div className="flex flex-wrap items-center gap-2">
-                          <select
+                          <SelectField
+                            ariaLabel={locale === 'vi' ? `Vai trò tài khoản ${acc.email}` : `Role for ${acc.email}`}
                             value={acc.role}
-                            onChange={(e) => {
-                              try {
-                                serviceGateway.updateAccountRole(account, acc.id, e.target.value as any);
-                                pushToast({ kind: 'success', title: 'Updated RBAC role' });
-                              } catch (err) {
-                                pushToast({
-                                  kind: 'error',
-                                  title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
-                                });
-                              }
+                            onChange={(nextVal) => {
+                              const nextRole = nextVal as Role;
+                              if (nextRole === acc.role) return;
+                              setRoleReason('');
+                              setPendingRoleChange({
+                                accountId: acc.id,
+                                email: acc.email,
+                                displayName: acc.displayName,
+                                currentRole: acc.role,
+                                targetRole: nextRole,
+                              });
                             }}
-                            className="h-8 px-2 rounded border border-[#E2E4E8] bg-white text-xs"
-                          >
-                            <option value="RECEPTIONIST">RECEPTIONIST</option>
-                            <option value="TRAINER">TRAINER</option>
-                            <option value="ACCOUNTANT">ACCOUNTANT</option>
-                            <option value="MANAGER">MANAGER</option>
-                            <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
-                          </select>
+                            className="w-44"
+                            triggerClassName="h-9 text-xs"
+                            options={[
+                              { value: 'RECEPTIONIST', label: 'RECEPTIONIST' },
+                              { value: 'TRAINER', label: 'TRAINER' },
+                              { value: 'ACCOUNTANT', label: 'ACCOUNTANT' },
+                              { value: 'MANAGER', label: 'MANAGER' },
+                              { value: 'SYSTEM_ADMIN', label: 'SYSTEM_ADMIN' },
+                            ]}
+                          />
                           <Button
                             size="sm"
                             variant={acc.status === 'ACTIVE' ? 'outline' : 'danger'}
                             disabled={acc.id === account.id}
                             onClick={() => {
-                              try {
-                                const nextSt = acc.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-                                serviceGateway.updateAccountStatus(account, acc.id, nextSt);
-                                pushToast({ kind: 'success', title: `${acc.email}: ${nextSt}` });
-                              } catch (err) {
-                                pushToast({
-                                  kind: 'error',
-                                  title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
-                                });
-                              }
+                              const nextSt = acc.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                              setPendingStatusChange({
+                                accountId: acc.id,
+                                email: acc.email,
+                                nextStatus: nextSt,
+                              });
                             }}
                           >
                             {acc.status}
@@ -732,6 +759,104 @@ export const StaffAdminPage: React.FC = () => {
           />
         </div>
       </Surface>
+
+      <ConfirmDialog
+        open={Boolean(pendingRoleChange)}
+        onClose={() => setPendingRoleChange(null)}
+        title={locale === 'vi' ? 'Xác nhận thay đổi vai trò RBAC' : 'Confirm RBAC Role Change'}
+        description={
+          pendingRoleChange
+            ? rolePreview && !rolePreview.allowed
+              ? (locale === 'vi' ? rolePreview.blockingReasonVi : rolePreview.blockingReasonEn) ?? ''
+              : locale === 'vi'
+                ? `Chuyển quyền tài khoản ${pendingRoleChange.displayName} (${pendingRoleChange.email}) từ ${pendingRoleChange.currentRole} sang ${pendingRoleChange.targetRole}. Thay đổi sẽ được ghi nhận vào Nhật ký kiểm toán.`
+                : `Change ${pendingRoleChange.displayName} (${pendingRoleChange.email}) from ${pendingRoleChange.currentRole} to ${pendingRoleChange.targetRole}. Logged in Audit Trail.`
+            : ''
+        }
+        confirmLabel={locale === 'vi' ? 'Xác nhận đổi quyền' : 'Confirm Role Change'}
+        confirmDisabled={Boolean(rolePreview && !rolePreview.allowed)}
+        onConfirm={() => {
+          if (!pendingRoleChange) return;
+          try {
+            serviceGateway.updateAccountRole(
+              account,
+              pendingRoleChange.accountId,
+              pendingRoleChange.targetRole,
+              roleReason.trim() || undefined,
+            );
+            pushToast({
+              kind: 'success',
+              title: locale === 'vi' ? 'Đã cập nhật vai trò tài khoản' : 'Updated RBAC role',
+              detail: `${pendingRoleChange.email} → ${pendingRoleChange.targetRole}`,
+            });
+            setPendingRoleChange(null);
+          } catch (err) {
+            pushToast({
+              kind: 'error',
+              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+            });
+          }
+        }}
+      >
+        <div className="space-y-2 pt-1">
+          {rolePreview && rolePreview.activeTrainerSessionsCount > 0 && (
+            <p className="text-xs px-3 py-2 rounded-[8px] bg-[#FFF7D6] border border-[#F5B700]/50 text-[#17181C]">
+              {locale === 'vi'
+                ? `Hồ sơ HLV liên kết đang có ${rolePreview.activeTrainerSessionsCount} buổi dạy mở lịch.`
+                : `Linked coach has ${rolePreview.activeTrainerSessionsCount} upcoming published session(s).`}
+            </p>
+          )}
+          <Input
+            label={locale === 'vi' ? 'Lý do thay đổi quyền (Audit)' : 'Audit Reason (Optional)'}
+            value={roleReason}
+            onChange={(e) => setRoleReason(e.target.value)}
+            placeholder={locale === 'vi' ? 'VD: Bổ nhiệm quản lý ca tối' : 'e.g., Shift supervisor promotion'}
+          />
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={Boolean(pendingStatusChange)}
+        onClose={() => setPendingStatusChange(null)}
+        title={
+          pendingStatusChange?.nextStatus === 'SUSPENDED'
+            ? locale === 'vi'
+              ? 'Tạm khóa tài khoản nhân sự'
+              : 'Suspend Staff Account'
+            : locale === 'vi'
+              ? 'Mở khóa tài khoản nhân sự'
+              : 'Reactivate Staff Account'
+        }
+        description={
+          pendingStatusChange
+            ? locale === 'vi'
+              ? `Xác nhận chuyển trạng thái tài khoản ${pendingStatusChange.email} sang ${pendingStatusChange.nextStatus}?`
+              : `Confirm changing account ${pendingStatusChange.email} status to ${pendingStatusChange.nextStatus}?`
+            : ''
+        }
+        variant={pendingStatusChange?.nextStatus === 'SUSPENDED' ? 'danger' : 'solar'}
+        confirmLabel={locale === 'vi' ? 'Xác nhận' : 'Confirm'}
+        onConfirm={() => {
+          if (!pendingStatusChange) return;
+          try {
+            serviceGateway.updateAccountStatus(
+              account,
+              pendingStatusChange.accountId,
+              pendingStatusChange.nextStatus,
+            );
+            pushToast({
+              kind: 'success',
+              title: `${pendingStatusChange.email}: ${pendingStatusChange.nextStatus}`,
+            });
+            setPendingStatusChange(null);
+          } catch (err) {
+            pushToast({
+              kind: 'error',
+              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+            });
+          }
+        }}
+      />
     </div>
   );
 };

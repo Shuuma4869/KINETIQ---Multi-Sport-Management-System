@@ -16,7 +16,6 @@ import {
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   useToastStore,
@@ -181,19 +180,21 @@ export const TrainerSchedulePage: React.FC = () => {
             placeholder={locale === 'vi' ? 'Tìm lớp...' : 'Search session...'}
             className="w-52"
           />
-          <Select
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Lọc trạng thái lớp' : 'Filter session status'}
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onChange={(v) => {
+              setStatusFilter(v);
               setPage(1);
             }}
-            className="w-40"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
-            <option value="PUBLISHED">PUBLISHED</option>
-            <option value="COMPLETED">COMPLETED</option>
-            <option value="CANCELLED">CANCELLED</option>
-          </Select>
+            className="w-44"
+            options={[
+              { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
+              { value: 'PUBLISHED', label: 'PUBLISHED' },
+              { value: 'COMPLETED', label: 'COMPLETED' },
+              { value: 'CANCELLED', label: 'CANCELLED' },
+            ]}
+          />
         </div>
       </div>
 

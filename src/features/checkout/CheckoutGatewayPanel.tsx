@@ -26,7 +26,8 @@ import {
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
-import { Button, ErrorState, Input, Select, StatusBadge, Surface, useToastStore } from '../../shared/ui/Primitives';
+import { SelectField } from '../../shared/ui/Controls';
+import { Button, ErrorState, Input, StatusBadge, Surface, useToastStore } from '../../shared/ui/Primitives';
 
 type GatewayTab = 'VIETQR' | 'CARD_VNPAY' | 'CASH_POS';
 
@@ -283,21 +284,19 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
             </div>
 
             {allowPlanSwitch && (
-              <Select
+              <SelectField
                 label={locale === 'vi' ? 'Đổi gói muốn thanh toán' : 'Change selected plan'}
                 value={plan.id}
-                onChange={(e) => setSelectedPlanId(e.target.value)}
-              >
-                {activePlans.map((p) => {
+                onChange={setSelectedPlanId}
+                options={activePlans.map((p) => {
                   const v = p.versions.find((x) => x.id === p.currentVersionId) ?? p.versions[0];
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {locale === 'vi' ? p.nameVi : p.nameEn} — {formatVnd(v.priceVnd)} ({v.durationDays}{' '}
-                      {locale === 'vi' ? 'ngày' : 'days'})
-                    </option>
-                  );
+                  return {
+                    value: p.id,
+                    label: `${locale === 'vi' ? p.nameVi : p.nameEn} — ${formatVnd(v.priceVnd)} (${v.durationDays} ${locale === 'vi' ? 'ngày' : 'days'})`,
+                    badge: p.code,
+                  };
                 })}
-              </Select>
+              />
             )}
 
             <div className="space-y-2.5">

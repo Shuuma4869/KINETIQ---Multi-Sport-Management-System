@@ -28,7 +28,6 @@ import {
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   Tabs,
@@ -974,24 +973,25 @@ export const ManagementAuditPage: React.FC = () => {
           placeholder={locale === 'vi' ? 'Tìm action, entity, actor, lý do...' : 'Search action, entity, actor...'}
           className="flex-1 min-w-[220px]"
         />
-        <div className="w-48">
-          <Select
-            value={roleFilter}
-            onChange={(e) => {
-              setRoleFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả vai trò' : 'All Roles'}</option>
-            <option value="MANAGER">MANAGER</option>
-            <option value="RECEPTIONIST">RECEPTIONIST</option>
-            <option value="TRAINER">TRAINER</option>
-            <option value="ACCOUNTANT">ACCOUNTANT</option>
-            <option value="MEMBER">MEMBER</option>
-            <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
-            <option value="PUBLIC">PUBLIC</option>
-          </Select>
-        </div>
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc theo vai trò' : 'Filter by role'}
+          value={roleFilter}
+          onChange={(v) => {
+            setRoleFilter(v);
+            setPage(1);
+          }}
+          className="w-48"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả vai trò' : 'All Roles' },
+            { value: 'MANAGER', label: 'MANAGER' },
+            { value: 'RECEPTIONIST', label: 'RECEPTIONIST' },
+            { value: 'TRAINER', label: 'TRAINER' },
+            { value: 'ACCOUNTANT', label: 'ACCOUNTANT' },
+            { value: 'MEMBER', label: 'MEMBER' },
+            { value: 'SYSTEM_ADMIN', label: 'SYSTEM_ADMIN' },
+            { value: 'PUBLIC', label: 'PUBLIC' },
+          ]}
+        />
       </Surface>
 
       <Surface className="overflow-x-auto">
@@ -1073,24 +1073,25 @@ export const ManagementNotificationsPage: React.FC = () => {
           placeholder={locale === 'vi' ? 'Tìm tiêu đề, nội dung, người nhận...' : 'Search notification...'}
           className="flex-1 min-w-[220px]"
         />
-        <div className="w-48">
-          <Select
-            value={catFilter}
-            onChange={(e) => {
-              setCatFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả nhóm' : 'All Categories'}</option>
-            <option value="BOOKING">BOOKING</option>
-            <option value="WAITLIST">WAITLIST</option>
-            <option value="MEMBERSHIP">MEMBERSHIP</option>
-            <option value="SCHEDULE">SCHEDULE</option>
-            <option value="MAINTENANCE">MAINTENANCE</option>
-            <option value="BILLING">BILLING</option>
-            <option value="LEAD">LEAD</option>
-          </Select>
-        </div>
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc theo nhóm thông báo' : 'Filter by category'}
+          value={catFilter}
+          onChange={(v) => {
+            setCatFilter(v);
+            setPage(1);
+          }}
+          className="w-48"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả nhóm' : 'All Categories' },
+            { value: 'BOOKING', label: 'BOOKING' },
+            { value: 'WAITLIST', label: 'WAITLIST' },
+            { value: 'MEMBERSHIP', label: 'MEMBERSHIP' },
+            { value: 'SCHEDULE', label: 'SCHEDULE' },
+            { value: 'MAINTENANCE', label: 'MAINTENANCE' },
+            { value: 'BILLING', label: 'BILLING' },
+            { value: 'LEAD', label: 'LEAD' },
+          ]}
+        />
       </Surface>
 
       <Surface className="divide-y divide-[#E9EAEE]">

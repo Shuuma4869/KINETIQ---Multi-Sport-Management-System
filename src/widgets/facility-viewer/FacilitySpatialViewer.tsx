@@ -108,7 +108,8 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
         ? [
             { color: '#F7F8FA', label: locale === 'vi' ? 'Còn nhiều chỗ (<50%)' : 'Low Density (<50%)' },
             { color: '#FFF3B8', label: locale === 'vi' ? 'Đang sôi động (50–84%)' : 'Moderate (50–84%)' },
-            { color: '#FFD43B', label: locale === 'vi' ? 'Gần đầy / Cao điểm (≥85%)' : 'Peak Load (≥85%)' },
+            { color: '#FFD43B', label: locale === 'vi' ? 'Gần đầy / Cao điểm (85–100%)' : 'Peak Load (85–100%)' },
+            { color: '#B42318', label: locale === 'vi' ? 'Quá tải (>100%)' : 'Over Capacity (>100%)' },
           ]
         : [
             { color: '#EDF7F0', label: locale === 'vi' ? '100% sẵn sàng' : '100% Operational' },
@@ -271,13 +272,23 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
               </p>
 
               {/* Metric Summary Readout */}
-              <div className="mt-3 p-3.5 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-1">
+              <div
+                className={`mt-3 p-3.5 rounded-[12px] border space-y-1 ${
+                  selectedMetric.isOverCapacity
+                    ? 'bg-[#FDECE9] border-[#B42318]/40'
+                    : 'bg-[#F7F8FA] border-[#E2E4E8]'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#17181C]">
+                  <span className={`font-semibold ${selectedMetric.isOverCapacity ? 'text-[#B42318]' : 'text-[#17181C]'}`}>
                     {locale === 'vi' ? selectedMetric.statusLabelVi : selectedMetric.statusLabelEn}
                   </span>
                   {selectedMetric.hasData && overlayMode !== 'STANDARD' && (
-                    <span className="font-mono-tabular font-bold text-[#17181C]">
+                    <span
+                      className={`font-mono-tabular font-bold ${
+                        selectedMetric.isOverCapacity ? 'text-[#B42318]' : 'text-[#17181C]'
+                      }`}
+                    >
                       {selectedMetric.ratioPercent}%
                     </span>
                   )}

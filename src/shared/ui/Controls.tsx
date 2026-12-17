@@ -457,6 +457,8 @@ export const ConfirmDialog: React.FC<{
   cancelLabel?: string;
   variant?: 'danger' | 'carbon' | 'solar';
   busy?: boolean;
+  confirmDisabled?: boolean;
+  children?: React.ReactNode;
 }> = ({
   open,
   onClose,
@@ -469,6 +471,8 @@ export const ConfirmDialog: React.FC<{
   cancelLabel = 'Hủy',
   variant = 'danger',
   busy = false,
+  confirmDisabled = false,
+  children,
 }) => (
   <Dialog open={open} onClose={onClose} title={title} subtitle={subtitle}>
     <div className="space-y-4">
@@ -486,11 +490,12 @@ export const ConfirmDialog: React.FC<{
           ))}
         </ul>
       )}
+      {children}
       <div className="flex justify-end gap-2.5 pt-2">
         <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
           {cancelLabel}
         </Button>
-        <Button type="button" variant={variant} onClick={onConfirm} disabled={busy}>
+        <Button type="button" variant={variant} onClick={onConfirm} disabled={busy || confirmDisabled}>
           {confirmLabel}
         </Button>
       </div>

@@ -13,6 +13,8 @@ export interface BuiltFacilityResources {
   areaSurfaceMats: Map<string, THREE.ShaderMaterial>;
   areaRimMats: Map<string, THREE.ShaderMaterial>;
   eqMeshes: Map<string, THREE.Mesh>;
+  eqStripMats: Map<string, THREE.MeshStandardMaterial>;
+  eqHazardPlanes: Map<string, THREE.Mesh>;
   stripeMats: THREE.ShaderMaterial[];
 }
 
@@ -28,6 +30,8 @@ export function buildArchitecturalFacility(
   const areaSurfaceMats = new Map<string, THREE.ShaderMaterial>();
   const areaRimMats = new Map<string, THREE.ShaderMaterial>();
   const eqMeshes = new Map<string, THREE.Mesh>();
+  const eqStripMats = new Map<string, THREE.MeshStandardMaterial>();
+  const eqHazardPlanes = new Map<string, THREE.Mesh>();
   const stripeMats: THREE.ShaderMaterial[] = [];
 
   // 1. Primary 850 m² Architectural Slab & Perimeter Plinth
@@ -295,7 +299,7 @@ export function buildArchitecturalFacility(
     interactiveMeshes.push(hitTarget);
     eqMeshes.set(eq.id, hitTarget);
 
-    // Status beacon bar + animated GLSL warning hazard strip when offline/maintenance
+    // Status beacon bar + animated GLSL warning hazard strip (toggled incrementally without scene rebuild)
     const stripGeo = new THREE.BoxGeometry(0.68, 0.07, 0.16);
     const stripMat = new THREE.MeshStandardMaterial({
       color: isMaint ? '#B42318' : eq.allocationStatus === 'RESERVED' ? '#F5B700' : '#15803D',
@@ -304,15 +308,16 @@ export function buildArchitecturalFacility(
     });
     geometries.push(stripGeo);
     materials.push(stripMat);
+    eqStripMats.set(eq.id, stripMat);
     const strip = new THREE.Mesh(stripGeo, stripMat);
     strip.position.set(0, isRack ? 1.76 : 0.14, 0.24);
     hitTarget.add(strip);
 
-    if (isMaint) {
-      const hazardPlane = new THREE.Mesh(maintBannerGeo, maintStripeMat);
-      hazardPlane.position.set(0, isRack ? 1.82 : 0.2, 0);
-      hitTarget.add(hazardPlane);
-    }
+    const hazardPlane = new THREE.Mesh(maintBannerGeo, maintStripeMat);
+    hazardPlane.position.set(0, isRack ? 1.82 : 0.2, 0);
+    hazardPlane.visible = isMaint;
+    hitTarget.add(hazardPlane);
+    eqHazardPlanes.set(eq.id, hazardPlane);
   });
 
   return {
@@ -322,6 +327,8 @@ export function buildArchitecturalFacility(
     areaSurfaceMats,
     areaRimMats,
     eqMeshes,
+    eqStripMats,
+    eqHazardPlanes,
     stripeMats,
   };
 }
