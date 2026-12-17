@@ -40,6 +40,17 @@ import {
   updatePlanStatusCmd,
 } from '../../application/membership/membershipHandlers';
 import {
+  issueGuestPassCmd,
+  manageMemberCardCmd,
+  previewTierPolicyChangeImpactQuery,
+  publishCardArtworkVersionCmd,
+  publishTierPolicyVersionCmd,
+  redeemGuestPassCmd,
+  saveCardArtworkDraftCmd,
+  transitionPromotionalOfferStatusCmd,
+  upsertPromotionalOfferCmd,
+} from '../../application/membership/tierHandlers';
+import {
   acceptWaitlistOfferCmd,
   bookPersonalTrainingAppointmentCmd,
   cancelBookingCmd,
@@ -350,10 +361,71 @@ export class KinetiqServiceGateway implements MutationContext {
       planId: string;
       paymentMethod: PaymentMethod;
       startsAt?: string;
+      offerId?: string;
+      applyTierRenewalPrivilege?: boolean;
       idempotencyKey?: string;
     },
   ): { membership: Membership; invoice: Invoice; payment: PaymentTransaction } {
     return purchaseMembershipCmd(this, actor, input);
+  }
+
+  previewTierPolicyChangeImpact(
+    actor: UserAccount | null,
+    input: Parameters<typeof previewTierPolicyChangeImpactQuery>[2],
+  ) {
+    return previewTierPolicyChangeImpactQuery(this.state, actor, input);
+  }
+
+  publishTierPolicyVersion(
+    actor: UserAccount | null,
+    input: Parameters<typeof publishTierPolicyVersionCmd>[2],
+  ) {
+    return publishTierPolicyVersionCmd(this, actor, input);
+  }
+
+  saveCardArtworkDraft(
+    actor: UserAccount | null,
+    input: Parameters<typeof saveCardArtworkDraftCmd>[2],
+  ) {
+    return saveCardArtworkDraftCmd(this, actor, input);
+  }
+
+  publishCardArtworkVersion(actor: UserAccount | null, artworkId: string) {
+    return publishCardArtworkVersionCmd(this, actor, artworkId);
+  }
+
+  manageMemberCard(
+    actor: UserAccount | null,
+    input: Parameters<typeof manageMemberCardCmd>[2],
+  ) {
+    return manageMemberCardCmd(this, actor, input);
+  }
+
+  upsertPromotionalOffer(
+    actor: UserAccount | null,
+    input: Parameters<typeof upsertPromotionalOfferCmd>[2],
+  ) {
+    return upsertPromotionalOfferCmd(this, actor, input);
+  }
+
+  transitionPromotionalOfferStatus(
+    actor: UserAccount | null,
+    offerId: string,
+    nextStatus: Parameters<typeof transitionPromotionalOfferStatusCmd>[3],
+    reason: string,
+  ) {
+    return transitionPromotionalOfferStatusCmd(this, actor, offerId, nextStatus, reason);
+  }
+
+  issueGuestPass(
+    actor: UserAccount | null,
+    input: Parameters<typeof issueGuestPassCmd>[2],
+  ) {
+    return issueGuestPassCmd(this, actor, input);
+  }
+
+  redeemGuestPass(actor: UserAccount | null, passIdOrCode: string) {
+    return redeemGuestPassCmd(this, actor, passIdOrCode);
   }
 
   freezeMembership(

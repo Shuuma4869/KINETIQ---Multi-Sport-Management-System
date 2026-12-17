@@ -608,6 +608,11 @@ export interface Order {
   memberId: string;
   planId: string;
   planVersionId: string;
+  originalAmountVnd?: number;
+  discountAmountVnd?: number;
+  appliedOfferId?: string;
+  appliedTierPolicyVersionId?: string;
+  memberTierSnapshot?: MembershipTierCode;
   amountVnd: number;
   status: 'OPEN' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   createdByActorId: string;
@@ -619,6 +624,11 @@ export interface Invoice {
   invoiceNumber: string;
   orderId: string;
   memberId: string;
+  originalAmountVnd?: number;
+  discountAmountVnd?: number;
+  appliedOfferId?: string;
+  appliedTierPolicyVersionId?: string;
+  memberTierSnapshot?: MembershipTierCode;
   amountVnd: number;
   collectedAmountVnd: number;
   refundedAmountVnd: number;
@@ -759,8 +769,205 @@ export interface CenterSettings {
   attendanceOpenBeforeMinutes: number;
   noShowFinalizeAfterMinutes: number;
   cleaningBufferDefaultMinutes: number;
+  expiringSoonThresholdDays?: number;
   contactEmail?: string;
   contactPhone?: string;
+}
+
+// ============================================================================
+// PHASE 7 — KINETIQ MEMBERSHIP IDENTITY, TIER, CARD & BENEFIT DOMAIN
+// ============================================================================
+
+export type MembershipTierCode = 'CORE' | 'PRO' | 'ELITE' | 'APEX';
+
+export type MembershipCollectionId = 'PLATINUM_COLLECTION' | 'BLACK_GOLD_COLLECTION';
+
+export type MembershipStanding =
+  | 'REGISTERED'
+  | 'ACTIVE'
+  | 'EXPIRING_SOON'
+  | 'FROZEN'
+  | 'EXPIRED'
+  | 'SUSPENDED'
+  | 'TERMINATED';
+
+export type MembershipCardStatus =
+  | 'PENDING_ISSUANCE'
+  | 'ACTIVE'
+  | 'SUSPENDED'
+  | 'EXPIRED'
+  | 'REVOKED'
+  | 'REPLACED';
+
+export type PromotionalOfferStatus =
+  | 'DRAFT'
+  | 'SCHEDULED'
+  | 'ACTIVE'
+  | 'PAUSED'
+  | 'EXPIRED'
+  | 'ARCHIVED';
+
+export type GuestPassStatus = 'ISSUED' | 'RESERVED' | 'USED' | 'CANCELLED' | 'EXPIRED';
+
+export type CardFinishPreset =
+  | 'SATIN_PLATINUM'
+  | 'BRUSHED_TITANIUM'
+  | 'CARBON_BRUSHED_GOLD'
+  | 'OBSIDIAN_MIRROR_GOLD';
+
+export type CardEmblemVariant =
+  | 'MINIMAL_BAR'
+  | 'TWIN_CHEVRON'
+  | 'HEX_CREST'
+  | 'SOVEREIGN_APEX';
+
+export type CardEngravingPattern =
+  | 'LINEAR_PRECISION'
+  | 'ANISOTROPIC_GRID'
+  | 'RADIAL_STRATA'
+  | 'GUILLOCHE_WAVE';
+
+export interface MembershipTier {
+  id: string;
+  code: MembershipTierCode;
+  rank: number;
+  collection: MembershipCollectionId;
+  nameVi: string;
+  nameEn: string;
+  subtitleVi: string;
+  subtitleEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  activeArtworkVersionId: string;
+  isActive: boolean;
+}
+
+export interface MembershipTierPolicyVersion {
+  id: string;
+  tierId: string;
+  tierCode: MembershipTierCode;
+  versionNumber: number;
+  eligiblePlanIds: string[];
+  requiresMultiContractCount?: number;
+  bookingAdvanceDays: number;
+  addonDiscountPercent: number;
+  monthlyGuestPassAllowance: number;
+  consultationVi: string;
+  consultationEn: string;
+  supportVi: string;
+  supportEn: string;
+  effectiveFrom: string;
+  effectiveUntil?: string;
+  isCurrent: boolean;
+  createdByActorId: string;
+  changeReason: string;
+}
+
+export interface CardArtworkVersion {
+  id: string;
+  tierId: string;
+  tierCode: MembershipTierCode;
+  versionNumber: number;
+  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  finishPreset: CardFinishPreset;
+  emblemVariant: CardEmblemVariant;
+  engravingPattern: CardEngravingPattern;
+  showMemberCode: boolean;
+  showValidUntil: boolean;
+  showQrOnBack: boolean;
+  accentHex: string;
+  note: string;
+  createdByActorId: string;
+  createdAt: string;
+  publishedAt?: string;
+}
+
+export interface MembershipCard {
+  id: string;
+  cardNumber: string;
+  memberId: string;
+  tierId: string;
+  tierCode: MembershipTierCode;
+  status: MembershipCardStatus;
+  issuedAt: string;
+  validUntil?: string;
+  artworkVersionId: string;
+  replacesCardId?: string;
+  statusReason?: string;
+  updatedAt: string;
+}
+
+export interface TierAssignment {
+  id: string;
+  memberId: string;
+  tierId: string;
+  tierCode: MembershipTierCode;
+  policyVersionId: string;
+  sourceMembershipIds: string[];
+  effectiveFrom: string;
+  effectiveUntil?: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface PromotionalOffer {
+  id: string;
+  code: string;
+  titleVi: string;
+  titleEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  eligibleTierCodes: MembershipTierCode[];
+  applicablePlanIds: string[];
+  discountType: 'PERCENT' | 'FIXED_VND';
+  discountValue: number;
+  maxDiscountVnd?: number;
+  usageLimitPerMember: number;
+  totalRedemptionCap?: number;
+  totalRedeemedCount: number;
+  stackableWithTierDiscount: boolean;
+  validFrom: string;
+  validUntil: string;
+  status: PromotionalOfferStatus;
+  createdByActorId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BenefitUsageRecord {
+  id: string;
+  memberId: string;
+  tierCode: MembershipTierCode;
+  benefitKind: 'TIER_DISCOUNT' | 'PROMO_OFFER' | 'GUEST_PASS' | 'PRIORITY_BOOKING';
+  policyVersionId?: string;
+  offerId?: string;
+  guestPassId?: string;
+  orderId?: string;
+  invoiceId?: string;
+  bookingId?: string;
+  originalAmountVnd?: number;
+  discountAmountVnd?: number;
+  finalAmountVnd?: number;
+  summaryVi: string;
+  summaryEn: string;
+  usedAt: string;
+}
+
+export interface GuestPass {
+  id: string;
+  passCode: string;
+  sponsorMemberId: string;
+  tierCodeAtIssue: MembershipTierCode;
+  guestFullName: string;
+  guestPhone: string;
+  guestEmail?: string;
+  sessionId?: string;
+  allocatedEquipmentId?: string;
+  status: GuestPassStatus;
+  issuedAt: string;
+  expiresAt: string;
+  usedAt?: string;
+  cancelledReason?: string;
 }
 
 export type PersistenceStatus =
@@ -815,4 +1022,12 @@ export interface KinetiqDatabaseState {
   notifications: NotificationItem[];
   auditLogs: AuditLogEntry[];
   commandRecords: CommandIdempotencyRecord[];
+  membershipTiers?: MembershipTier[];
+  tierPolicies?: MembershipTierPolicyVersion[];
+  cardArtworks?: CardArtworkVersion[];
+  membershipCards?: MembershipCard[];
+  tierAssignments?: TierAssignment[];
+  promotionalOffers?: PromotionalOffer[];
+  benefitUsages?: BenefitUsageRecord[];
+  guestPasses?: GuestPass[];
 }

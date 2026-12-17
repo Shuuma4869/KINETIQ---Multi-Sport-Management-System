@@ -1,3 +1,4 @@
+import { evaluateMemberIdentity } from '../membership/tierDomain';
 import { computeEffectiveSessionCapacity } from '../scheduling/conflicts';
 import { KinetiqBusinessError } from '../shared/errors';
 import {
@@ -332,6 +333,8 @@ export function evaluateBookingEligibility(
     let blockedByAccessWindow: { start: string; end: string } | null = null;
     let blockedByAdvanceDays: number | null = null;
 
+    const tierAdvanceDays = evaluateMemberIdentity(state, memberId).bookingAdvanceDays;
+
     for (const ms of validAtSessionTime) {
       const buckets = state.creditBuckets.filter((b) => b.membershipId === ms.id);
       for (const b of buckets) {
@@ -346,9 +349,13 @@ export function evaluateBookingEligibility(
           continue;
         }
 
-        const advanceLimitMs = nowMs + (ms.policySnapshot.bookingAdvanceDays ?? 14) * 86_400_000;
+        const effectiveAdvanceDays = Math.max(
+          ms.policySnapshot.bookingAdvanceDays ?? 7,
+          tierAdvanceDays,
+        );
+        const advanceLimitMs = nowMs + effectiveAdvanceDays * 86_400_000;
         if (sessionStartMs > advanceLimitMs) {
-          blockedByAdvanceDays = ms.policySnapshot.bookingAdvanceDays ?? 14;
+          blockedByAdvanceDays = effectiveAdvanceDays;
           continue;
         }
 

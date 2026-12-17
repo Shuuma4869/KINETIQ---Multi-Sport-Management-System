@@ -1,5 +1,6 @@
 import { getClassArrivalWindowMinutes } from '../../domains/bookings/specifications';
 import { assertCapability, assertMemberReadScope } from '../../domains/identity/rbac';
+import { syncMemberTierAndCardInDraft } from '../../domains/membership/tierDomain';
 import {
   checkScheduleConflicts,
   computeEffectiveSessionCapacity,
@@ -1208,6 +1209,12 @@ export function updateMemberProfileCmd(
   Object.assign(member, patch);
   member.version += 1;
   if (patch.status && patch.status !== prevStatus) {
+    syncMemberTierAndCardInDraft(
+      draft,
+      memberId,
+      actor?.id ?? 'system',
+      `Account status changed ${prevStatus} -> ${patch.status}`,
+    );
     addAudit(draft, actor, 'MEMBER_STATUS_CHANGED', 'Member', memberId, prevStatus, patch.status);
   }
   ctx.commit(draft);
@@ -1379,6 +1386,14 @@ export function updateAccountStatusCmd(
   if (acc.staffId) {
     const st = draft.staff.find((s) => s.id === acc.staffId);
     if (st) st.status = status;
+  }
+  if (acc.memberId) {
+    syncMemberTierAndCardInDraft(
+      draft,
+      acc.memberId,
+      auth.id,
+      `UserAccount status changed ${prev} -> ${status}`,
+    );
   }
   addAudit(draft, auth, 'ACCOUNT_STATUS_UPDATED', 'UserAccount', acc.id, prev, status);
   ctx.commit(draft);

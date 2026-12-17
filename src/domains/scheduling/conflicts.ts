@@ -119,7 +119,16 @@ export function getOperationalEquipmentForSession(
         intervalsOverlap(session.startTime, sessionEndWithBuffer, t.startTime, t.endTime)
       );
     });
-    return !trialHeldElsewhere;
+    if (trialHeldElsewhere) return false;
+
+    const guestHeldElsewhere = (state.guestPasses ?? []).some((gp) => {
+      if (gp.status !== 'RESERVED' && gp.status !== 'USED') return false;
+      if (!gp.sessionId || gp.sessionId === session.id || gp.allocatedEquipmentId !== item.id) return false;
+      const gpSes = state.sessions.find((s) => s.id === gp.sessionId);
+      if (!gpSes || gpSes.status === 'CANCELLED') return false;
+      return intervalsOverlap(session.startTime, sessionEndWithBuffer, gpSes.startTime, gpSes.endTime);
+    });
+    return !guestHeldElsewhere;
   });
 }
 
@@ -166,7 +175,14 @@ export function computeEffectiveSessionCapacity(
       (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
   ).length;
 
-  const rawRemainingSpots = effectiveCapacity - confirmedBookings - activeHolds - trialAppointmentsCount;
+  const guestPassesCount = (state.guestPasses ?? []).filter(
+    (gp) =>
+      gp.sessionId === session.id &&
+      (gp.status === 'RESERVED' || gp.status === 'USED'),
+  ).length;
+
+  const rawRemainingSpots =
+    effectiveCapacity - confirmedBookings - activeHolds - trialAppointmentsCount - guestPassesCount;
   const remainingSpots = Math.max(0, rawRemainingSpots);
 
   return {

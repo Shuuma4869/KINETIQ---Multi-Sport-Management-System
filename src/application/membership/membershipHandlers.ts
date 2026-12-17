@@ -4,6 +4,11 @@ import {
   releaseReservedCredit,
 } from '../../domains/entitlements/ledger';
 import { assertCapability, assertMemberReadScope } from '../../domains/identity/rbac';
+import {
+  ensureMembershipIdentityHydrated,
+  evaluatePurchaseBenefitDiscount,
+  syncMemberTierAndCardInDraft,
+} from '../../domains/membership/tierDomain';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import { addDaysIso, getVnDateKey, parseMs } from '../../domains/shared/time';
 import {
@@ -129,6 +134,8 @@ export function purchaseMembershipCmd(
     planId: string;
     paymentMethod: PaymentMethod;
     startsAt?: string;
+    offerId?: string;
+    applyTierRenewalPrivilege?: boolean;
     idempotencyKey?: string;
   },
 ): { membership: Membership; invoice: Invoice; payment: PaymentTransaction } {
@@ -145,6 +152,8 @@ export function purchaseMembershipCmd(
     planId: input.planId,
     paymentMethod: input.paymentMethod,
     startsAtMs: normalizedStartsAt,
+    offerId: input.offerId ?? null,
+    applyTierRenewalPrivilege: Boolean(input.applyTierRenewalPrivilege),
   };
 
   const idemRecord = assertOrReplayIdempotency(
@@ -201,7 +210,7 @@ export function purchaseMembershipCmd(
     }
   }
 
-  const draft = cloneState(state);
+  const draft = ensureMembershipIdentityHydrated(cloneState(state));
   const member = draft.members.find((m) => m.id === input.memberId);
   const plan = draft.plans.find((p) => p.id === input.planId);
   if (!member || !plan) throw new KinetiqBusinessError('NOT_FOUND');
@@ -225,6 +234,22 @@ export function purchaseMembershipCmd(
       overrideEn: 'Invalid plan price.',
     });
   }
+
+  const discountEval = evaluatePurchaseBenefitDiscount(draft, {
+    memberId: member.id,
+    planId: plan.id,
+    basePriceVnd: pv.priceVnd,
+    offerId: input.offerId,
+    applyTierRenewalPrivilege: input.applyTierRenewalPrivilege,
+  });
+  if ((input.offerId || input.applyTierRenewalPrivilege) && !discountEval.eligible) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: discountEval.explanationVi,
+      overrideEn: discountEval.explanationEn,
+    });
+  }
+
+  const finalPriceVnd = discountEval.finalAmountVnd;
   const nowIso = draft.demoClockIso;
   const startsAt = input.startsAt ?? nowIso;
   const endsAt = addDaysIso(startsAt, pv.durationDays);
@@ -236,7 +261,12 @@ export function purchaseMembershipCmd(
     memberId: member.id,
     planId: plan.id,
     planVersionId: pv.id,
-    amountVnd: pv.priceVnd,
+    originalAmountVnd: discountEval.originalAmountVnd,
+    discountAmountVnd: discountEval.discountAmountVnd,
+    appliedOfferId: discountEval.appliedOfferId,
+    appliedTierPolicyVersionId: discountEval.appliedPolicyVersionId,
+    memberTierSnapshot: discountEval.memberTierCode,
+    amountVnd: finalPriceVnd,
     status: isPaymentFailed ? 'FAILED' : 'COMPLETED',
     createdByActorId: actor?.id ?? member.id,
     createdAt: nowIso,
@@ -248,14 +278,19 @@ export function purchaseMembershipCmd(
     invoiceNumber: `INV-2026-${String(draft.invoices.length + 1).padStart(4, '0')}`,
     orderId: order.id,
     memberId: member.id,
-    amountVnd: pv.priceVnd,
-    collectedAmountVnd: isPaymentFailed ? 0 : pv.priceVnd,
+    originalAmountVnd: discountEval.originalAmountVnd,
+    discountAmountVnd: discountEval.discountAmountVnd,
+    appliedOfferId: discountEval.appliedOfferId,
+    appliedTierPolicyVersionId: discountEval.appliedPolicyVersionId,
+    memberTierSnapshot: discountEval.memberTierCode,
+    amountVnd: finalPriceVnd,
+    collectedAmountVnd: isPaymentFailed ? 0 : finalPriceVnd,
     refundedAmountVnd: 0,
     status: isPaymentFailed ? 'FAILED' : 'PAID',
     issuedAt: nowIso,
     dueAt: addDaysIso(nowIso, 3),
-    descriptionVi: `Mua gói ${plan.nameVi} (v${pv.versionNumber})`,
-    descriptionEn: `Purchase ${plan.nameEn} (v${pv.versionNumber})`,
+    descriptionVi: `Mua gói ${plan.nameVi} (v${pv.versionNumber})${discountEval.discountAmountVnd > 0 ? ` · Giảm ${discountEval.discountAmountVnd.toLocaleString('vi-VN')}đ` : ''}`,
+    descriptionEn: `Purchase ${plan.nameEn} (v${pv.versionNumber})${discountEval.discountAmountVnd > 0 ? ` · Discount ${discountEval.discountAmountVnd.toLocaleString()} VND` : ''}`,
   };
   draft.invoices.unshift(invoice);
 
@@ -265,7 +300,7 @@ export function purchaseMembershipCmd(
     orderId: order.id,
     memberId: member.id,
     method: input.paymentMethod,
-    amountVnd: pv.priceVnd,
+    amountVnd: finalPriceVnd,
     status: isPaymentFailed ? 'FAILED' : 'SUCCEEDED',
     idempotencyKey: input.idempotencyKey,
     failureReason: isPaymentFailed ? 'SIMULATED_PAYMENT_DECLINED' : undefined,
@@ -281,7 +316,7 @@ export function purchaseMembershipCmd(
     planVersionId: pv.id,
     planNameSnapshotVi: plan.nameVi,
     planNameSnapshotEn: plan.nameEn,
-    pricePaidSnapshotVnd: pv.priceVnd,
+    pricePaidSnapshotVnd: finalPriceVnd,
     policySnapshot: pv.policy,
     status: isPaymentFailed ? 'PENDING_PAYMENT' : isScheduled ? 'SCHEDULED' : 'ACTIVE',
     purchasedAt: nowIso,
@@ -367,6 +402,37 @@ export function purchaseMembershipCmd(
     tertiaryId: payment.id,
   });
 
+  // Record redeemed offer / tier discount usage & synchronize member tier + digital card
+  if (discountEval.discountAmountVnd > 0) {
+    if (discountEval.appliedOfferId) {
+      const redeemedOffer = draft.promotionalOffers?.find((o) => o.id === discountEval.appliedOfferId);
+      if (redeemedOffer) redeemedOffer.totalRedeemedCount += 1;
+    }
+    draft.benefitUsages?.unshift({
+      id: uid('busg'),
+      memberId: member.id,
+      tierCode: discountEval.memberTierCode ?? 'CORE',
+      benefitKind: discountEval.appliedOfferId ? 'PROMO_OFFER' : 'TIER_DISCOUNT',
+      policyVersionId: discountEval.appliedPolicyVersionId,
+      offerId: discountEval.appliedOfferId,
+      orderId: order.id,
+      invoiceId: invoice.id,
+      originalAmountVnd: discountEval.originalAmountVnd,
+      discountAmountVnd: discountEval.discountAmountVnd,
+      finalAmountVnd: discountEval.finalAmountVnd,
+      summaryVi: discountEval.explanationVi,
+      summaryEn: discountEval.explanationEn,
+      usedAt: nowIso,
+    });
+  }
+
+  const tierSync = syncMemberTierAndCardInDraft(
+    draft,
+    member.id,
+    actor?.id ?? member.id,
+    `Activated ${plan.code} v${pv.versionNumber}`,
+  );
+
   const memberAccId = findMemberAccountId(draft, member.id);
   addNotification(draft, {
     recipientActorId: memberAccId,
@@ -377,6 +443,21 @@ export function purchaseMembershipCmd(
     bodyEn: `${plan.nameEn} (v${pv.versionNumber}) is active until ${getVnDateKey(endsAt)}.`,
     linkTo: `/member/memberships/${membership.id}`,
   });
+  if (tierSync.cardIssuedOrUpgraded && tierSync.newTierCode) {
+    addNotification(draft, {
+      recipientActorId: memberAccId,
+      category: 'MEMBERSHIP',
+      titleVi: tierSync.previousTierCode
+        ? `Nâng hạng thẻ ${tierSync.previousTierCode} → ${tierSync.newTierCode}`
+        : `Phát hành thẻ hạng ${tierSync.newTierCode}`,
+      titleEn: tierSync.previousTierCode
+        ? `Tier Upgraded: ${tierSync.previousTierCode} → ${tierSync.newTierCode}`
+        : `${tierSync.newTierCode} Membership Card Issued`,
+      bodyVi: `Thẻ hội viên kỹ thuật số hạng ${tierSync.newTierCode} đã sẵn sàng trong KINETIQ Card Studio.`,
+      bodyEn: `Your ${tierSync.newTierCode} digital metal card is ready in KINETIQ Card Studio.`,
+      linkTo: '/member/collection',
+    });
+  }
   addAudit(
     draft,
     actor,
@@ -491,6 +572,7 @@ export function freezeMembershipCmd(
   };
   draft.freezeRequests.unshift(freq);
 
+  syncMemberTierAndCardInDraft(draft, ms.memberId, auth.id, `Membership frozen: ${reason.trim()}`);
   addAudit(draft, auth, 'MEMBERSHIP_FROZEN', 'Membership', ms.id, 'ACTIVE', 'FROZEN', reason);
   ctx.commit(draft);
   return { membership: ms, affectedBookingIds: affectedIds };
@@ -542,6 +624,7 @@ export function resumeMembershipCmd(
     openFreeze.resumedAt = draft.demoClockIso;
   }
 
+  syncMemberTierAndCardInDraft(draft, ms.memberId, auth.id, 'Membership resumed from freeze');
   addAudit(
     draft,
     auth,

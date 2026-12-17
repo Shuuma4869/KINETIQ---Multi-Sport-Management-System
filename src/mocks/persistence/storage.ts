@@ -1,3 +1,4 @@
+import { ensureMembershipIdentityHydrated } from '../../domains/membership/tierDomain';
 import { isValidIso } from '../../domains/shared/time';
 import { KinetiqDatabaseState, PersistenceStatus } from '../../domains/shared/types';
 import { CURRENT_SCHEMA_VERSION, createSeedDatabase } from '../fixtures/seedData';
@@ -107,7 +108,10 @@ export function validateSnapshotState(candidate: unknown): {
       return { valid: false, reason: `Negative credit balance on bucket ${bkt.id}` };
     }
   }
-  return { valid: true, state: candidate as KinetiqDatabaseState };
+  return {
+    valid: true,
+    state: ensureMembershipIdentityHydrated(candidate as KinetiqDatabaseState),
+  };
 }
 
 export function isValidSnapshot(candidate: unknown): candidate is KinetiqDatabaseState {

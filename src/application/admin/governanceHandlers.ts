@@ -1,5 +1,6 @@
 import { expireBucketCredits, releaseReservedCredit } from '../../domains/entitlements/ledger';
 import { assertCapability } from '../../domains/identity/rbac';
+import { syncMemberTierAndCardInDraft } from '../../domains/membership/tierDomain';
 import {
   evaluateClosureImpact,
   evaluateOperatingHoursImpact,
@@ -188,6 +189,7 @@ export function processRefundCmd(
         );
       ms.status = 'TERMINATED';
       ms.version += 1;
+      syncMemberTierAndCardInDraft(draft, ms.memberId, auth.id, `Contract terminated on full refund ${refund.id}`);
     }
   } else {
     payment.status = 'PARTIALLY_REFUNDED';
@@ -638,6 +640,7 @@ export function advanceDemoClockCmd(
   for (const ms of draft.memberships) {
     if (ms.status === 'SCHEDULED' && parseMs(ms.startsAt) <= nowMs && nowMs <= parseMs(ms.endsAt)) {
       ms.status = 'ACTIVE';
+      syncMemberTierAndCardInDraft(draft, ms.memberId, auth.id, 'Scheduled contract auto-activated');
       addAudit(draft, auth, 'MEMBERSHIP_AUTO_ACTIVATED', 'Membership', ms.id, 'SCHEDULED', 'ACTIVE');
     }
     if ((ms.status === 'ACTIVE' || ms.status === 'SCHEDULED') && parseMs(ms.endsAt) < nowMs) {
@@ -674,6 +677,7 @@ export function advanceDemoClockCmd(
             transactions: draft.entitlementTransactions,
           }),
         );
+      syncMemberTierAndCardInDraft(draft, ms.memberId, auth.id, 'Contract elapsed past endsAt');
       addAudit(draft, auth, 'MEMBERSHIP_AUTO_EXPIRED', 'Membership', ms.id, prevMsStatus, 'EXPIRED');
     }
   }

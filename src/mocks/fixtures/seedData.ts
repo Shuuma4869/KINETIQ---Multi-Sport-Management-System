@@ -1,3 +1,4 @@
+import { ensureMembershipIdentityHydrated } from '../../domains/membership/tierDomain';
 import {
   addDaysIso,
   addMinutesIso,
@@ -1956,7 +1957,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     },
   ];
 
-  return {
+  return ensureMembershipIdentityHydrated({
     schemaVersion: CURRENT_SCHEMA_VERSION,
     demoClockIso: nowIso,
     activeScenarioId: null,
@@ -2013,5 +2014,5 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     notifications,
     auditLogs,
     commandRecords: [],
-  };
+  });
 }

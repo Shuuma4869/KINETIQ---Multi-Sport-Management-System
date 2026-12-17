@@ -471,14 +471,42 @@ export function checkInMemberCmd(
   const auth = assertCapability(actor, 'CHECK_IN_FACILITY');
   const draft = cloneState(ctx.getState());
   const key = input.memberIdOrQr.trim().toLowerCase();
+  const matchedCard = (draft.membershipCards ?? []).find(
+    (c) => c.cardNumber.toLowerCase() === key,
+  );
+  if (matchedCard) {
+    if (matchedCard.status === 'REPLACED' || matchedCard.status === 'REVOKED' || matchedCard.status === 'SUSPENDED') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: `Thẻ định danh ${matchedCard.cardNumber} hiện không hợp lệ (${matchedCard.status}). Vui lòng xuất trình thẻ mới hoặc kiểm tra tại quầy.`,
+        overrideEn: `Membership card ${matchedCard.cardNumber} is ${matchedCard.status} and cannot be used for entry.`,
+      });
+    }
+  }
+
   const member = draft.members.find(
     (m) =>
+      m.id === matchedCard?.memberId ||
       m.id.toLowerCase() === key ||
       m.memberCode.toLowerCase() === key ||
       m.qrToken.toLowerCase() === key ||
       m.phone === input.memberIdOrQr.trim(),
   );
   if (!member) throw new KinetiqBusinessError('NOT_FOUND');
+
+  // Block QR/card gate scan if the member's primary active card has been suspended or revoked
+  const primaryCard = (draft.membershipCards ?? []).find(
+    (c) => c.memberId === member.id && c.status !== 'REPLACED',
+  );
+  if (
+    input.method === 'QR_SCAN' &&
+    primaryCard &&
+    (primaryCard.status === 'SUSPENDED' || primaryCard.status === 'REVOKED')
+  ) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: `Thẻ hội viên ${primaryCard.cardNumber} đang ở trạng thái ${primaryCard.status}, tạm ngưng quét QR vào cổng.`,
+      overrideEn: `Primary card ${primaryCard.cardNumber} is ${primaryCard.status}; QR gate access denied.`,
+    });
+  }
 
   const activeVisit = draft.visits.find(
     (v) => v.memberId === member.id && v.status === 'IN_FACILITY',
