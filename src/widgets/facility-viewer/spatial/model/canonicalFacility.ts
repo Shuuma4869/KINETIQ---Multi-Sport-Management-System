@@ -125,6 +125,8 @@ export interface SpatialFixtureNode {
 
 export type CanonicalCameraPresetKey =
   | 'OVERVIEW'
+  | 'ISOMETRIC'
+  | 'TOP_DOWN'
   | 'GYM'
   | 'YOGA'
   | 'PILATES'
@@ -537,38 +539,52 @@ export function buildCanonicalSpatialFacility(
     OVERVIEW: {
       key: 'OVERVIEW',
       labelVi: 'Toàn cảnh',
-      labelEn: 'Overview',
-      position: [17.5, 17.5, 22.5],
-      target: [bounds.centerX + 0.4, 0.4, bounds.centerZ + 0.6],
+      labelEn: 'Dollhouse',
+      position: [13.8, 13.6, 17.6],
+      target: [bounds.centerX + 0.3, 0.55, bounds.centerZ + 0.5],
+    },
+    ISOMETRIC: {
+      key: 'ISOMETRIC',
+      labelVi: 'Góc chéo',
+      labelEn: 'Isometric',
+      position: [-19.5, 14.8, 17.5],
+      target: [bounds.centerX + 0.2, 0.5, bounds.centerZ + 0.4],
+    },
+    TOP_DOWN: {
+      key: 'TOP_DOWN',
+      labelVi: 'Mặt bằng',
+      labelEn: 'Top-Down',
+      position: [bounds.centerX, 27.5, bounds.centerZ + 0.01],
+      target: [bounds.centerX, 0.0, bounds.centerZ],
     },
     RECEPTION: {
       key: 'RECEPTION',
       labelVi: 'Lễ tân & QR',
       labelEn: 'Reception',
-      position: [-11.8, 5.2, -16.2],
-      target: [-4.5, 0.9, -10.0],
+      position: [-10.8, 4.8, -15.4],
+      target: [-4.4, 0.9, -9.9],
     },
     GYM: {
       key: 'GYM',
       labelVi: 'Gym',
       labelEn: 'Gym',
-      position: [(gymZ?.centerX ?? -7.5) + 8.5, 8.8, (gymZ?.centerZ ?? -4) + 10.2],
-      target: [gymZ?.centerX ?? -7.5, 0.6, gymZ?.centerZ ?? -4],
+      position: [(gymZ?.centerX ?? -7.5) + 7.2, 7.6, (gymZ?.centerZ ?? -4) + 8.8],
+      target: [gymZ?.centerX ?? -7.5, 0.65, gymZ?.centerZ ?? -4],
       areaId: 'area_gym',
     },
     YOGA: {
       key: 'YOGA',
       labelVi: 'Yoga',
       labelEn: 'Yoga',
-      position: [(yogaZ?.centerX ?? 4) - 6.8, 7.6, (yogaZ?.centerZ ?? -5.5) + 8.8],
-      target: [yogaZ?.centerX ?? 4, 0.3, yogaZ?.centerZ ?? -5.5],
+      position: [(yogaZ?.centerX ?? 4) - 5.8, 6.6, (yogaZ?.centerZ ?? -5.5) + 7.4],
+      target: [yogaZ?.centerX ?? 4, 0.35, yogaZ?.centerZ ?? -5.5],
       areaId: 'area_yoga',
     },
     PILATES: {
       key: 'PILATES',
       labelVi: 'Pilates',
       labelEn: 'Pilates',
-      position: [(pilatesZ?.centerX ?? 4) + 7.2, 8.2, (pilatesZ?.centerZ ?? 3) + 9.4],
+      position: [(pilatesZ?.centerX ?? 4) + 6.2, 7.0, (pilatesZ?.centerZ ?? 3) + 8.0],
       target: [pilatesZ?.centerX ?? 4, 0.45, pilatesZ?.centerZ ?? 3],
       areaId: 'area_pilates',
     },
@@ -576,7 +592,7 @@ export function buildCanonicalSpatialFacility(
       key: 'DANCE',
       labelVi: 'Dance',
       labelEn: 'Dance',
-      position: [(danceZ?.centerX ?? -8.5) + 6.4, 7.8, (danceZ?.centerZ ?? 5) + 9.6],
+      position: [(danceZ?.centerX ?? -8.5) + 5.6, 6.8, (danceZ?.centerZ ?? 5) + 8.2],
       target: [danceZ?.centerX ?? -8.5, 0.45, danceZ?.centerZ ?? 5],
       areaId: 'area_dance',
     },
@@ -584,7 +600,7 @@ export function buildCanonicalSpatialFacility(
       key: 'PT',
       labelVi: 'PT',
       labelEn: 'PT',
-      position: [(ptZ?.centerX ?? -2.2) + 5.2, 7.4, (ptZ?.centerZ ?? 5) + 9.2],
+      position: [(ptZ?.centerX ?? -2.2) + 4.5, 6.4, (ptZ?.centerZ ?? 5) + 7.8],
       target: [ptZ?.centerX ?? -2.2, 0.6, ptZ?.centerZ ?? 5],
       areaId: 'area_pt',
     },

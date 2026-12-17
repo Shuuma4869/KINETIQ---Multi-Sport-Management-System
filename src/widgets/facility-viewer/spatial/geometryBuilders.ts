@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { EquipmentItem, TrainingArea } from '../../../domains/shared/types';
 import { createSpatialPbrMaterialBank, SpatialPbrMaterialBank } from './materials/pbrMaterials';
 import {
@@ -37,25 +38,85 @@ function createBrandPlaqueTexture(): THREE.CanvasTexture | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  ctx.fillStyle = '#17181C';
+  ctx.fillStyle = '#14161B';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   ctx.fillStyle = '#FFD43B';
-  ctx.fillRect(28, 34, 12, 60);
+  ctx.fillRect(28, 30, 10, 68);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 52px Inter, Segoe UI, sans-serif';
+  ctx.font = '800 50px Inter, Segoe UI, sans-serif';
   ctx.textBaseline = 'middle';
-  ctx.fillText('KINETIQ', 58, 56);
+  ctx.fillText('KINETIQ', 54, 54);
 
-  ctx.fillStyle = '#A8ADB8';
-  ctx.font = '600 18px Inter, Segoe UI, sans-serif';
-  ctx.fillText('MULTI-SPORT STUDIO · FLAGSHIP', 60, 96);
+  ctx.fillStyle = '#C6A15B';
+  ctx.font = '700 17px Inter, Segoe UI, sans-serif';
+  ctx.fillText('ARCHITECTURAL ATHLETIC CLUB · FLAGSHIP', 56, 94);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+/**
+ * Normalizes a BufferGeometry to non-indexed { position, normal, uv } in world coordinates
+ * so heterogeneous primitives (Box, Cylinder, Tube, Torus, Plane, Icosahedron) merge cleanly
+ * into 1 draw call per PBR material via mergeGeometries().
+ */
+class StaticMaterialBatcher {
+  private buckets = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; castShadow: boolean; receiveShadow: boolean }>();
+
+  public add(
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    worldMatrix: THREE.Matrix4,
+    castShadow = false,
+    receiveShadow = true,
+  ) {
+    const nonIdx = geo.index ? geo.toNonIndexed() : geo.clone();
+    nonIdx.applyMatrix4(worldMatrix);
+
+    // Strip any extra attributes beyond position, normal, uv for strict mergeGeometries parity
+    for (const attrName of Object.keys(nonIdx.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+        nonIdx.deleteAttribute(attrName);
+      }
+    }
+    if (!nonIdx.attributes.normal) {
+      nonIdx.computeVertexNormals();
+    }
+    if (!nonIdx.attributes.uv) {
+      const count = nonIdx.attributes.position.count;
+      nonIdx.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+
+    let bucket = this.buckets.get(mat);
+    if (!bucket) {
+      bucket = { geos: [], castShadow, receiveShadow };
+      this.buckets.set(mat, bucket);
+    }
+    if (castShadow) bucket.castShadow = true;
+    if (receiveShadow) bucket.receiveShadow = true;
+    bucket.geos.push(nonIdx);
+  }
+
+  public flushToScene(scene: THREE.Scene, trackedGeos: THREE.BufferGeometry[]) {
+    this.buckets.forEach(({ geos, castShadow, receiveShadow }, mat) => {
+      if (geos.length === 0) return;
+      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+      if (geos.length > 1) {
+        geos.forEach((g) => g.dispose());
+      }
+      if (!merged) return;
+      trackedGeos.push(merged);
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      scene.add(mesh);
+    });
+    this.buckets.clear();
+  }
 }
 
 export function buildArchitecturalFacility(
@@ -77,8 +138,15 @@ export function buildArchitecturalFacility(
   const stripeMats: THREE.ShaderMaterial[] = [];
 
   const mb = createSpatialPbrMaterialBank();
+  const batcher = new StaticMaterialBatcher();
+  const tmpGeosToDispose: THREE.BufferGeometry[] = [];
+
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geometries.push(g);
+    return g;
+  };
+  const tempGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    tmpGeosToDispose.push(g);
     return g;
   };
   const trackMat = <T extends THREE.Material>(m: T): T => {
@@ -86,25 +154,79 @@ export function buildArchitecturalFacility(
     return m;
   };
 
-  // 1. Canonical Primary Architectural Slab & Recessed Bevel Plinth
+  const composeM4 = (
+    px: number,
+    py: number,
+    pz: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    sx = 1,
+    sy = 1,
+    sz = 1,
+  ) => {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz));
+    m.compose(new THREE.Vector3(px, py, pz), q, new THREE.Vector3(sx, sy, sz));
+    return m;
+  };
+
+  const addLocalPart = (
+    parentMatrix: THREE.Matrix4,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    px: number,
+    py: number,
+    pz: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    castShadow = !isSoftwareGl,
+  ) => {
+    const localM = composeM4(px, py, pz, rx, ry, rz);
+    const worldM = new THREE.Matrix4().multiplyMatrices(parentMatrix, localM);
+    batcher.add(geo, mat, worldM, castShadow, true);
+  };
+
+  const shadowQuadGeo = tempGeo(new THREE.PlaneGeometry(1, 1));
+  shadowQuadGeo.rotateX(-Math.PI / 2);
+  const addContactShadow = (x: number, y: number, z: number, w: number, d: number, rotY = 0) => {
+    batcher.add(shadowQuadGeo, mb.contactShadow, composeM4(x, y, z, 0, rotY, 0, w, 1, d), false, false);
+  };
+
+  // 1. Canonical Architectural Dollhouse Slab, Stepped Plinth & Entrance Steps
   const { bounds } = canonical;
-  const plinthGeo = trackGeo(new THREE.BoxGeometry(bounds.width, 0.36, bounds.depth));
-  const plinthMesh = new THREE.Mesh(plinthGeo, mb.plinthConcrete);
-  plinthMesh.position.set(bounds.centerX, -0.18, bounds.centerZ);
-  plinthMesh.receiveShadow = true;
-  scene.add(plinthMesh);
+  batcher.add(
+    tempGeo(new THREE.BoxGeometry(bounds.width, 0.36, bounds.depth)),
+    mb.plinthConcrete,
+    composeM4(bounds.centerX, -0.18, bounds.centerZ),
+    false,
+    true,
+  );
+  batcher.add(
+    tempGeo(new THREE.BoxGeometry(bounds.width + 0.56, 0.14, bounds.depth + 0.56)),
+    mb.architectureWall,
+    composeM4(bounds.centerX, -0.35, bounds.centerZ),
+    false,
+    false,
+  );
+  // North entrance architectural welcome step & brass trim
+  batcher.add(
+    tempGeo(new THREE.BoxGeometry(4.2, 0.12, 1.1)),
+    mb.stoneReception,
+    composeM4(-0.6, -0.06, -11.95),
+    false,
+    true,
+  );
+  batcher.add(
+    tempGeo(new THREE.BoxGeometry(4.24, 0.03, 0.08)),
+    mb.solarBrass,
+    composeM4(-0.6, 0.005, -12.48),
+    false,
+    false,
+  );
 
-  const apronGeo = trackGeo(new THREE.BoxGeometry(bounds.width + 0.6, 0.14, bounds.depth + 0.6));
-  const apronMesh = new THREE.Mesh(apronGeo, mb.architectureWall);
-  apronMesh.position.set(bounds.centerX, -0.34, bounds.centerZ);
-  scene.add(apronMesh);
-
-  // Subtle exterior grid alignment reference
-  const grid = new THREE.GridHelper(32, 32, '#CFD4DF', '#E5E7EE');
-  grid.position.set(bounds.centerX, 0.004, bounds.centerZ);
-  scene.add(grid);
-
-  // 2. Canonical Walls, Glazed Partitions with Mullions & Shuffle Mirror Wall
+  // 2. Canonical Architectural Walls (Gallery Interior Cladding + Baseboards + Coping + Mullions + Mirrors)
   const buildWallSegment = (wall: SpatialWallSegment) => {
     const dx = wall.x2 - wall.x1;
     const dz = wall.z2 - wall.z1;
@@ -113,89 +235,147 @@ export function buildArchitecturalFacility(
     const midX = (wall.x1 + wall.x2) / 2;
     const midZ = (wall.z1 + wall.z2) / 2;
     const angle = Math.atan2(dz, dx);
+    const parentM = composeM4(midX, 0, midZ, 0, -angle, 0);
 
-    const group = new THREE.Group();
-    group.position.set(midX, 0, midZ);
-    group.rotation.y = -angle;
+    // Soft architectural floor contact shadow along wall base
+    addContactShadow(midX, 0.008, midZ, len + 0.35, wall.thickness + 0.52, -angle);
 
     if (wall.kind === 'GLAZED_PARTITION') {
-      // Base anodized curb
-      const curbGeo = trackGeo(new THREE.BoxGeometry(len, 0.14, wall.thickness + 0.04));
-      const curb = new THREE.Mesh(curbGeo, mb.graphiteSteel);
-      curb.position.y = 0.07;
-      group.add(curb);
+      addLocalPart(parentM, tempGeo(new THREE.BoxGeometry(len, 0.14, wall.thickness + 0.04)), mb.graphiteSteel, 0, 0.07, 0, 0, 0, 0, false);
+      addLocalPart(
+        parentM,
+        tempGeo(new THREE.BoxGeometry(len, wall.height - 0.2, 0.028)),
+        mb.glazedGlass,
+        0,
+        0.14 + (wall.height - 0.2) / 2,
+        0,
+        0,
+        0,
+        0,
+        false,
+      );
+      // Frosted acoustic privacy band across mid-glass
+      if (wall.height > 1.8) {
+        addLocalPart(
+          parentM,
+          tempGeo(new THREE.BoxGeometry(len - 0.06, 0.42, 0.034)),
+          mb.frostedGlass,
+          0,
+          1.12,
+          0,
+          0,
+          0,
+          0,
+          false,
+        );
+      }
+      addLocalPart(parentM, tempGeo(new THREE.BoxGeometry(len, 0.08, wall.thickness + 0.05)), mb.graphiteSteel, 0, wall.height, 0, 0, 0, 0, false);
 
-      // Clear acoustic glazing pane
-      const glassGeo = trackGeo(new THREE.BoxGeometry(len, wall.height - 0.18, 0.035));
-      const glass = new THREE.Mesh(glassGeo, mb.glazedGlass);
-      glass.position.y = 0.14 + (wall.height - 0.18) / 2;
-      group.add(glass);
-
-      // Top transom channel + steel mullions every ~2.2m
-      const topRailGeo = trackGeo(new THREE.BoxGeometry(len, 0.07, wall.thickness + 0.04));
-      const topRail = new THREE.Mesh(topRailGeo, mb.graphiteSteel);
-      topRail.position.y = wall.height;
-      group.add(topRail);
-
-      const postCount = Math.max(2, Math.round(len / 2.2) + 1);
-      const mullionGeo = trackGeo(new THREE.BoxGeometry(0.06, wall.height + 0.02, 0.07));
+      const postCount = Math.max(2, Math.round(len / 1.9) + 1);
+      const mullionGeo = tempGeo(new THREE.BoxGeometry(0.055, wall.height + 0.02, 0.075));
       for (let i = 0; i < postCount; i += 1) {
         const px = -len / 2 + (len * i) / (postCount - 1);
-        const post = new THREE.Mesh(mullionGeo, mb.graphiteSteel);
-        post.position.set(px, wall.height / 2, 0);
-        group.add(post);
+        addLocalPart(parentM, mullionGeo, mb.graphiteSteel, px, wall.height / 2, 0, 0, 0, 0, false);
       }
     } else if (wall.kind === 'MIRROR_WALL') {
-      const backingGeo = trackGeo(new THREE.BoxGeometry(len, wall.height, wall.thickness));
-      const backing = new THREE.Mesh(backingGeo, mb.architectureWall);
-      backing.position.y = wall.height / 2;
-      backing.castShadow = !isSoftwareGl;
-      group.add(backing);
-
-      const mirrorGeo = trackGeo(new THREE.BoxGeometry(len - 0.3, wall.height - 0.42, 0.03));
-      const mirror = new THREE.Mesh(mirrorGeo, mb.studioMirror);
-      mirror.position.set(0, wall.height / 2 + 0.06, -wall.thickness / 2 - 0.015);
-      group.add(mirror);
+      addLocalPart(parentM, tempGeo(new THREE.BoxGeometry(len, wall.height, wall.thickness)), mb.architectureWall, 0, wall.height / 2, 0);
+      addLocalPart(
+        parentM,
+        tempGeo(new THREE.BoxGeometry(len - 0.26, wall.height - 0.36, 0.03)),
+        mb.studioMirror,
+        0,
+        wall.height / 2 + 0.05,
+        -wall.thickness / 2 - 0.016,
+        0,
+        0,
+        0,
+        false,
+      );
+      // Warm LED halo strip above Dance Mirror + Brushed Brass Warmup Barre
+      addLocalPart(
+        parentM,
+        tempGeo(new THREE.BoxGeometry(len - 0.32, 0.045, 0.04)),
+        mb.warmLightEmissive,
+        0,
+        wall.height - 0.14,
+        -wall.thickness / 2 - 0.025,
+        0,
+        0,
+        0,
+        false,
+      );
+      const barreGeo = tempGeo(new THREE.CylinderGeometry(0.024, 0.024, len - 0.6, 10));
+      barreGeo.rotateZ(Math.PI / 2);
+      addLocalPart(parentM, barreGeo, mb.solarBrass, 0, 0.98, -wall.thickness / 2 - 0.14, 0, 0, 0, false);
     } else {
-      const wallGeo = trackGeo(new THREE.BoxGeometry(len, wall.height, wall.thickness));
-      const wallMesh = new THREE.Mesh(wallGeo, mb.architectureWall);
-      wallMesh.position.y = wall.height / 2;
-      wallMesh.castShadow = !isSoftwareGl;
-      wallMesh.receiveShadow = true;
-      group.add(wallMesh);
-
-      // Subtle architectural concrete/graphite coping cap
-      const capGeo = trackGeo(new THREE.BoxGeometry(len + 0.04, 0.07, wall.thickness + 0.06));
-      const cap = new THREE.Mesh(capGeo, mb.graphiteSteel);
-      cap.position.y = wall.height + 0.035;
-      group.add(cap);
+      // Structural wall core + warm gallery interior plaster face + oak skirting + graphite top coping
+      addLocalPart(parentM, tempGeo(new THREE.BoxGeometry(len, wall.height, wall.thickness)), mb.architectureWall, 0, wall.height / 2, 0);
+      if (wall.height >= 1.2) {
+        addLocalPart(
+          parentM,
+          tempGeo(new THREE.BoxGeometry(len - 0.06, wall.height - 0.14, wall.thickness + 0.016)),
+          mb.galleryPlaster,
+          0,
+          wall.height / 2 + 0.02,
+          0,
+          0,
+          0,
+          0,
+          false,
+        );
+        // Oak timber baseboard skirting
+        addLocalPart(
+          parentM,
+          tempGeo(new THREE.BoxGeometry(len - 0.04, 0.11, wall.thickness + 0.032)),
+          mb.europeanOak,
+          0,
+          0.055,
+          0,
+          0,
+          0,
+          0,
+          false,
+        );
+      }
+      addLocalPart(
+        parentM,
+        tempGeo(new THREE.BoxGeometry(len + 0.05, 0.075, wall.thickness + 0.065)),
+        mb.graphiteSteel,
+        0,
+        wall.height + 0.036,
+        0,
+        0,
+        0,
+        0,
+        false,
+      );
     }
-
-    scene.add(group);
   };
 
   canonical.walls.forEach(buildWallSegment);
 
-  // Subtle brass floor threshold plates on doorway openings
-  const thresholdGeo = trackGeo(new THREE.BoxGeometry(1, 0.016, 0.24));
+  // Architectural Doorway Portals (Steel jambs + Brass threshold plates)
   canonical.openings.forEach((op) => {
     const dx = op.x2 - op.x1;
     const dz = op.z2 - op.z1;
     const len = Math.hypot(dx, dz);
-    const mesh = new THREE.Mesh(thresholdGeo, mb.solarBrass);
-    mesh.scale.x = len;
-    mesh.position.set((op.x1 + op.x2) / 2, 0.012, (op.z1 + op.z2) / 2);
-    mesh.rotation.y = -Math.atan2(dz, dx);
-    scene.add(mesh);
+    const angle = Math.atan2(dz, dx);
+    const m = composeM4((op.x1 + op.x2) / 2, 0, (op.z1 + op.z2) / 2, 0, -angle, 0);
+
+    addLocalPart(m, tempGeo(new THREE.BoxGeometry(len, 0.018, 0.28)), mb.solarBrass, 0, 0.01, 0, 0, 0, 0, false);
+    // Portal side jambs
+    [-len / 2, len / 2].forEach((jx) => {
+      addLocalPart(m, tempGeo(new THREE.BoxGeometry(0.08, 2.22, 0.18)), mb.graphiteSteel, jx, 1.11, 0, 0, 0, 0, false);
+    });
+    addLocalPart(m, tempGeo(new THREE.BoxGeometry(len + 0.16, 0.08, 0.2)), mb.graphiteSteel, 0, 2.24, 0, 0, 0, 0, false);
   });
 
-  // 3. Training Zones (Architectural Floor Texture + Interactive Hit Pad + GLSL Data & Selection Layers)
+  // 3. Training Zones (Textured PBR Pad + GLSL Operational Layer + Selection Rim Layer)
   const areaById = new Map(areas.map((a) => [a.id, a]));
   canonical.zones.forEach((zone) => {
     const domainArea = areaById.get(zone.areaId);
     if (!domainArea) return;
 
-    // Distinct architectural base pad per zone (with real PBR texture underneath overlay!)
     const padMat =
       zone.floorMaterial === 'OAK_WARM' || zone.floorMaterial === 'SPRUNG_OAK'
         ? mb.europeanOak
@@ -211,7 +391,6 @@ export function buildArchitecturalFacility(
     scene.add(pad);
     interactiveMeshes.push(pad);
 
-    // GLSL Data Overlay Surface (smoothly blends from architectural tint to telemetry tint)
     const overlayGeo = trackGeo(new THREE.PlaneGeometry(zone.width - 0.14, zone.depth - 0.14));
     overlayGeo.rotateX(-Math.PI / 2);
     const surfaceShader = createZoneOverlayShaderMaterial(zone.baseColorHex);
@@ -219,10 +398,9 @@ export function buildArchitecturalFacility(
     areaSurfaceMats.set(zone.areaId, surfaceShader);
 
     const overlayMesh = new THREE.Mesh(overlayGeo, surfaceShader);
-    overlayMesh.position.set(zone.centerX, 0.085, zone.centerZ);
+    overlayMesh.position.set(zone.centerX, 0.086, zone.centerZ);
     scene.add(overlayMesh);
 
-    // GLSL Selection Perimeter Rim (never covers operational data surface)
     const rimGeo = trackGeo(new THREE.PlaneGeometry(zone.width + 0.08, zone.depth + 0.08));
     rimGeo.rotateX(-Math.PI / 2);
     const rimShader = createSelectionRimShaderMaterial();
@@ -230,11 +408,11 @@ export function buildArchitecturalFacility(
     areaRimMats.set(zone.areaId, rimShader);
 
     const rimMesh = new THREE.Mesh(rimGeo, rimShader);
-    rimMesh.position.set(zone.centerX, 0.095, zone.centerZ);
+    rimMesh.position.set(zone.centerX, 0.096, zone.centerZ);
     scene.add(rimMesh);
   });
 
-  // 4. Non-bookable Architectural Fixtures (Reception, QR Turnstiles, Branding, Plants, Props)
+  // 4. Non-Bookable Architectural Fixtures & Studio Interiors
   const plaqueTex = createBrandPlaqueTexture();
   if (plaqueTex) textures.push(plaqueTex);
   const plaqueMat = plaqueTex
@@ -242,230 +420,215 @@ export function buildArchitecturalFacility(
     : mb.architectureWall;
 
   const buildFixture = (fx: SpatialFixtureNode) => {
-    const g = new THREE.Group();
-    g.position.set(fx.x, 0, fx.z);
-    g.rotation.y = fx.rotY;
+    const fm = composeM4(fx.x, 0, fx.z, 0, fx.rotY, 0);
+    addContactShadow(fx.x, 0.088, fx.z, fx.width + 0.45, fx.depth + 0.45, fx.rotY);
 
     if (fx.kind === 'RECEPTION_DESK') {
-      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fx.width, 0.96, fx.depth - 0.1)), mb.stoneReception);
-      base.position.y = 0.48;
-      base.castShadow = !isSoftwareGl;
-      g.add(base);
-
-      const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fx.width + 0.16, 0.08, fx.depth + 0.06)), mb.europeanOak);
-      top.position.y = 1.0;
-      g.add(top);
-
-      // Warm under-counter LED cove
-      const cove = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fx.width - 0.3, 0.05, 0.06)), mb.solarBrass);
-      cove.position.set(0, 0.92, -fx.depth / 2 + 0.02);
-      g.add(cove);
-    } else if (fx.kind === 'BRAND_WALL') {
-      const backing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fx.width, fx.height, fx.depth)), mb.architectureWall);
-      backing.position.y = fx.height / 2;
-      g.add(backing);
-
-      // Architectural wooden slats flanking brand emblem
-      for (let sx = -fx.width / 2 + 0.2; sx <= fx.width / 2 - 0.2; sx += 0.28) {
-        if (Math.abs(sx) < 1.35) continue;
-        const slat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, fx.height - 0.25, 0.06)), mb.europeanOak);
-        slat.position.set(sx, fx.height / 2, -fx.depth / 2 - 0.03);
-        g.add(slat);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width, 0.94, fx.depth - 0.12)), mb.stoneReception, 0, 0.49, 0);
+      // Fluted oak front slats across counter facade
+      for (let sx = -fx.width / 2 + 0.22; sx <= fx.width / 2 - 0.22; sx += 0.22) {
+        addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.06, 0.82, 0.04)), mb.europeanOak, sx, 0.48, -fx.depth / 2 + 0.04, 0, 0, 0, false);
       }
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width + 0.18, 0.09, fx.depth + 0.08)), mb.europeanOak, 0, 1.01, 0);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width - 0.24, 0.045, 0.06)), mb.warmLightEmissive, 0, 0.1, -fx.depth / 2 + 0.03, 0, 0, 0, false);
 
-      const plaque = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.5, 0.65)), plaqueMat);
-      plaque.position.set(0, 1.48, -fx.depth / 2 - 0.02);
+      // Dual ultra-slim POS / check-in terminals on desk
+      [-1.4, 1.4].forEach((mx) => {
+        addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.12, 0.18, 0.08)), mb.brushedChrome, mx, 1.13, -0.05, 0, 0, 0, false);
+        addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.54, 0.34, 0.03)), mb.graphiteSteel, mx, 1.28, -0.08, 0.18, 0, 0, false);
+      });
+    } else if (fx.kind === 'BRAND_WALL') {
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width, fx.height, fx.depth)), mb.architectureWall, 0, fx.height / 2, 0);
+      for (let sx = -fx.width / 2 + 0.18; sx <= fx.width / 2 - 0.18; sx += 0.24) {
+        if (Math.abs(sx) < 1.38) continue;
+        addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.075, fx.height - 0.2, 0.06)), mb.europeanOak, sx, fx.height / 2, -fx.depth / 2 - 0.03, 0, 0, 0, false);
+      }
+      // Illuminated brand plaque (unmerged 1 mesh)
+      const plaque = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.55, 0.66)), plaqueMat);
+      plaque.position.set(fx.x, 1.48, fx.z - fx.depth / 2 - 0.025);
       plaque.rotation.y = Math.PI;
-      g.add(plaque);
+      scene.add(plaque);
     } else if (fx.kind === 'QR_TURNSTILE') {
-      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.94, 1.1)), mb.brushedChrome);
-      body.position.y = 0.47;
-      body.castShadow = !isSoftwareGl;
-      g.add(body);
-
-      const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.2, 0.05, 1.12)), mb.graphiteSteel);
-      cap.position.y = 0.96;
-      g.add(cap);
-
-      const beacon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.04, 0.26)), mb.solarBrass);
-      beacon.position.set(0, 0.99, -0.35);
-      g.add(beacon);
-
-      const wing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.68, 0.03)), mb.glazedGlass);
-      wing.position.set(0.32, 0.54, 0);
-      g.add(wing);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.18, 0.94, 1.12)), mb.brushedChrome, 0, 0.47, 0);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.2, 0.05, 1.14)), mb.graphiteSteel, 0, 0.96, 0, 0, 0, 0, false);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.12, 0.04, 0.28)), mb.solarBrass, 0, 0.99, -0.36, 0, 0, 0, false);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.46, 0.68, 0.026)), mb.glazedGlass, 0.31, 0.53, 0, 0, 0, 0, false);
     } else if (fx.kind === 'LOUNGE_BENCH') {
-      const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fx.width, 0.12, fx.depth)), mb.europeanOak);
-      seat.position.y = 0.42;
-      g.add(seat);
+      // Upholstered gallery lounge sofa + oak plinth + round coffee table
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width, 0.1, fx.depth)), mb.europeanOak, 0, 0.16, 0);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width - 0.08, 0.22, fx.depth - 0.08)), mb.upholsteryWarmSand, 0, 0.32, 0);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width - 0.08, 0.38, 0.18)), mb.upholsteryWarmSand, 0, 0.56, fx.depth / 2 - 0.11);
       [-fx.width / 2 + 0.25, fx.width / 2 - 0.25].forEach((lx) => {
-        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 0.36, fx.depth - 0.12)), mb.graphiteSteel);
-        leg.position.set(lx, 0.18, 0);
-        g.add(leg);
+        addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.08, 0.14, fx.depth - 0.14)), mb.graphiteSteel, lx, 0.07, 0, 0, 0, 0, false);
       });
+      // Companion round oak coffee table
+      addLocalPart(fm, tempGeo(new THREE.CylinderGeometry(0.44, 0.44, 0.05, 16)), mb.europeanOak, 0, 0.38, -0.88, 0, 0, 0, false);
+      addLocalPart(fm, tempGeo(new THREE.CylinderGeometry(0.08, 0.16, 0.36, 12)), mb.graphiteSteel, 0, 0.18, -0.88, 0, 0, 0, false);
     } else if (fx.kind === 'PLANT_PLANTER') {
-      const pot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.36, 0.28, 0.48, 12)), mb.terracottaPlanter);
-      pot.position.y = 0.24;
-      pot.castShadow = !isSoftwareGl;
-      g.add(pot);
+      addLocalPart(fm, tempGeo(new THREE.CylinderGeometry(0.38, 0.28, 0.5, 14)), mb.terracottaPlanter, 0, 0.25, 0);
+      addLocalPart(fm, tempGeo(new THREE.CylinderGeometry(0.04, 0.05, 0.56, 8)), mb.darkWalnut, 0, 0.62, 0, 0, 0, 0, false);
       [
-        [0, 0.85, 0, 0.34],
-        [-0.16, 0.72, 0.12, 0.24],
-        [0.18, 0.74, -0.1, 0.25],
+        [0, 0.96, 0, 0.36],
+        [-0.18, 0.8, 0.14, 0.26],
+        [0.2, 0.82, -0.12, 0.27],
+        [0.05, 1.14, 0.08, 0.22],
       ].forEach(([cx, cy, cz, cr]) => {
-        const crown = new THREE.Mesh(trackGeo(new THREE.IcosahedronGeometry(cr, 1)), mb.foliageGreen);
-        crown.position.set(cx, cy, cz);
-        g.add(crown);
+        addLocalPart(fm, tempGeo(new THREE.IcosahedronGeometry(cr, 1)), mb.foliageGreen, cx, cy, cz, 0, 0, 0, false);
       });
-    } else if (fx.kind === 'DUMBBELL_RACK' || fx.kind === 'PROP_SHELF') {
-      const frame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fx.width, fx.height, fx.depth)), mb.graphiteSteel);
-      frame.position.y = fx.height / 2;
-      g.add(frame);
-      if (fx.kind === 'DUMBBELL_RACK') {
-        for (let i = -3; i <= 3; i += 1) {
-          const bell = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.28, 10)), mb.brushedChrome);
-          bell.rotation.x = Math.PI / 2;
-          bell.position.set(i * 0.32, 0.72, 0);
-          g.add(bell);
-        }
+    } else if (fx.kind === 'DUMBBELL_RACK') {
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width, 0.08, 0.12)), mb.graphiteSteel, 0, 0.42, 0, 0.15, 0, 0, false);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width, 0.08, 0.12)), mb.graphiteSteel, 0, 0.76, -0.08, 0.15, 0, 0, false);
+      [-fx.width / 2 + 0.12, 0, fx.width / 2 - 0.12].forEach((px) => {
+        addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.08, fx.height, fx.depth)), mb.graphiteSteel, px, fx.height / 2, 0);
+      });
+      const dbGeo = tempGeo(new THREE.CylinderGeometry(0.085, 0.085, 0.28, 10));
+      dbGeo.rotateX(Math.PI / 2);
+      for (let i = -3; i <= 3; i += 1) {
+        addLocalPart(fm, dbGeo, mb.upholsteryCarbon, i * 0.32, 0.84, -0.08, 0, 0, 0, false);
+        addLocalPart(fm, dbGeo, mb.brushedChrome, i * 0.32, 0.5, 0, 0, 0, 0, false);
+      }
+    } else if (fx.kind === 'PROP_SHELF') {
+      // Oak Yoga cubby credenza with warm towels & cork blocks
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width, fx.height, fx.depth)), mb.europeanOak, 0, fx.height / 2, 0);
+      [0.45, 0.95, 1.35].forEach((sy) => {
+        addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width - 0.12, 0.04, fx.depth + 0.02)), mb.darkWalnut, 0, sy, 0, 0, 0, 0, false);
+      });
+      for (let bx = -0.9; bx <= 0.9; bx += 0.45) {
+        addLocalPart(fm, tempGeo(new THREE.CylinderGeometry(0.07, 0.07, 0.34, 10)), mb.upholsteryWarmSand, bx, 1.06, 0, Math.PI / 2, 0, 0, false);
       }
     } else if (fx.kind === 'LIGHT_COVE') {
-      const fixture = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fx.width, 0.06, fx.depth)), mb.solarBrass);
-      fixture.position.y = 2.25;
-      g.add(fixture);
+      [-1.4, 0, 1.4].forEach((lz) => {
+        addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width, 0.05, 0.12)), mb.warmLightEmissive, 0, 2.26, lz, 0, 0, 0, false);
+      });
     } else if (fx.kind === 'BENCH_PRESS') {
-      const pad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fx.width, 0.1, 0.36)), mb.upholsteryCarbon);
-      pad.position.y = 0.44;
-      g.add(pad);
-      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fx.width - 0.2, 0.34, 0.12)), mb.graphiteSteel);
-      base.position.y = 0.19;
-      g.add(base);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width, 0.09, 0.36)), mb.upholsteryCarbon, 0, 0.44, 0);
+      addLocalPart(fm, tempGeo(new THREE.BoxGeometry(fx.width - 0.24, 0.34, 0.12)), mb.graphiteSteel, 0, 0.19, 0);
     }
-
-    scene.add(g);
   };
 
   canonical.fixtures.forEach(buildFixture);
 
-  // 5. High-Fidelity Multi-Part Operational Equipment (All 28 Domain Units)
+  // 5. High-Fidelity Multi-Part Operational Equipment (Merged Static PBR + Dedicated Layer-1 Raycast Colliders)
   const domainEqById = new Map(equipment.map((e) => [e.id, e]));
-  const hitBoxMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    }),
-  );
+  const colliderMat = trackMat(new THREE.MeshBasicMaterial({ visible: true }));
   const maintStripeMat = trackMat(createMaintenanceStripeMaterial());
   stripeMats.push(maintStripeMat);
   const maintBannerGeo = trackGeo(new THREE.PlaneGeometry(0.76, 0.22));
   maintBannerGeo.rotateX(-Math.PI / 2);
+  const beaconStripGeo = trackGeo(new THREE.BoxGeometry(0.54, 0.048, 0.13));
 
-  // Shared detailed geometries for reuse across instances
-  const refLegGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.22, 0.08));
-  const refSideRailGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.16, 2.24));
-  const refEndBoardGeo = trackGeo(new THREE.BoxGeometry(0.84, 0.18, 0.1));
-  const refChromeTrackGeo = trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 2.08, 8));
+  // Shared high-craft primitive geometries for equipment assembly
+  const refLegGeo = tempGeo(new THREE.CylinderGeometry(0.042, 0.032, 0.24, 10));
+  const refSideRailGeo = tempGeo(new THREE.BoxGeometry(0.075, 0.15, 2.24));
+  const refEndBoardGeo = tempGeo(new THREE.BoxGeometry(0.84, 0.16, 0.09));
+  const refPlatformGeo = tempGeo(new THREE.BoxGeometry(0.72, 0.04, 0.24));
+  const refChromeTrackGeo = tempGeo(new THREE.CylinderGeometry(0.016, 0.016, 2.08, 8));
   refChromeTrackGeo.rotateX(Math.PI / 2);
-  const refCarriageGeo = trackGeo(new THREE.BoxGeometry(0.68, 0.12, 0.96));
-  const refHeadrestGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.08, 0.22));
-  const refShoulderGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.16, 0.14));
-  const refRiserGeo = trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 8));
-  const refFootbarGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.82, 10));
-  refFootbarGeo.rotateZ(Math.PI / 2);
-  const refSpringGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 6));
+  const refCarriageBaseGeo = tempGeo(new THREE.BoxGeometry(0.7, 0.04, 0.98));
+  const refCarriagePadGeo = tempGeo(new THREE.BoxGeometry(0.68, 0.095, 0.94));
+  const refHeadrestGeo = tempGeo(new THREE.BoxGeometry(0.3, 0.075, 0.22));
+  const refShoulderGeo = tempGeo(new THREE.BoxGeometry(0.11, 0.155, 0.13));
+  const refShoulderPostGeo = tempGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 8));
+  const refRiserGeo = tempGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.42, 10));
+  const refPulleyWheelGeo = tempGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.022, 12));
+  refPulleyWheelGeo.rotateZ(Math.PI / 2);
+  const refRopeGeo = tempGeo(new THREE.CylinderGeometry(0.006, 0.006, 0.92, 6));
+  refRopeGeo.rotateX(Math.PI / 2.25);
+  const refSpringGeo = tempGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.44, 8));
   refSpringGeo.rotateX(Math.PI / 2);
 
-  const rackPostGeo = trackGeo(new THREE.BoxGeometry(0.09, 2.1, 0.09));
-  const rackBaseArmGeo = trackGeo(new THREE.BoxGeometry(0.09, 0.09, 1.46));
-  const rackCrossBeamGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 1.24, 10));
+  // Curved tubular U-shaped Reformer footbar
+  const footbarCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.37, 0.34, -0.88),
+    new THREE.Vector3(-0.37, 0.56, -0.96),
+    new THREE.Vector3(0.0, 0.57, -0.97),
+    new THREE.Vector3(0.37, 0.56, -0.96),
+    new THREE.Vector3(0.37, 0.34, -0.88),
+  ]);
+  const refFootbarTubeGeo = tempGeo(new THREE.TubeGeometry(footbarCurve, 18, 0.022, 8, false));
+
+  // Curved ergonomic Treadmill handrail
+  const handrailCurveL = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.38, 1.18, -0.62),
+    new THREE.Vector3(-0.38, 1.06, -0.18),
+    new THREE.Vector3(-0.38, 0.88, -0.14),
+  ]);
+  const handrailCurveR = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.38, 1.18, -0.62),
+    new THREE.Vector3(0.38, 1.06, -0.18),
+    new THREE.Vector3(0.38, 0.88, -0.14),
+  ]);
+  const tmRailLGeo = tempGeo(new THREE.TubeGeometry(handrailCurveL, 12, 0.022, 8, false));
+  const tmRailRGeo = tempGeo(new THREE.TubeGeometry(handrailCurveR, 12, 0.022, 8, false));
+
+  const rackPostGeo = tempGeo(new THREE.BoxGeometry(0.085, 2.12, 0.085));
+  const rackBaseArmGeo = tempGeo(new THREE.BoxGeometry(0.085, 0.08, 1.48));
+  const rackSpotterGeo = tempGeo(new THREE.BoxGeometry(0.06, 0.055, 0.72));
+  const rackCrossBeamGeo = tempGeo(new THREE.CylinderGeometry(0.026, 0.026, 1.24, 10));
   rackCrossBeamGeo.rotateZ(Math.PI / 2);
-  const barbellGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 1.98, 10));
+  const barbellGeo = tempGeo(new THREE.CylinderGeometry(0.02, 0.02, 2.12, 10));
   barbellGeo.rotateZ(Math.PI / 2);
-  const plateOuterGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.045, 16));
-  plateOuterGeo.rotateZ(Math.PI / 2);
-  const plateInnerGeo = trackGeo(new THREE.CylinderGeometry(0.17, 0.17, 0.04, 14));
-  plateInnerGeo.rotateZ(Math.PI / 2);
+  const sleeveGeo = tempGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.34, 10));
+  sleeveGeo.rotateZ(Math.PI / 2);
+  const plate25Geo = tempGeo(new THREE.CylinderGeometry(0.225, 0.225, 0.042, 16));
+  plate25Geo.rotateZ(Math.PI / 2);
+  const plate15Geo = tempGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.036, 14));
+  plate15Geo.rotateZ(Math.PI / 2);
+  const benchPadGeo = tempGeo(new THREE.BoxGeometry(0.32, 0.075, 0.88));
+  const benchSeatGeo = tempGeo(new THREE.BoxGeometry(0.32, 0.075, 0.34));
 
   const buildEquipmentModel = (node: SpatialEquipmentNode) => {
     const eq = domainEqById.get(node.equipmentId);
     if (!eq) return;
     const isMaint = !node.operational;
 
-    const root = new THREE.Group();
-    root.position.set(node.x, 0.08, node.z);
-    root.rotation.y = node.rotY;
+    const em = composeM4(node.x, 0.08, node.z, 0, node.rotY, 0);
+    addContactShadow(node.x, 0.088, node.z, node.width + 0.34, node.depth + 0.34, node.rotY);
 
     if (node.equipmentType === 'PILATES_REFORMER') {
-      // 4 Oak corners legs
       [
-        [-0.36, -0.96],
-        [0.36, -0.96],
-        [-0.36, 0.96],
-        [0.36, 0.96],
+        [-0.36, -0.98],
+        [0.36, -0.98],
+        [-0.36, 0.98],
+        [0.36, 0.98],
       ].forEach(([lx, lz]) => {
-        const leg = new THREE.Mesh(refLegGeo, mb.darkWalnut);
-        leg.position.set(lx, 0.11, lz);
-        leg.castShadow = !isSoftwareGl;
-        root.add(leg);
+        addLocalPart(em, refLegGeo, mb.darkWalnut, lx, 0.12, lz);
       });
 
-      // Side oak frame rails & end caps
       [-0.39, 0.39].forEach((sx) => {
-        const side = new THREE.Mesh(refSideRailGeo, mb.europeanOak);
-        side.position.set(sx, 0.27, 0);
-        side.castShadow = !isSoftwareGl;
-        root.add(side);
-
-        const track = new THREE.Mesh(refChromeTrackGeo, mb.brushedChrome);
-        track.position.set(sx * 0.78, 0.36, 0);
-        root.add(track);
+        addLocalPart(em, refSideRailGeo, mb.europeanOak, sx, 0.28, 0);
+        addLocalPart(em, refChromeTrackGeo, mb.brushedChrome, sx * 0.76, 0.36, 0, 0, 0, 0, false);
       });
       [-1.08, 1.08].forEach((ez) => {
-        const cap = new THREE.Mesh(refEndBoardGeo, mb.europeanOak);
-        cap.position.set(0, 0.27, ez);
-        root.add(cap);
+        addLocalPart(em, refEndBoardGeo, mb.europeanOak, 0, 0.28, ez);
       });
+      // Front standing platform pad
+      addLocalPart(em, refPlatformGeo, mb.darkWalnut, 0, 0.37, -0.96, 0, 0, 0, false);
 
-      // Sliding padded carriage
-      const carriageMat = isMaint ? mb.upholsteryCarbon : mb.upholsteryWarmSand;
-      const carriage = new THREE.Mesh(refCarriageGeo, carriageMat);
-      carriage.position.set(0, 0.4, -0.14);
-      carriage.castShadow = !isSoftwareGl;
-      root.add(carriage);
-
-      // Headrest + Dual Shoulder Rests
-      const headrest = new THREE.Mesh(refHeadrestGeo, mb.upholsteryCarbon);
-      headrest.position.set(0, 0.47, 0.24);
-      headrest.rotation.x = -0.16;
-      root.add(headrest);
+      // Sliding carriage sub-frame + stitched warm cushion + headrest + twin shoulder rests
+      addLocalPart(em, refCarriageBaseGeo, mb.graphiteSteel, 0, 0.37, -0.1, 0, 0, 0, false);
+      addLocalPart(em, refCarriagePadGeo, mb.upholsteryWarmSand, 0, 0.43, -0.1);
+      addLocalPart(em, refHeadrestGeo, mb.upholsteryCarbon, 0, 0.495, 0.28, -0.18, 0, 0, false);
 
       [-0.19, 0.19].forEach((sx) => {
-        const shoulder = new THREE.Mesh(refShoulderGeo, mb.upholsteryCarbon);
-        shoulder.position.set(sx, 0.49, 0.12);
-        root.add(shoulder);
+        addLocalPart(em, refShoulderPostGeo, mb.brushedChrome, sx, 0.48, 0.14, 0, 0, 0, false);
+        addLocalPart(em, refShoulderGeo, mb.upholsteryCarbon, sx, 0.52, 0.14, 0, 0, 0, false);
       });
 
-      // 5 tension springs beneath carriage rail
+      // 5 color-coded resistance springs
       [-0.16, -0.08, 0, 0.08, 0.16].forEach((kx, idx) => {
-        const spring = new THREE.Mesh(
-          refSpringGeo,
-          idx === 2 ? mb.solarBrass : mb.brushedChrome,
-        );
-        spring.position.set(kx, 0.31, -0.78);
-        root.add(spring);
+        const springMat = idx === 1 || idx === 3 ? mb.crimsonPlate : idx === 2 ? mb.solarBrass : mb.brushedChrome;
+        addLocalPart(em, refSpringGeo, springMat, kx, 0.32, -0.74, 0, 0, 0, false);
       });
 
-      // 4-position chrome footbar & standing platform
-      const footbar = new THREE.Mesh(refFootbarGeo, mb.brushedChrome);
-      footbar.position.set(0, 0.52, -0.94);
-      root.add(footbar);
+      // Curved tubular chrome footbar
+      addLocalPart(em, refFootbarTubeGeo, mb.brushedChrome, 0, 0, 0);
 
-      // Twin pulley risers at tower end
-      [-0.3, 0.3].forEach((rx) => {
-        const riser = new THREE.Mesh(refRiserGeo, mb.brushedChrome);
-        riser.position.set(rx, 0.5, 1.0);
-        root.add(riser);
+      // Aft pulley risers + wheels + ropes
+      [-0.31, 0.31].forEach((rx) => {
+        addLocalPart(em, refRiserGeo, mb.brushedChrome, rx, 0.54, 1.03, 0, 0, 0, false);
+        addLocalPart(em, refPulleyWheelGeo, mb.graphiteSteel, rx, 0.72, 1.0, 0, 0, 0, false);
+        addLocalPart(em, refRopeGeo, mb.upholsteryCarbon, rx * 0.85, 0.59, 0.56, 0, 0, 0, false);
       });
     } else if (
       node.equipmentType === 'POWER_RACK' ||
@@ -473,121 +636,92 @@ export function buildArchitecturalFacility(
       node.equipmentType === 'PT_STATION' ||
       node.equipmentType === 'PT_CAGE'
     ) {
-      const mat = mb.graphiteSteel;
-      const accent =
-        node.equipmentType === 'PT_STATION' || node.equipmentType === 'PT_CAGE'
-          ? mb.solarBrass
-          : mb.brushedChrome;
+      const isPt = node.equipmentType === 'PT_STATION' || node.equipmentType === 'PT_CAGE';
+      const accent = isPt ? mb.solarBrass : mb.brushedChrome;
 
       [-0.58, 0.58].forEach((ox) => {
-        const foot = new THREE.Mesh(rackBaseArmGeo, mat);
-        foot.position.set(ox, 0.05, 0);
-        root.add(foot);
-
+        addLocalPart(em, rackBaseArmGeo, mb.graphiteSteel, ox, 0.04, 0);
+        addLocalPart(em, rackSpotterGeo, mb.graphiteSteel, ox, 0.78, 0.18, 0, 0, 0, false);
         [-0.56, 0.56].forEach((oz) => {
-          const post = new THREE.Mesh(rackPostGeo, mat);
-          post.position.set(ox, 1.05, oz);
-          post.castShadow = !isSoftwareGl;
-          root.add(post);
+          addLocalPart(em, rackPostGeo, mb.graphiteSteel, ox, 1.06, oz);
         });
       });
 
-      // Pull-up crossbeam + rear truss
-      const pullup = new THREE.Mesh(rackCrossBeamGeo, accent);
-      pullup.position.set(0, 2.04, 0.52);
-      root.add(pullup);
-      const rearCross = new THREE.Mesh(rackCrossBeamGeo, mat);
-      rearCross.position.set(0, 1.98, -0.56);
-      root.add(rearCross);
+      if (isPt) {
+        // Dual shrouded cable weight stacks for PT Functional Rig
+        [-0.5, 0.5].forEach((wx) => {
+          addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.22, 1.65, 0.14)), mb.upholsteryCarbon, wx, 0.88, -0.52, 0, 0, 0, false);
+        });
+      }
 
-      // Olympic barbell + calibrated weight plates
-      const bar = new THREE.Mesh(barbellGeo, mb.brushedChrome);
-      bar.position.set(0, 1.38, 0.2);
-      root.add(bar);
+      addLocalPart(em, rackCrossBeamGeo, accent, 0, 2.06, 0.52, 0, 0, 0, false);
+      addLocalPart(em, rackCrossBeamGeo, mb.graphiteSteel, 0, 2.0, -0.56, 0, 0, 0, false);
 
-      [-0.78, 0.78].forEach((px) => {
-        const p1 = new THREE.Mesh(plateOuterGeo, mb.upholsteryCarbon);
-        p1.position.set(px, 1.38, 0.2);
-        root.add(p1);
-        const p2 = new THREE.Mesh(plateInnerGeo, mb.solarBrass);
-        p2.position.set(px > 0 ? px + 0.05 : px - 0.05, 1.38, 0.2);
-        root.add(p2);
+      // Nested Training Bench inside rack
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.24, 0.34, 1.05)), mb.graphiteSteel, 0, 0.18, 0.16, 0, 0, 0, false);
+      addLocalPart(em, benchPadGeo, mb.upholsteryCarbon, 0, 0.41, -0.05, 0.12, 0, 0, false);
+      addLocalPart(em, benchSeatGeo, mb.upholsteryCarbon, 0, 0.38, 0.54, -0.08, 0, 0, false);
+
+      // Olympic barbell + collars + calibrated 25kg crimson & 15kg brass plates
+      addLocalPart(em, barbellGeo, mb.brushedChrome, 0, 1.38, 0.22, 0, 0, 0, false);
+      [-0.86, 0.86].forEach((sx) => {
+        addLocalPart(em, sleeveGeo, mb.brushedChrome, sx, 1.38, 0.22, 0, 0, 0, false);
+      });
+      [-0.76, 0.76].forEach((px) => {
+        addLocalPart(em, plate25Geo, mb.crimsonPlate, px, 1.38, 0.22, 0, 0, 0, false);
+        addLocalPart(em, plate15Geo, mb.upholsteryCarbon, px > 0 ? px + 0.05 : px - 0.05, 1.38, 0.22, 0, 0, 0, false);
+        addLocalPart(em, plate15Geo, mb.solarBrass, px > 0 ? px + 0.095 : px - 0.095, 1.38, 0.22, 0, 0, 0, false);
       });
     } else if (node.equipmentType === 'TREADMILL') {
-      const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.84, 0.14, 1.76)), mb.graphiteSteel);
-      deck.position.set(0, 0.12, 0.08);
-      deck.castShadow = !isSoftwareGl;
-      root.add(deck);
-
-      const belt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.58, 0.03, 1.52)), mb.treadmillBelt);
-      belt.position.set(0, 0.195, 0.16);
-      root.add(belt);
-
-      const hood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.22, 0.44)), mb.upholsteryCarbon);
-      hood.position.set(0, 0.21, -0.74);
-      root.add(hood);
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.86, 0.14, 1.82)), mb.graphiteSteel, 0, 0.12, 0.08);
+      // Brushed step rails
+      [-0.36, 0.36].forEach((rx) => {
+        addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.11, 0.03, 1.56)), mb.brushedChrome, rx, 0.2, 0.16, 0, 0, 0, false);
+      });
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.58, 0.032, 1.56)), mb.treadmillBelt, 0, 0.198, 0.16, 0, 0, 0, false);
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.88, 0.24, 0.46)), mb.upholsteryCarbon, 0, 0.21, -0.75);
 
       [-0.38, 0.38].forEach((ux) => {
-        const col = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 1.12, 0.12)), mb.graphiteSteel);
-        col.position.set(ux, 0.74, -0.68);
-        col.rotation.x = 0.18;
-        col.castShadow = !isSoftwareGl;
-        root.add(col);
+        addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.08, 1.14, 0.12)), mb.graphiteSteel, ux, 0.74, -0.68, 0.18, 0, 0);
       });
+      addLocalPart(em, tmRailLGeo, mb.graphiteSteel, 0, 0, 0, 0, 0, 0, false);
+      addLocalPart(em, tmRailRGeo, mb.graphiteSteel, 0, 0, 0, 0, 0, 0, false);
 
-      const consoleBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.32, 0.18)), mb.upholsteryCarbon);
-      consoleBox.position.set(0, 1.28, -0.58);
-      consoleBox.rotation.x = -0.45;
-      root.add(consoleBox);
-
-      const screenAccent = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.18, 0.02)), mb.solarBrass);
-      screenAccent.position.set(0, 1.3, -0.48);
-      screenAccent.rotation.x = -0.45;
-      root.add(screenAccent);
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.8, 0.34, 0.18)), mb.upholsteryCarbon, 0, 1.29, -0.58, -0.45, 0, 0);
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.58, 0.19, 0.02)), mb.solarBrass, 0, 1.31, -0.48, -0.45, 0, 0, false);
     } else if (node.equipmentType === 'YOGA_STATION' || node.equipmentType === 'YOGA_MAT_STATION') {
-      const mat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.03, 1.86)), mb.wovenMat);
-      mat.position.set(0, 0.02, 0);
-      root.add(mat);
-
-      const bolster = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 0.56, 12)), mb.upholsteryWarmSand);
-      bolster.rotation.z = Math.PI / 2;
-      bolster.position.set(0, 0.09, -0.62);
-      root.add(bolster);
-
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.8, 0.015, 1.9)), mb.darkWalnut, 0, 0.01, 0, 0, 0, 0, false);
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.76, 0.028, 1.84)), mb.wovenMat, 0, 0.03, 0, 0, 0, 0, false);
+      const bolsterGeo = tempGeo(new THREE.CylinderGeometry(0.088, 0.088, 0.58, 14));
+      bolsterGeo.rotateZ(Math.PI / 2);
+      addLocalPart(em, bolsterGeo, mb.upholsteryWarmSand, 0, 0.1, -0.6, 0, 0, 0, false);
       [-0.24, 0.24].forEach((bx) => {
-        const block = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.09, 0.22)), mb.europeanOak);
-        block.position.set(bx, 0.07, -0.82);
-        root.add(block);
+        addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.14, 0.09, 0.22)), mb.europeanOak, bx, 0.075, -0.82, 0, 0, 0, false);
       });
     } else {
-      // AUDIO_SYSTEM (Shuffle Dance Studio twin subwoofer & array column)
-      const sub = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.62, 0.56)), mb.graphiteSteel);
-      sub.position.set(0, 0.31, 0);
-      sub.castShadow = !isSoftwareGl;
-      root.add(sub);
-
-      const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 8)), mb.brushedChrome);
-      pole.position.set(0, 0.86, 0);
-      root.add(pole);
-
-      const speaker = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.58, 0.4)), mb.upholsteryCarbon);
-      speaker.position.set(0, 1.28, 0);
-      root.add(speaker);
-
-      const trim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.14, 0.02, 8, 18)), mb.solarBrass);
-      trim.position.set(0, 1.28, 0.21);
-      root.add(trim);
+      // AUDIO_RIG (Shuffle Dance twin subwoofer & dual line-array monitors)
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.7, 0.64, 0.56)), mb.graphiteSteel, 0, 0.32, 0);
+      addLocalPart(em, tempGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.64, 8)), mb.brushedChrome, 0, 0.88, 0, 0, 0, 0, false);
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.56, 0.42, 0.38)), mb.upholsteryCarbon, 0, 1.24, 0, 0.08, 0, 0);
+      addLocalPart(em, tempGeo(new THREE.BoxGeometry(0.52, 0.34, 0.35)), mb.upholsteryCarbon, 0, 1.62, 0.03, 0.16, 0, 0);
+      addLocalPart(em, tempGeo(new THREE.TorusGeometry(0.13, 0.018, 8, 18)), mb.solarBrass, 0, 1.24, 0.2, 0.08, 0, 0, false);
     }
 
-    // Invisible calibrated Raycast Collider matching canonical bounding footprint
+    // Lightweight Per-Equipment Anchor Group (Layer-1 zero-draw-call Raycast Collider + Live Incremental Beacon)
+    const root = new THREE.Group();
+    root.position.set(node.x, 0.08, node.z);
+    root.rotation.y = node.rotY;
+
     const colliderH = Math.max(0.45, node.height);
-    const colliderGeo = trackGeo(new THREE.BoxGeometry(node.width, colliderH, node.depth));
-    const collider = new THREE.Mesh(colliderGeo, hitBoxMat);
+    const collider = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(node.width, colliderH, node.depth)),
+      colliderMat,
+    );
     collider.position.y = colliderH / 2;
+    collider.layers.set(1); // Skipped by camera Layer 0 -> 0 GPU draw calls, hit by Raycaster Layer 1!
     collider.userData = { kind: 'EQUIPMENT', equipment: eq };
     root.add(collider);
 
-    // Live telemetry beacon bar + animated GLSL warning stripe
     const indicatorY =
       node.equipmentType === 'POWER_RACK' ||
       node.equipmentType === 'SQUAT_RACK' ||
@@ -595,7 +729,7 @@ export function buildArchitecturalFacility(
       node.equipmentType === 'PT_CAGE'
         ? 2.18
         : node.equipmentType === 'YOGA_STATION' || node.equipmentType === 'YOGA_MAT_STATION'
-          ? 0.22
+          ? 0.2
           : node.height + 0.08;
 
     const stripMat = trackMat(
@@ -607,7 +741,7 @@ export function buildArchitecturalFacility(
     );
     eqStripMats.set(eq.id, stripMat);
 
-    const strip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.05, 0.14)), stripMat);
+    const strip = new THREE.Mesh(beaconStripGeo, stripMat);
     strip.position.set(0, indicatorY, 0.16);
     root.add(strip);
 
@@ -623,6 +757,10 @@ export function buildArchitecturalFacility(
   };
 
   canonical.equipment.forEach(buildEquipmentModel);
+
+  // Flush all batched architectural, fixture, contact-shadow & static equipment parts (~18 draw calls total!)
+  batcher.flushToScene(scene, geometries);
+  tmpGeosToDispose.forEach((g) => g.dispose());
 
   return {
     geometries,

@@ -33,19 +33,24 @@ void main() {
   float gridLine = max(lineX, lineY) * 0.055;
 
   // Honest flat-per-zone color interpolation (never faking spatial position heatmaps)
+  float effectiveMix = mix(uPrevOverlayMix, uOverlayMix, clamp(uTransition, 0.0, 1.0));
   vec3 prevTone = mix(uBaseColor, uPrevOverlayColor, clamp(uPrevOverlayMix, 0.0, 1.0));
   vec3 nextTone = mix(uBaseColor, uOverlayColor, clamp(uOverlayMix, 0.0, 1.0));
   vec3 metricTone = mix(prevTone, nextTone, clamp(uTransition, 0.0, 1.0));
 
-  vec3 withGrid = mix(metricTone, metricTone * 0.90, gridLine);
+  vec3 withGrid = mix(metricTone, metricTone * 0.88, gridLine);
 
   // Subtle perimeter fill-ratio frame bar along outer 4% border; Crimson alert tint if > 100%
   vec3 frameColor = uOverCapacity > 0.5
     ? vec3(0.76, 0.14, 0.10)
-    : mix(vec3(0.78, 0.80, 0.84), uOverlayColor * 0.72, clamp(uRatio * uOverlayMix, 0.0, 1.0));
-  vec3 finalColor = mix(withGrid, frameColor, borderBand * (0.48 + 0.35 * uOverCapacity));
+    : mix(vec3(0.76, 0.79, 0.84), uOverlayColor * 0.72, clamp(uRatio * effectiveMix, 0.0, 1.0));
+  vec3 finalColor = mix(withGrid, frameColor, borderBand * (0.55 + 0.35 * uOverCapacity));
 
-  gl_FragColor = vec4(finalColor, 0.96);
+  // Preserve underlying PBR Oak/Rubber/Concrete textures (transparent in STANDARD mode, translucent tint in data overlays)
+  float surfaceAlpha = mix(0.08, 0.56, clamp(effectiveMix, 0.0, 1.0));
+  float finalAlpha = max(surfaceAlpha, borderBand * (0.42 + 0.45 * uOverCapacity));
+
+  gl_FragColor = vec4(finalColor, finalAlpha);
 }
 `;
 

@@ -25,19 +25,23 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
   const { db } = useKinetiqStore();
   const currentAccount = useCurrentAccount();
 
-  const [viewMode, setViewMode] = useState<'3D' | '2D'>('3D');
-  const [overlayMode, setOverlayMode] = useState<SpatialOverlayMode>('BOOKING_UTILIZATION');
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [selectedAreaId, setSelectedAreaId] = useState<string>('area_pilates');
-  const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>('eq_ref_08');
-
   const isInternalRole =
     managementMode ||
     currentAccount?.role === 'MANAGER' ||
     currentAccount?.role === 'SYSTEM_ADMIN' ||
     currentAccount?.role === 'RECEPTIONIST' ||
     currentAccount?.role === 'TRAINER';
+
+  const [viewMode, setViewMode] = useState<'3D' | '2D'>('3D');
+  const [overlayMode, setOverlayMode] = useState<SpatialOverlayMode>(() =>
+    isInternalRole ? 'BOOKING_UTILIZATION' : 'STANDARD',
+  );
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [selectedAreaId, setSelectedAreaId] = useState<string>('area_pilates');
+  const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(
+    isInternalRole ? 'eq_ref_08' : null,
+  );
 
   const selectedArea = db.areas.find((a) => a.id === selectedAreaId) ?? db.areas[0];
   const selectedEquipment = selectedEquipmentId
@@ -70,32 +74,39 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
     setSelectedAreaId(eq.areaId);
   };
 
-  const overlayOptions = [
-    {
-      value: 'STANDARD',
-      label: locale === 'vi' ? 'Chế độ kiến trúc chuẩn' : 'Standard Architectural View',
-    },
-    {
-      value: 'BOOKING_UTILIZATION',
-      label: locale === 'vi' ? 'Công suất đặt lịch hôm nay' : 'Booking Utilization',
-    },
-    {
-      value: 'PHYSICAL_OCCUPANCY',
-      label: locale === 'vi' ? 'Hiện diện thực tế tại khu' : 'Live Zone Occupancy',
-    },
-    {
-      value: 'EQUIPMENT_AVAILABILITY',
-      label: locale === 'vi' ? 'Tình trạng thiết bị' : 'Equipment Readiness',
-    },
-    ...(isInternalRole
-      ? [
-          {
-            value: 'MAINTENANCE_IMPACT',
-            label: locale === 'vi' ? 'Tác động bảo trì' : 'Maintenance Impact',
-          },
-        ]
-      : []),
-  ];
+  const overlayOptions = isInternalRole
+    ? [
+        {
+          value: 'STANDARD',
+          label: locale === 'vi' ? 'Chế độ kiến trúc chuẩn' : 'Standard Architectural View',
+        },
+        {
+          value: 'BOOKING_UTILIZATION',
+          label: locale === 'vi' ? 'Công suất đặt lịch hôm nay' : 'Booking Utilization',
+        },
+        {
+          value: 'PHYSICAL_OCCUPANCY',
+          label: locale === 'vi' ? 'Hiện diện thực tế tại khu' : 'Live Zone Occupancy',
+        },
+        {
+          value: 'EQUIPMENT_AVAILABILITY',
+          label: locale === 'vi' ? 'Tình trạng thiết bị' : 'Equipment Readiness',
+        },
+        {
+          value: 'MAINTENANCE_IMPACT',
+          label: locale === 'vi' ? 'Tác động bảo trì' : 'Maintenance Impact',
+        },
+      ]
+    : [
+        {
+          value: 'STANDARD',
+          label: locale === 'vi' ? 'Khám phá kiến trúc Studio' : 'Studio Architectural View',
+        },
+        {
+          value: 'BOOKING_UTILIZATION',
+          label: locale === 'vi' ? 'Mức độ chỗ trống hôm nay' : "Today's Class Availability",
+        },
+      ];
 
   const legendItems =
     overlayMode === 'STANDARD'

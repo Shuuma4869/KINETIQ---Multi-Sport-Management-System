@@ -136,7 +136,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#EAECEF');
+    scene.background = new THREE.Color('#E3E6ED');
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -144,24 +144,24 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     scene.environment = envTarget.texture;
     roomEnv.dispose();
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 220);
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 220);
     const overview = canonicalRef.current.cameraAnchors.OVERVIEW;
     camera.position.set(...overview.position);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.085;
-    controls.maxPolarAngle = Math.PI / 2.1;
-    controls.minDistance = 5.5;
-    controls.maxDistance = 48;
+    controls.maxPolarAngle = Math.PI / 2.06;
+    controls.minDistance = 4.2;
+    controls.maxDistance = 44;
     controls.target.set(...overview.target);
     controls.update();
 
-    // Multi-point studio architectural lighting
-    const hemi = new THREE.HemisphereLight('#FFFFFF', '#CBD0DB', 0.95);
+    // Multi-point studio architectural lighting + warm interior accents
+    const hemi = new THREE.HemisphereLight('#FFFFFF', '#C6CCD8', 0.95);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#FFF6E3', 1.45);
+    const sun = new THREE.DirectionalLight('#FFF5E2', 1.5);
     sun.position.set(16, 26, 15);
     if (!isSoftwareGl) {
       sun.castShadow = true;
@@ -174,9 +174,17 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     }
     scene.add(sun);
 
-    const rimFill = new THREE.DirectionalLight('#DCE6FA', 0.45);
+    const rimFill = new THREE.DirectionalLight('#DCE6FA', 0.48);
     rimFill.position.set(-18, 12, -16);
     scene.add(rimFill);
+
+    const receptionWarmLight = new THREE.PointLight('#FFE7B8', 2.4, 11);
+    receptionWarmLight.position.set(-6.5, 2.5, -9.8);
+    scene.add(receptionWarmLight);
+
+    const pilatesWarmLight = new THREE.PointLight('#FFF0D4', 2.0, 12);
+    pilatesWarmLight.position.set(4.0, 2.7, 3.0);
+    scene.add(pilatesWarmLight);
 
     const built = buildArchitecturalFacility(
       scene,
@@ -314,6 +322,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     requestRender();
 
     const raycaster = new THREE.Raycaster();
+    raycaster.layers.enableAll();
     const pointerDownPos = { x: 0, y: 0 };
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos.x = e.clientX;
@@ -494,6 +503,8 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
 
   const cameraAnchorList: CanonicalCameraPresetKey[] = [
     'OVERVIEW',
+    'ISOMETRIC',
+    'TOP_DOWN',
     'RECEPTION',
     'GYM',
     'YOGA',
