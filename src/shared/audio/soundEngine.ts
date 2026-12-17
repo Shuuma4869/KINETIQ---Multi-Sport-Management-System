@@ -20,7 +20,15 @@ export type SoundCue =
   | 'payment.success'
   | 'payment.failed'
   | 'refund.confirmed'
-  | 'clock.tick';
+  | 'clock.tick'
+  | 'membership.card.select'
+  | 'membership.card.flip'
+  | 'membership.card.inspect'
+  | 'membership.card.issued'
+  | 'membership.tier.upgraded'
+  | 'membership.benefit.applied'
+  | 'membership.offer.rejected'
+  | 'membership.card.suspended';
 
 export interface SoundPrefs {
   enabled: boolean;
@@ -57,6 +65,14 @@ const CUE_GROUP_PRIORITY: Record<SoundCue, { group: CueGroup; priority: number }
   'action.error': { group: 'OUTCOME_NEG', priority: 4 },
   'scanner.invalid': { group: 'OUTCOME_NEG', priority: 5 },
   'payment.failed': { group: 'OUTCOME_NEG', priority: 6 },
+  'membership.card.select': { group: 'MICRO', priority: 2 },
+  'membership.card.flip': { group: 'MICRO', priority: 2 },
+  'membership.card.inspect': { group: 'MICRO', priority: 2 },
+  'membership.card.issued': { group: 'OUTCOME_POS', priority: 5 },
+  'membership.tier.upgraded': { group: 'OUTCOME_POS', priority: 6 },
+  'membership.benefit.applied': { group: 'OUTCOME_POS', priority: 4 },
+  'membership.offer.rejected': { group: 'OUTCOME_NEG', priority: 4 },
+  'membership.card.suspended': { group: 'OUTCOME_NEG', priority: 5 },
 };
 
 class KinetiqSoundEngine {
@@ -353,6 +369,37 @@ class KinetiqSoundEngine {
       case 'clock.tick':
         this.tone(880, 0.045, 'triangle', 0, 0.5);
         this.tone(1108.73, 0.07, 'sine', 0.04, 0.55);
+        break;
+      case 'membership.card.select':
+        this.tone(820, 0.042, 'sine', 0, 0.36, 980);
+        break;
+      case 'membership.card.flip':
+        this.tone(540, 0.055, 'triangle', 0, 0.38, 760);
+        this.tone(920, 0.065, 'sine', 0.04, 0.32);
+        break;
+      case 'membership.card.inspect':
+        this.tone(740, 0.05, 'sine', 0, 0.35);
+        this.tone(1108.73, 0.08, 'sine', 0.045, 0.4);
+        break;
+      case 'membership.card.issued':
+        this.tone(587.33, 0.08, 'triangle', 0, 0.62);
+        this.tone(880, 0.11, 'sine', 0.07, 0.68);
+        this.tone(1174.66, 0.16, 'sine', 0.14, 0.72);
+        break;
+      case 'membership.tier.upgraded':
+        this.tone(523.25, 0.08, 'triangle', 0, 0.65);
+        this.tone(783.99, 0.1, 'triangle', 0.07, 0.7);
+        this.tone(1046.5, 0.12, 'sine', 0.14, 0.76);
+        this.tone(1318.51, 0.2, 'sine', 0.21, 0.8);
+        break;
+      case 'membership.benefit.applied':
+        this.tone(659.25, 0.07, 'triangle', 0, 0.55);
+        this.tone(987.77, 0.12, 'sine', 0.06, 0.62);
+        break;
+      case 'membership.offer.rejected':
+      case 'membership.card.suspended':
+        this.tone(330, 0.1, 'triangle', 0, 0.58, 260);
+        this.tone(246.94, 0.15, 'sine', 0.085, 0.52);
         break;
     }
     return true;

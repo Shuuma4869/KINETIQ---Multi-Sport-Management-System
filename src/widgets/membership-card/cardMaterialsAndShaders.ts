@@ -1,0 +1,521 @@
+import * as THREE from 'three';
+import {
+  CardArtworkVersion,
+  CardEngravingPattern,
+  CardFinishPreset,
+  MembershipTierCode,
+} from '../../domains/shared/types';
+
+export interface CardPersonalizationPayload {
+  holderName: string;
+  memberCodeDisplay: string;
+  cardNumber: string;
+  issuedLabel: string;
+  validUntilLabel?: string;
+  qrSeed: string;
+  isSpecimen: boolean;
+}
+
+export interface CardFinishVisualSpec {
+  baseTopHex: string;
+  baseBottomHex: string;
+  edgeMetalHex: string;
+  reliefMetalHex: string;
+  reliefEmissiveHex: string;
+  textPrimaryHex: string;
+  textSecondaryHex: string;
+  roughness: number;
+  metalness: number;
+  reliefRoughness: number;
+  reliefMetalness: number;
+  clearcoat: number;
+  sweepTintHex: string;
+}
+
+export const CARD_FINISH_SPECS: Record<CardFinishPreset, CardFinishVisualSpec> = {
+  SATIN_PLATINUM: {
+    baseTopHex: '#E6EAF0',
+    baseBottomHex: '#C2C9D4',
+    edgeMetalHex: '#CFD5DF',
+    reliefMetalHex: '#F3F5F8',
+    reliefEmissiveHex: '#25272C',
+    textPrimaryHex: '#17181C',
+    textSecondaryHex: '#4E545F',
+    roughness: 0.34,
+    metalness: 0.82,
+    reliefRoughness: 0.2,
+    reliefMetalness: 0.92,
+    clearcoat: 0.35,
+    sweepTintHex: '#FFFFFF',
+  },
+  BRUSHED_TITANIUM: {
+    baseTopHex: '#C4CCD8',
+    baseBottomHex: '#8E97A6',
+    edgeMetalHex: '#AEB6C3',
+    reliefMetalHex: '#ECEFF4',
+    reliefEmissiveHex: '#1E2026',
+    textPrimaryHex: '#121317',
+    textSecondaryHex: '#333842',
+    roughness: 0.26,
+    metalness: 0.88,
+    reliefRoughness: 0.16,
+    reliefMetalness: 0.95,
+    clearcoat: 0.5,
+    sweepTintHex: '#F2F6FF',
+  },
+  CARBON_BRUSHED_GOLD: {
+    baseTopHex: '#1D2027',
+    baseBottomHex: '#101216',
+    edgeMetalHex: '#C6A15B',
+    reliefMetalHex: '#D5B16A',
+    reliefEmissiveHex: '#3B2C11',
+    textPrimaryHex: '#F4EFE6',
+    textSecondaryHex: '#C6A15B',
+    roughness: 0.32,
+    metalness: 0.78,
+    reliefRoughness: 0.2,
+    reliefMetalness: 0.94,
+    clearcoat: 0.62,
+    sweepTintHex: '#F1D79C',
+  },
+  OBSIDIAN_MIRROR_GOLD: {
+    baseTopHex: '#121318',
+    baseBottomHex: '#07080A',
+    edgeMetalHex: '#E2BE75',
+    reliefMetalHex: '#F0D28E',
+    reliefEmissiveHex: '#4A3612',
+    textPrimaryHex: '#FAF5EA',
+    textSecondaryHex: '#E2BE75',
+    roughness: 0.22,
+    metalness: 0.86,
+    reliefRoughness: 0.11,
+    reliefMetalness: 0.98,
+    clearcoat: 0.88,
+    sweepTintHex: '#FFE7B0',
+  },
+};
+
+function hashNum(seed: number): number {
+  const x = Math.sin(seed * 91.7 + 17.3) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function drawEngravingPattern(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  pattern: CardEngravingPattern,
+  strokeStyle: string,
+) {
+  ctx.save();
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = 1.15;
+
+  if (pattern === 'LINEAR_PRECISION') {
+    for (let y = 36; y < h - 36; y += 14) {
+      ctx.beginPath();
+      ctx.moveTo(40, y);
+      ctx.lineTo(w - 40, y);
+      ctx.stroke();
+    }
+  } else if (pattern === 'ANISOTROPIC_GRID') {
+    for (let x = -h; x < w + h; x += 22) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + h * 0.65, h);
+      ctx.stroke();
+    }
+    ctx.strokeRect(34, 34, w - 68, h - 68);
+  } else if (pattern === 'RADIAL_STRATA') {
+    const cx = w * 0.78;
+    const cy = h * 0.36;
+    for (let r = 48; r < 680; r += 20) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else {
+    // GUILLOCHE_WAVE — original mathematical sinusoidal security rosette waves
+    for (let phase = 0; phase < 14; phase += 1) {
+      ctx.beginPath();
+      const baseY = h * 0.24 + phase * 26;
+      for (let x = 24; x <= w - 24; x += 6) {
+        const t = (x / w) * Math.PI * 4;
+        const y =
+          baseY +
+          Math.sin(t + phase * 0.48) * 24 +
+          Math.cos(t * 2.5 - phase * 0.35) * 11;
+        if (x === 24) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Generates a real tangent-space normal map matching the brushed metal grain + engraved security lines.
+ */
+export function createCardEngravingNormalMap(
+  pattern: CardEngravingPattern,
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 512;
+  const h = 320;
+  const hCanvas = document.createElement('canvas');
+  hCanvas.width = w;
+  hCanvas.height = h;
+  const hCtx = hCanvas.getContext('2d');
+  if (!hCtx) return null;
+
+  // Mid-height brushed metallic baseline
+  hCtx.fillStyle = 'rgb(180,180,180)';
+  hCtx.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 1) {
+    const v = 172 + Math.floor(hashNum(y * 3.1) * 18);
+    hCtx.fillStyle = `rgb(${v},${v},${v})`;
+    hCtx.fillRect(0, y, w, 1);
+  }
+
+  // Carved darker engraving grooves (lower height -> recessed normal bevel!)
+  drawEngravingPattern(hCtx, w, h, pattern, 'rgba(65, 65, 65, 0.85)');
+
+  const src = hCtx.getImageData(0, 0, w, h).data;
+  const nCanvas = document.createElement('canvas');
+  nCanvas.width = w;
+  nCanvas.height = h;
+  const nCtx = nCanvas.getContext('2d');
+  if (!nCtx) return null;
+  const out = nCtx.createImageData(w, h);
+  const dst = out.data;
+
+  const sample = (x: number, y: number) => {
+    const cx = Math.max(0, Math.min(w - 1, x));
+    const cy = Math.max(0, Math.min(h - 1, y));
+    return src[(cy * w + cx) * 4] / 255;
+  };
+
+  const strength = 2.6;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength;
+      const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength;
+      const inv = 1 / Math.hypot(dx, dy, 1);
+      const idx = (y * w + x) * 4;
+      dst[idx] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
+      dst[idx + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255);
+      dst[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      dst[idx + 3] = 255;
+    }
+  }
+  nCtx.putImageData(out, 0, 0);
+
+  const tex = new THREE.CanvasTexture(nCanvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createCardFrontFaceTexture(
+  tierCode: MembershipTierCode,
+  artwork: CardArtworkVersion,
+  person: CardPersonalizationPayload,
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 1024;
+  const h = 646;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const spec = CARD_FINISH_SPECS[artwork.finishPreset];
+  const isDark =
+    artwork.finishPreset === 'CARBON_BRUSHED_GOLD' ||
+    artwork.finishPreset === 'OBSIDIAN_MIRROR_GOLD';
+
+  // Anisotropic metallic gradient base
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, spec.baseTopHex);
+  grad.addColorStop(0.52, spec.baseBottomHex);
+  grad.addColorStop(1, spec.baseTopHex);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Fine horizontal brushed metal hairlines
+  for (let y = 0; y < h; y += 2) {
+    const a = 0.015 + hashNum(y * 7.3) * 0.035;
+    ctx.fillStyle = isDark ? `rgba(255,255,255,${a})` : `rgba(30,35,45,${a})`;
+    ctx.fillRect(0, y, w, 1);
+  }
+
+  // Dark titanium architectural band for PRO tier differentiation
+  if (artwork.finishPreset === 'BRUSHED_TITANIUM') {
+    ctx.fillStyle = 'rgba(23, 25, 31, 0.14)';
+    ctx.fillRect(0, h * 0.62, w, h * 0.24);
+  }
+
+  // Subtle recessed engraving lines
+  drawEngravingPattern(
+    ctx,
+    w,
+    h,
+    artwork.engravingPattern,
+    isDark ? 'rgba(198, 161, 91, 0.13)' : 'rgba(23, 24, 28, 0.08)',
+  );
+
+  // Inner precision border line
+  ctx.strokeStyle = isDark ? 'rgba(226, 190, 117, 0.34)' : 'rgba(23, 24, 28, 0.18)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(36, 36, w - 72, h - 72);
+
+  // Top-left wordmark space (leaves room for physical 3D extruded emblem at left)
+  ctx.fillStyle = spec.textPrimaryHex;
+  ctx.font = '800 34px Inter, Segoe UI, sans-serif';
+  ctx.fillText('KINETIQ', 142, 98);
+
+  ctx.fillStyle = spec.textSecondaryHex;
+  ctx.font = '700 16px ui-monospace, SFMono-Regular, Consolas, monospace';
+  const collectionLabel =
+    tierCode === 'ELITE' || tierCode === 'APEX'
+      ? 'BLACK GOLD COLLECTION'
+      : 'PLATINUM COLLECTION';
+  ctx.fillText(collectionLabel, 144, 128);
+
+  // Top-right Tier Designation (aligned beneath 3D raised crest)
+  ctx.textAlign = 'right';
+  ctx.fillStyle = spec.textSecondaryHex;
+  ctx.font = '700 15px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText('MEMBERSHIP TIER', w - 68, 92);
+
+  ctx.fillStyle = spec.textPrimaryHex;
+  ctx.font = '900 44px Inter, Segoe UI, sans-serif';
+  ctx.fillText(tierCode, w - 68, 142);
+  ctx.textAlign = 'left';
+
+  // Bottom Member Identity & Serial Block
+  if (artwork.showMemberCode) {
+    ctx.fillStyle = spec.textSecondaryHex;
+    ctx.font = '600 21px ui-monospace, SFMono-Regular, Consolas, monospace';
+    ctx.fillText(person.cardNumber, 68, 462);
+  }
+
+  ctx.fillStyle = spec.textSecondaryHex;
+  ctx.font = '700 13px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText(person.isSpecimen ? 'SPECIMEN CREDENTIAL' : 'CARDHOLDER', 68, 514);
+
+  ctx.fillStyle = spec.textPrimaryHex;
+  ctx.font = '800 32px Inter, Segoe UI, sans-serif';
+  ctx.fillText(person.holderName.toUpperCase().slice(0, 26), 68, 554);
+
+  // Right metadata columns
+  ctx.textAlign = 'right';
+  ctx.fillStyle = spec.textSecondaryHex;
+  ctx.font = '700 13px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText(artwork.showValidUntil && person.validUntilLabel ? 'VALID THRU' : 'ISSUED', w - 68, 514);
+
+  ctx.fillStyle = spec.textPrimaryHex;
+  ctx.font = '700 24px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText(
+    artwork.showValidUntil && person.validUntilLabel ? person.validUntilLabel : person.issuedLabel,
+    w - 68,
+    552,
+  );
+
+  if (artwork.showMemberCode) {
+    ctx.fillStyle = spec.textSecondaryHex;
+    ctx.font = '600 15px ui-monospace, SFMono-Regular, Consolas, monospace';
+    ctx.fillText(`ID · ${person.memberCodeDisplay}`, w - 68, 586);
+  }
+  ctx.textAlign = 'left';
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function drawSimulatedQrMatrix(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  seedStr: string,
+  fg: string,
+  bg: string,
+) {
+  ctx.fillStyle = bg;
+  ctx.fillRect(x, y, size, size);
+  const cells = 15;
+  const pad = 12;
+  const cell = (size - pad * 2) / cells;
+  ctx.fillStyle = fg;
+
+  let seed = 0;
+  for (let i = 0; i < seedStr.length; i += 1) {
+    seed = (seed * 31 + seedStr.charCodeAt(i)) % 100003;
+  }
+
+  const isFinder = (r: number, c: number) =>
+    (r < 4 && c < 4) || (r < 4 && c >= cells - 4) || (r >= cells - 4 && c < 4);
+
+  for (let r = 0; r < cells; r += 1) {
+    for (let c = 0; c < cells; c += 1) {
+      let on: boolean;
+      if (isFinder(r, c)) {
+        const lr = r >= cells - 4 ? r - (cells - 4) : r;
+        const lc = c >= cells - 4 ? c - (cells - 4) : c;
+        on = lr === 0 || lr === 3 || lc === 0 || lc === 3 || (lr >= 1 && lr <= 2 && lc >= 1 && lc <= 2);
+      } else {
+        on = hashNum(seed + r * 37 + c * 13) > 0.46;
+      }
+      if (on) {
+        ctx.fillRect(x + pad + c * cell, y + pad + r * cell, cell - 0.8, cell - 0.8);
+      }
+    }
+  }
+}
+
+export function createCardBackFaceTexture(
+  tierCode: MembershipTierCode,
+  artwork: CardArtworkVersion,
+  person: CardPersonalizationPayload,
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 1024;
+  const h = 646;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const spec = CARD_FINISH_SPECS[artwork.finishPreset];
+  const isDark =
+    artwork.finishPreset === 'CARBON_BRUSHED_GOLD' ||
+    artwork.finishPreset === 'OBSIDIAN_MIRROR_GOLD';
+
+  ctx.fillStyle = spec.baseBottomHex;
+  ctx.fillRect(0, 0, w, h);
+
+  for (let y = 0; y < h; y += 2) {
+    const a = 0.015 + hashNum(y * 5.7) * 0.03;
+    ctx.fillStyle = isDark ? `rgba(255,255,255,${a})` : `rgba(25,30,38,${a})`;
+    ctx.fillRect(0, y, w, 1);
+  }
+
+  // Brushed dark magnetic / anodized security strip
+  ctx.fillStyle = isDark ? '#060709' : '#1E2128';
+  ctx.fillRect(0, 66, w, 108);
+
+  ctx.fillStyle = isDark ? '#C6A15B' : '#D9DDE3';
+  ctx.font = '700 15px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText(`KINETIQ ACCESS ARCHITECTURE · ${tierCode} EDITION · NON-TRANSFERABLE`, 64, 126);
+
+  drawEngravingPattern(
+    ctx,
+    w,
+    h,
+    artwork.engravingPattern,
+    isDark ? 'rgba(198, 161, 91, 0.1)' : 'rgba(23, 24, 28, 0.065)',
+  );
+
+  // Back policy & identification block
+  ctx.fillStyle = spec.textPrimaryHex;
+  ctx.font = '800 26px Inter, Segoe UI, sans-serif';
+  ctx.fillText('KINETIQ MULTI-SPORT STUDIO', 64, 258);
+
+  ctx.fillStyle = spec.textSecondaryHex;
+  ctx.font = '500 18px Inter, Segoe UI, sans-serif';
+  ctx.fillText('Thẻ định danh hội viên kỹ thuật số · Quyền lợi áp dụng theo hợp đồng hiệu lực.', 64, 296);
+  ctx.fillText('Digital membership credential · Privileges governed by active contract standing.', 64, 326);
+
+  ctx.font = '600 17px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText(`SERIAL: ${person.cardNumber}`, 64, 412);
+  ctx.fillText(`ARTWORK: ${artwork.id.toUpperCase()} (${artwork.finishPreset})`, 64, 444);
+  ctx.fillText(
+    person.isSpecimen
+      ? 'MODE: PUBLIC SPECIMEN PREVIEW (SIMULATED)'
+      : `ISSUED: ${person.issuedLabel} · SIMULATED QR PASS`,
+    64,
+    476,
+  );
+
+  if (artwork.showQrOnBack) {
+    drawSimulatedQrMatrix(
+      ctx,
+      w - 252,
+      h - 256,
+      184,
+      person.qrSeed,
+      '#17181C',
+      '#F7F8FA',
+    );
+  }
+
+  ctx.strokeStyle = isDark ? 'rgba(226, 190, 117, 0.3)' : 'rgba(23, 24, 28, 0.16)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(36, 36, w - 72, h - 72);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const CARD_SWEEP_VERT = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vNormalView;
+void main() {
+  vUv = uv;
+  vNormalView = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const CARD_SWEEP_FRAG = /* glsl */ `
+precision mediump float;
+varying vec2 vUv;
+varying vec3 vNormalView;
+uniform float uSweepProgress;
+uniform vec3 uSweepColor;
+uniform float uIntensity;
+
+void main() {
+  if (uSweepProgress <= 0.001 || uSweepProgress >= 0.999) discard;
+
+  // Angled luxury specular sheen band sweeping across the metallic billet
+  float diag = (vUv.x * 0.82 + vUv.y * 0.45);
+  float center = -0.25 + uSweepProgress * 1.75;
+  float band = 1.0 - smoothstep(0.0, 0.16, abs(diag - center));
+  float core = 1.0 - smoothstep(0.0, 0.045, abs(diag - center));
+
+  // Modulate by view normal so grazing tilts catch richer reflection
+  float fresnel = 0.65 + 0.35 * (1.0 - abs(vNormalView.z));
+  float alpha = clamp((band * 0.22 + core * 0.32) * uIntensity * fresnel, 0.0, 0.52);
+
+  gl_FragColor = vec4(uSweepColor, alpha);
+}
+`;
+
+/**
+ * Finite-duration GLSL controlled specular light sweep shader (Section 19.4).
+ * Zero idle animation when uSweepProgress is 0 or 1.
+ */
+export function createCardLightSweepShaderMaterial(sweepHex: string): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: CARD_SWEEP_VERT,
+    fragmentShader: CARD_SWEEP_FRAG,
+    uniforms: {
+      uSweepProgress: { value: 0 },
+      uSweepColor: { value: new THREE.Color(sweepHex) },
+      uIntensity: { value: 1.0 },
+    },
+    transparent: true,
+    depthWrite: false,
+  });
+}
