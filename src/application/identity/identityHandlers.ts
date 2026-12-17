@@ -1,0 +1,1185 @@
+import { assertCapability, assertMemberReadScope } from '../../domains/identity/rbac';
+import {
+  checkScheduleConflicts,
+  computeEffectiveSessionCapacity,
+  getOperationalEquipmentForSession,
+  isEquipmentOperationalAndAvailableInInterval,
+} from '../../domains/scheduling/conflicts';
+import { KinetiqBusinessError } from '../../domains/shared/errors';
+import {
+  addMinutesIso,
+  intervalsOverlap,
+  isValidIso,
+  isWithinAccessWindow,
+  parseMs,
+} from '../../domains/shared/time';
+import {
+  KinetiqDatabaseState,
+  Lead,
+  LeadStatus,
+  Member,
+  Role,
+  TrialAppointment,
+  UserAccount,
+} from '../../domains/shared/types';
+import {
+  assertOrReplayIdempotency,
+  recordCommandIdempotency,
+} from '../shared/idempotency';
+import {
+  addAudit,
+  addNotification,
+  cloneState,
+  MutationContext,
+  uid,
+} from '../shared/transactionBoundary';
+
+export const ALLOWED_LEAD_TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
+  NEW: ['CONTACTED', 'TRIAL_SCHEDULED', 'CONVERTED', 'NOT_INTERESTED', 'CLOSED', 'CANCELLED'],
+  CONTACTED: ['TRIAL_SCHEDULED', 'TRIAL_COMPLETED', 'CONVERTED', 'NOT_INTERESTED', 'CLOSED', 'CANCELLED'],
+  TRIAL_SCHEDULED: ['CONTACTED', 'TRIAL_COMPLETED', 'CONVERTED', 'NOT_INTERESTED', 'CLOSED', 'CANCELLED'],
+  TRIAL_COMPLETED: ['CONVERTED', 'NOT_INTERESTED', 'CLOSED', 'CANCELLED'],
+  CONVERTED: [],
+  NOT_INTERESTED: ['CONTACTED', 'TRIAL_SCHEDULED', 'CLOSED'],
+  CLOSED: [],
+  CANCELLED: [],
+};
+
+export function authenticateAccount(
+  state: KinetiqDatabaseState,
+  email: string,
+  password: string,
+): UserAccount {
+  const normalized = email.trim().toLowerCase();
+  const acc = state.accounts.find((a) => a.email.toLowerCase() === normalized);
+  if (!acc || acc.passwordDemo !== password) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Email hoặc mật khẩu demo không chính xác.',
+      overrideEn: 'Invalid demo email or password.',
+    });
+  }
+  if (acc.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED');
+  }
+  return acc;
+}
+
+export function registerMemberAccountCmd(
+  ctx: MutationContext,
+  input: { fullName: string; email: string; phone: string; password: string },
+): { account: UserAccount; member: Member } {
+  const draft = cloneState(ctx.getState());
+  const emailNorm = input.email.trim().toLowerCase();
+  const phoneNorm = input.phone.trim();
+
+  if (
+    draft.accounts.some((a) => a.email.toLowerCase() === emailNorm) ||
+    draft.members.some((m) => m.email.toLowerCase() === emailNorm || m.phone === phoneNorm)
+  ) {
+    throw new KinetiqBusinessError('DUPLICATE_CONTACT');
+  }
+
+  const memberIndex = draft.members.length + 1;
+  const memberId = uid('mem');
+  const memberCode = `KNTQ-${String(memberIndex).padStart(4, '0')}`;
+  const member: Member = {
+    id: memberId,
+    memberCode,
+    fullName: input.fullName.trim(),
+    phone: phoneNorm,
+    email: emailNorm,
+    gender: 'OTHER',
+    dateOfBirth: '1996-01-01',
+    address: 'TP. Hồ Chí Minh',
+    status: 'ACTIVE',
+    joinedAt: draft.demoClockIso,
+    qrToken: `QR-${memberCode}`,
+    emergencyContact: phoneNorm,
+    preferredDisciplineIds: ['disc_gym'],
+    notes: [],
+    version: 1,
+  };
+  const account: UserAccount = {
+    id: uid('acc'),
+    email: emailNorm,
+    passwordDemo: input.password,
+    role: 'MEMBER',
+    displayName: member.fullName,
+    memberId,
+    status: 'ACTIVE',
+  };
+
+  draft.members.unshift(member);
+  draft.accounts.push(account);
+  addAudit(draft, account, 'MEMBER_SELF_REGISTERED', 'Member', memberId, undefined, 'ACTIVE');
+  ctx.commit(draft);
+  return { account, member };
+}
+
+export function submitTrialLeadCmd(
+  ctx: MutationContext,
+  input: {
+    fullName: string;
+    phone: string;
+    email: string;
+    interestedDisciplineId: string;
+    preferredTimeSlot: string;
+    message?: string;
+    consentAccepted: boolean;
+    source?: Lead['source'];
+  },
+): Lead {
+  if (!input.consentAccepted) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng đồng ý chính sách bảo mật thông tin.',
+      overrideEn: 'Please accept the privacy consent checkbox.',
+    });
+  }
+  const draft = cloneState(ctx.getState());
+  const disc = draft.disciplines.find((d) => d.id === input.interestedDisciplineId);
+  if (!disc || !disc.isActive) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Bộ môn tập thử được chọn hiện không còn hoạt động.',
+      overrideEn: 'Selected trial discipline is currently inactive.',
+    });
+  }
+  const emailNorm = input.email.trim().toLowerCase();
+  const phoneNorm = input.phone.trim();
+
+  const dupLead = draft.leads.find(
+    (l) =>
+      (l.email.toLowerCase() === emailNorm || l.phone === phoneNorm) &&
+      l.status !== 'CLOSED' &&
+      l.status !== 'CANCELLED',
+  );
+  if (dupLead) {
+    throw new KinetiqBusinessError('DUPLICATE_CONTACT');
+  }
+
+  const lead: Lead = {
+    id: uid('lead'),
+    fullName: input.fullName.trim(),
+    phone: phoneNorm,
+    email: emailNorm,
+    interestedDisciplineId: input.interestedDisciplineId,
+    preferredTimeSlot: input.preferredTimeSlot,
+    message: input.message?.trim(),
+    consentAccepted: true,
+    status: 'NEW',
+    source: input.source ?? 'WEBSITE_TRIAL',
+    assignedStaffId: 'stf_02',
+    createdAt: draft.demoClockIso,
+    updatedAt: draft.demoClockIso,
+    activities: [
+      {
+        id: uid('lact'),
+        actorId: 'PUBLIC',
+        note: 'Đăng ký tập thử từ website KINETIQ.',
+        toStatus: 'NEW',
+        createdAt: draft.demoClockIso,
+      },
+    ],
+  };
+
+  draft.leads.unshift(lead);
+  addNotification(draft, {
+    recipientActorId: 'acc_reception',
+    category: 'SYSTEM',
+    titleVi: 'Yêu cầu tập thử mới',
+    titleEn: 'New Trial Registration',
+    bodyVi: `${lead.fullName} (${lead.phone}) đăng ký trải nghiệm.`,
+    bodyEn: `${lead.fullName} (${lead.phone}) submitted a trial request.`,
+    linkTo: '/reception/leads',
+  });
+  addAudit(draft, null, 'LEAD_CREATED', 'Lead', lead.id, undefined, 'NEW');
+  ctx.commit(draft);
+  return lead;
+}
+
+function allocateTrialEquipmentInDraft(
+  draft: KinetiqDatabaseState,
+  sessionId: string | undefined,
+  areaId: string,
+  eqType: string | undefined,
+  startTime: string,
+  endTime: string,
+): string | undefined {
+  if (!eqType) return undefined;
+  if (sessionId) {
+    const ses = draft.sessions.find((s) => s.id === sessionId);
+    if (!ses) return undefined;
+    const operationalList = getOperationalEquipmentForSession(draft, ses);
+    const usedEqIds = new Set<string>();
+    draft.bookings
+      .filter(
+        (b) =>
+          b.sessionId === ses.id &&
+          (b.status === 'CONFIRMED' || b.status === 'ATTENDED') &&
+          b.allocatedEquipmentId,
+      )
+      .forEach((b) => usedEqIds.add(b.allocatedEquipmentId!));
+    draft.bookingHolds
+      .filter((h) => h.sessionId === ses.id && h.status === 'ACTIVE' && h.allocatedEquipmentId)
+      .forEach((h) => usedEqIds.add(h.allocatedEquipmentId!));
+    (draft.trialAppointments ?? [])
+      .filter(
+        (t) =>
+          t.sessionId === ses.id &&
+          (t.status === 'SCHEDULED' || t.status === 'ARRIVED') &&
+          t.allocatedEquipmentId,
+      )
+      .forEach((t) => usedEqIds.add(t.allocatedEquipmentId!));
+    const freeEq = operationalList.find((e) => !usedEqIds.has(e.id));
+    if (!freeEq) {
+      throw new KinetiqBusinessError('SESSION_FULL', undefined, {
+        overrideVi: 'Không còn máy đạt chuẩn trống cho khách tập thử ở buổi học này.',
+        overrideEn: 'No operational equipment unit available for this trial appointment.',
+      });
+    }
+    return freeEq.id;
+  }
+
+  const candidateEq = draft.equipment.find(
+    (eq) =>
+      eq.areaId === areaId &&
+      eq.equipmentType === eqType &&
+      isEquipmentOperationalAndAvailableInInterval(draft, eq, startTime, endTime),
+  );
+  if (!candidateEq) {
+    throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+      overrideVi: 'Không còn thiết bị đạt chuẩn trống trong khung giờ hẹn tập thử.',
+      overrideEn: 'No operational equipment available for the proposed trial slot.',
+    });
+  }
+  return candidateEq.id;
+}
+
+function buildTrialAppointmentInDraft(
+  draft: KinetiqDatabaseState,
+  auth: UserAccount,
+  lead: Lead,
+  input: {
+    sessionId?: string;
+    startTime?: string;
+    trainerId?: string;
+    areaId?: string;
+    note?: string;
+    reschedulePreviousId?: string;
+  },
+): TrialAppointment {
+  const nowIso = draft.demoClockIso;
+  if (!input.sessionId && !input.startTime) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng chọn buổi tập thử hoặc ngày giờ hẹn cụ thể để xếp lịch.',
+      overrideEn: 'A published trial session or scheduled trial date/time is required.',
+    });
+  }
+
+  if (!Array.isArray(draft.trialAppointments)) {
+    draft.trialAppointments = [];
+  }
+
+  // Mark any existing active trial appointment as RESCHEDULED cleanly inside atomic draft
+  const prevOpenTrials = draft.trialAppointments.filter(
+    (t) => t.leadId === lead.id && (t.status === 'SCHEDULED' || t.status === 'REQUESTED'),
+  );
+
+  let sesId: string | undefined;
+  let serviceId: string | undefined;
+  let disciplineId = lead.interestedDisciplineId;
+  let areaId: string | undefined = input.areaId;
+  let trainerId: string | undefined = input.trainerId;
+  let startTime: string;
+  let endTime: string;
+  let allocatedEquipmentId: string | undefined;
+
+  if (input.sessionId) {
+    const ses = draft.sessions.find((s) => s.id === input.sessionId && s.status === 'PUBLISHED');
+    if (!ses) {
+      throw new KinetiqBusinessError('NOT_FOUND', undefined, {
+        overrideVi: 'Không tìm thấy buổi tập thử hợp lệ.',
+        overrideEn: 'Selected trial session is unavailable.',
+      });
+    }
+    if (!ses.isTrialEligible) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Buổi tập được chọn không mở cho khách tập thử.',
+        overrideEn: 'Selected session does not allow trial visitors.',
+      });
+    }
+    if (parseMs(ses.startTime) <= parseMs(nowIso)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể xếp lịch tập thử vào buổi tập đã bắt đầu hoặc đã qua.',
+        overrideEn: 'Cannot schedule a trial appointment into a past or started session.',
+      });
+    }
+
+    const srv = draft.services.find((s) => s.id === ses.serviceId);
+    const disc = draft.disciplines.find((d) => d.id === ses.disciplineId);
+    if (!srv?.isActive || !disc?.isActive) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Dịch vụ hoặc bộ môn của lớp tập thử đang tạm ngừng.',
+        overrideEn: 'Service or discipline for this trial session is inactive.',
+      });
+    }
+
+    const closure = draft.closures.find(
+      (c) =>
+        (!c.areaId || c.areaId === ses.areaId) &&
+        intervalsOverlap(ses.startTime, ses.endTime, c.startTime, c.endTime),
+    );
+    if (closure) {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: `Trung tâm hoặc khu vực đóng cửa: ${closure.titleVi}.`,
+        overrideEn: `Facility or zone closed: ${closure.titleEn}.`,
+      });
+    }
+
+    // Temporarily vacate prior active appointment for this lead on same session if rescheduling
+    for (const prevT of prevOpenTrials) {
+      prevT.status = 'RESCHEDULED';
+      prevT.updatedAt = nowIso;
+    }
+
+    const cap = computeEffectiveSessionCapacity(draft, ses);
+    if (cap.remainingSpots <= 0) {
+      throw new KinetiqBusinessError('SESSION_FULL', undefined, {
+        overrideVi: `Lớp tập đã đủ ${cap.effectiveCapacity}/${cap.effectiveCapacity} chỗ (gồm học viên & khách thử).`,
+        overrideEn: `Session is at full capacity (${cap.effectiveCapacity}/${cap.effectiveCapacity}).`,
+      });
+    }
+
+    const reqEqType = srv?.requiresEquipmentType ?? disc?.requiresSpecificEquipmentType;
+    allocatedEquipmentId = allocateTrialEquipmentInDraft(
+      draft,
+      ses.id,
+      ses.areaId,
+      reqEqType,
+      ses.startTime,
+      ses.endTime,
+    );
+
+    sesId = ses.id;
+    serviceId = ses.serviceId;
+    disciplineId = ses.disciplineId;
+    areaId = ses.areaId;
+    trainerId = ses.trainerId;
+    startTime = ses.startTime;
+    endTime = ses.endTime;
+  } else {
+    const startIso = input.startTime!;
+    if (!isValidIso(startIso)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Thời gian hẹn tập thử không hợp lệ.',
+        overrideEn: 'Invalid trial schedule timestamp.',
+      });
+    }
+    if (parseMs(startIso) <= parseMs(nowIso)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Thời gian hẹn tập thử phải nằm trong tương lai.',
+        overrideEn: 'Trial appointment start time must be in the future.',
+      });
+    }
+    const trialEnd = addMinutesIso(startIso, 45);
+    if (
+      !isWithinAccessWindow(startIso, trialEnd, {
+        allowedStartHm: draft.settings.openHour,
+        allowedEndHm: draft.settings.closeHour,
+      })
+    ) {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: `Khung giờ hẹn tập thử nằm ngoài giờ mở cửa (${draft.settings.openHour}–${draft.settings.closeHour}).`,
+        overrideEn: `Trial slot exceeds opening hours (${draft.settings.openHour}–${draft.settings.closeHour}).`,
+      });
+    }
+
+    const disc = draft.disciplines.find((d) => d.id === disciplineId);
+    if (!disc || !disc.isActive) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Bộ môn tập thử đang tạm ngừng hoạt động.',
+        overrideEn: 'Trial discipline is currently inactive.',
+      });
+    }
+
+    const targetArea =
+      (areaId ? draft.areas.find((a) => a.id === areaId) : undefined) ??
+      draft.areas.find((a) => a.supportedDisciplineIds.includes(disciplineId));
+    if (!targetArea) {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE');
+    }
+    areaId = targetArea.id;
+
+    const closure = draft.closures.find(
+      (c) =>
+        (!c.areaId || c.areaId === targetArea.id) &&
+        intervalsOverlap(startIso, trialEnd, c.startTime, c.endTime),
+    );
+    if (closure) {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: `Trung tâm hoặc khu vực đóng cửa trong khung giờ hẹn thử: ${closure.titleVi}.`,
+        overrideEn: `Facility or zone closed during trial slot: ${closure.titleEn}.`,
+      });
+    }
+
+    for (const prevT of prevOpenTrials) {
+      prevT.status = 'RESCHEDULED';
+      prevT.updatedAt = nowIso;
+    }
+
+    if (trainerId) {
+      const conflict = checkScheduleConflicts(draft, {
+        disciplineId,
+        areaId: targetArea.id,
+        trainerId,
+        startTime: startIso,
+        endTime: trialEnd,
+        cleaningBufferMinutes: 0,
+        configuredCapacity: 1,
+        requiredEquipmentType: disc.requiresSpecificEquipmentType,
+      });
+      if (conflict.hasConflict) {
+        const first = conflict.conflicts[0];
+        throw new KinetiqBusinessError(first.code, first.messageVi, {
+          overrideVi: first.messageVi,
+          overrideEn: first.messageEn,
+        });
+      }
+      // Also ensure trainer doesn't collide with another scheduled custom trial
+      const overlappingTrial = draft.trialAppointments.find(
+        (t) =>
+          t.trainerId === trainerId &&
+          (t.status === 'SCHEDULED' || t.status === 'ARRIVED') &&
+          intervalsOverlap(startIso, trialEnd, t.startTime, t.endTime),
+      );
+      if (overlappingTrial) {
+        throw new KinetiqBusinessError('TRAINER_UNAVAILABLE', undefined, {
+          overrideVi: 'Huấn luyện viên đã có lịch hẹn tập thử khác trong khung giờ này.',
+          overrideEn: 'Coach already has another scheduled trial appointment in this slot.',
+        });
+      }
+      allocatedEquipmentId = conflict.eligibleEquipmentIds[0];
+    } else if (disc.requiresSpecificEquipmentType) {
+      allocatedEquipmentId = allocateTrialEquipmentInDraft(
+        draft,
+        undefined,
+        targetArea.id,
+        disc.requiresSpecificEquipmentType,
+        startIso,
+        trialEnd,
+      );
+    }
+
+    startTime = startIso;
+    endTime = trialEnd;
+  }
+
+  const appointment: TrialAppointment = {
+    id: uid('trl'),
+    leadId: lead.id,
+    sessionId: sesId,
+    serviceId,
+    disciplineId,
+    areaId,
+    trainerId,
+    allocatedEquipmentId,
+    startTime,
+    endTime,
+    status: 'SCHEDULED',
+    createdByActorId: auth.id,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  draft.trialAppointments.unshift(appointment);
+
+  for (const prevT of prevOpenTrials) {
+    prevT.rescheduledToId = appointment.id;
+  }
+  if (input.reschedulePreviousId) {
+    const targetPrev = draft.trialAppointments.find((t) => t.id === input.reschedulePreviousId);
+    if (targetPrev) {
+      targetPrev.status = 'RESCHEDULED';
+      targetPrev.rescheduledToId = appointment.id;
+      targetPrev.updatedAt = nowIso;
+    }
+  }
+
+  const prevLeadStatus = lead.status;
+  lead.status = 'TRIAL_SCHEDULED';
+  lead.trialSessionId = sesId;
+  lead.trialScheduledAt = startTime;
+  lead.trialAssignedTrainerId = trainerId;
+  lead.updatedAt = nowIso;
+  lead.activities.unshift({
+    id: uid('lact'),
+    actorId: auth.id,
+    note: input.note?.trim() || `Xếp lịch tập thử (${startTime.slice(0, 16)})`,
+    fromStatus: prevLeadStatus,
+    toStatus: 'TRIAL_SCHEDULED',
+    createdAt: nowIso,
+  });
+
+  return appointment;
+}
+
+export function scheduleTrialAppointmentCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    leadId: string;
+    sessionId?: string;
+    startTime?: string;
+    trainerId?: string;
+    areaId?: string;
+    note?: string;
+    idempotencyKey?: string;
+  },
+): TrialAppointment {
+  const auth = assertCapability(actor, 'MANAGE_LEADS');
+  const existingRecord = assertOrReplayIdempotency(
+    ctx.getState(),
+    auth,
+    'SCHEDULE_TRIAL_APPOINTMENT',
+    input.idempotencyKey,
+    {
+      leadId: input.leadId,
+      sessionId: input.sessionId,
+      startTime: input.startTime,
+      trainerId: input.trainerId,
+      areaId: input.areaId,
+    },
+  );
+  if (existingRecord?.resultSummary?.entityId) {
+    const existing = (ctx.getState().trialAppointments ?? []).find(
+      (t) => t.id === existingRecord.resultSummary?.entityId,
+    );
+    if (existing) return existing;
+  }
+
+  const draft = cloneState(ctx.getState());
+  const lead = draft.leads.find((l) => l.id === input.leadId);
+  if (!lead) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (lead.status === 'CONVERTED' || lead.status === 'CLOSED' || lead.status === 'CANCELLED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Không thể xếp lịch tập thử cho Lead ở trạng thái ${lead.status}.`,
+      overrideEn: `Cannot schedule trial for lead in status ${lead.status}.`,
+    });
+  }
+
+  const prevLeadStatus = lead.status;
+  const appointment = buildTrialAppointmentInDraft(draft, auth, lead, input);
+  recordCommandIdempotency(draft, {
+    key: input.idempotencyKey,
+    command: 'SCHEDULE_TRIAL_APPOINTMENT',
+    actor: auth,
+    canonicalPayload: {
+      leadId: input.leadId,
+      sessionId: input.sessionId,
+      startTime: input.startTime,
+      trainerId: input.trainerId,
+      areaId: input.areaId,
+    },
+    status: 'SUCCEEDED',
+    entityId: appointment.id,
+  });
+  addAudit(draft, auth, 'TRIAL_APPOINTMENT_SCHEDULED', 'TrialAppointment', appointment.id, prevLeadStatus, 'SCHEDULED', lead.id);
+  ctx.commit(draft);
+  return appointment;
+}
+
+export function rescheduleTrialAppointmentCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  trialAppointmentId: string,
+  input: {
+    sessionId?: string;
+    startTime?: string;
+    trainerId?: string;
+    areaId?: string;
+    note?: string;
+  },
+): { cancelledAppointment: TrialAppointment; newAppointment: TrialAppointment } {
+  const auth = assertCapability(actor, 'MANAGE_LEADS');
+  const draft = cloneState(ctx.getState());
+  const existing = (draft.trialAppointments ?? []).find((t) => t.id === trialAppointmentId);
+  if (!existing) throw new KinetiqBusinessError('NOT_FOUND');
+  if (existing.status !== 'SCHEDULED' && existing.status !== 'REQUESTED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Chỉ có thể đổi lịch hẹn tập thử đang ở trạng thái đã xếp lịch.',
+      overrideEn: 'Only scheduled trial appointments can be rescheduled.',
+    });
+  }
+  const lead = draft.leads.find((l) => l.id === existing.leadId);
+  if (!lead) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const newAppointment = buildTrialAppointmentInDraft(draft, auth, lead, {
+    ...input,
+    reschedulePreviousId: existing.id,
+    note: input.note ?? 'Đổi lịch hẹn tập thử',
+  });
+  addAudit(draft, auth, 'TRIAL_APPOINTMENT_RESCHEDULED', 'TrialAppointment', newAppointment.id, existing.id, 'SCHEDULED');
+  ctx.commit(draft);
+  return { cancelledAppointment: existing, newAppointment };
+}
+
+export function cancelTrialAppointmentCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  trialAppointmentId: string,
+  reason: string,
+  onAfterSessionSlotFreed?: (draft: KinetiqDatabaseState, sessionId: string) => void,
+): TrialAppointment {
+  const auth = assertCapability(actor, 'MANAGE_LEADS');
+  const draft = cloneState(ctx.getState());
+  const appt = (draft.trialAppointments ?? []).find((t) => t.id === trialAppointmentId);
+  if (!appt) throw new KinetiqBusinessError('NOT_FOUND');
+  if (appt.status === 'CANCELLED' || appt.status === 'COMPLETED') {
+    return appt;
+  }
+
+  const prev = appt.status;
+  appt.status = 'CANCELLED';
+  appt.cancellationReason = reason.trim() || 'Cancelled by staff';
+  appt.allocatedEquipmentId = undefined;
+  appt.updatedAt = draft.demoClockIso;
+
+  const lead = draft.leads.find((l) => l.id === appt.leadId);
+  if (lead && lead.status === 'TRIAL_SCHEDULED') {
+    lead.status = 'CONTACTED';
+    lead.trialSessionId = undefined;
+    lead.trialScheduledAt = undefined;
+    lead.updatedAt = draft.demoClockIso;
+    lead.activities.unshift({
+      id: uid('lact'),
+      actorId: auth.id,
+      note: `Hủy lịch tập thử: ${appt.cancellationReason}`,
+      fromStatus: 'TRIAL_SCHEDULED',
+      toStatus: 'CONTACTED',
+      createdAt: draft.demoClockIso,
+    });
+  }
+
+  if (appt.sessionId && onAfterSessionSlotFreed) {
+    onAfterSessionSlotFreed(draft, appt.sessionId);
+  }
+
+  addAudit(draft, auth, 'TRIAL_APPOINTMENT_CANCELLED', 'TrialAppointment', appt.id, prev, 'CANCELLED', appt.cancellationReason);
+  ctx.commit(draft);
+  return appt;
+}
+
+export function markTrialAttendanceCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  trialAppointmentId: string,
+  outcome: 'ARRIVED' | 'COMPLETED' | 'NO_SHOW',
+  note?: string,
+  onAfterSessionSlotFreed?: (draft: KinetiqDatabaseState, sessionId: string) => void,
+): TrialAppointment {
+  const auth = assertCapability(actor, 'MANAGE_LEADS');
+  const draft = cloneState(ctx.getState());
+  const appt = (draft.trialAppointments ?? []).find((t) => t.id === trialAppointmentId);
+  if (!appt) throw new KinetiqBusinessError('NOT_FOUND');
+  if (appt.status === 'CANCELLED' || appt.status === 'RESCHEDULED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Không thể cập nhật điểm danh cho lịch tập thử đã hủy hoặc đã đổi.',
+      overrideEn: 'Cannot mark attendance on a cancelled or rescheduled trial appointment.',
+    });
+  }
+
+  const prev = appt.status;
+  appt.status = outcome;
+  appt.attendanceOutcome = outcome;
+  if (outcome === 'NO_SHOW' || outcome === 'COMPLETED') {
+    appt.allocatedEquipmentId = undefined;
+  }
+  appt.updatedAt = draft.demoClockIso;
+
+  const lead = draft.leads.find((l) => l.id === appt.leadId);
+  if (lead) {
+    const prevLead = lead.status;
+    if (outcome === 'COMPLETED') {
+      lead.status = 'TRIAL_COMPLETED';
+    }
+    lead.updatedAt = draft.demoClockIso;
+    lead.activities.unshift({
+      id: uid('lact'),
+      actorId: auth.id,
+      note: note?.trim() || `Trạng thái buổi tập thử: ${outcome}`,
+      fromStatus: prevLead,
+      toStatus: lead.status,
+      createdAt: draft.demoClockIso,
+    });
+  }
+
+  if (outcome === 'NO_SHOW' && appt.sessionId && onAfterSessionSlotFreed) {
+    onAfterSessionSlotFreed(draft, appt.sessionId);
+  }
+
+  addAudit(draft, auth, 'TRIAL_ATTENDANCE_MARKED', 'TrialAppointment', appt.id, prev, outcome, note);
+  ctx.commit(draft);
+  return appt;
+}
+
+export function updateLeadStatusCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  leadId: string,
+  nextStatus: LeadStatus,
+  note: string,
+  trialSessionId?: string,
+  trialScheduledAt?: string,
+  trialAssignedTrainerId?: string,
+  onAfterSessionSlotFreed?: (draft: KinetiqDatabaseState, sessionId: string) => void,
+): Lead {
+  const auth = assertCapability(actor, 'MANAGE_LEADS');
+  const draft = cloneState(ctx.getState());
+  const lead = draft.leads.find((l) => l.id === leadId);
+  if (!lead) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const prev = lead.status;
+  if (prev !== nextStatus && !ALLOWED_LEAD_TRANSITIONS[prev].includes(nextStatus)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Không thể chuyển trạng thái Lead từ ${prev} sang ${nextStatus}.`,
+      overrideEn: `Invalid lead status transition from ${prev} to ${nextStatus}.`,
+    });
+  }
+
+  if (nextStatus === 'TRIAL_SCHEDULED') {
+    buildTrialAppointmentInDraft(draft, auth, lead, {
+      sessionId: trialSessionId,
+      startTime: trialScheduledAt,
+      trainerId: trialAssignedTrainerId,
+      note,
+    });
+  } else {
+    if (!Array.isArray(draft.trialAppointments)) {
+      draft.trialAppointments = [];
+    }
+    const openTrials = draft.trialAppointments.filter(
+      (t) => t.leadId === lead.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
+    );
+    if (nextStatus === 'TRIAL_COMPLETED') {
+      openTrials.forEach((t) => {
+        t.status = 'COMPLETED';
+        t.attendanceOutcome = 'COMPLETED';
+        t.updatedAt = draft.demoClockIso;
+      });
+    } else if (nextStatus === 'CANCELLED' || nextStatus === 'CLOSED' || nextStatus === 'NOT_INTERESTED') {
+      openTrials.forEach((t) => {
+        t.status = 'CANCELLED';
+        t.cancellationReason = note.trim() || `Lead transitioned to ${nextStatus}`;
+        t.allocatedEquipmentId = undefined;
+        t.updatedAt = draft.demoClockIso;
+        if (t.sessionId && onAfterSessionSlotFreed) {
+          onAfterSessionSlotFreed(draft, t.sessionId);
+        }
+      });
+    }
+    lead.status = nextStatus;
+    lead.updatedAt = draft.demoClockIso;
+    lead.activities.unshift({
+      id: uid('lact'),
+      actorId: auth.id,
+      note: note.trim() || `Chuyển trạng thái sang ${nextStatus}`,
+      fromStatus: prev,
+      toStatus: nextStatus,
+      createdAt: draft.demoClockIso,
+    });
+  }
+
+  addAudit(draft, auth, 'LEAD_STATUS_UPDATED', 'Lead', lead.id, prev, nextStatus, note);
+  ctx.commit(draft);
+  return lead;
+}
+
+export function convertLeadToMemberCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  leadId: string,
+  options?: { linkExistingMemberId?: string },
+): { lead: Lead; member: Member; linkedExisting: boolean } {
+  const auth = assertCapability(actor, 'MANAGE_LEADS');
+  const draft = cloneState(ctx.getState());
+  const lead = draft.leads.find((l) => l.id === leadId);
+  if (!lead) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (lead.status === 'CONVERTED') {
+    throw new KinetiqBusinessError('DUPLICATE_CONTACT', undefined, {
+      overrideVi: 'Lead này đã được chuyển đổi thành hội viên trước đó.',
+      overrideEn: 'This lead has already been converted to a member.',
+    });
+  }
+  if (lead.status === 'CLOSED' || lead.status === 'CANCELLED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Không thể chuyển đổi Lead đã đóng hoặc đã hủy.',
+      overrideEn: `Cannot convert lead from terminal state ${lead.status}.`,
+    });
+  }
+
+  const existingMatch = draft.members.find(
+    (m) => m.phone === lead.phone || m.email.toLowerCase() === lead.email.toLowerCase(),
+  );
+
+  if (existingMatch && !options?.linkExistingMemberId) {
+    throw new KinetiqBusinessError('DUPLICATE_CONTACT', undefined, {
+      overrideVi: `Phát hiện hội viên trùng thông tin (${existingMatch.memberCode} - ${existingMatch.fullName}). Vui lòng chọn liên kết hồ sơ hiện có.`,
+      overrideEn: `Existing member match found (${existingMatch.memberCode} - ${existingMatch.fullName}). Link to existing profile instead of creating duplicate.`,
+      existingMemberId: existingMatch.id,
+    });
+  }
+
+  let member: Member;
+  let linkedExisting = false;
+
+  if (options?.linkExistingMemberId) {
+    const target = draft.members.find((m) => m.id === options.linkExistingMemberId);
+    if (!target) throw new KinetiqBusinessError('NOT_FOUND');
+    member = target;
+    linkedExisting = true;
+  } else {
+    const memberCode = `KNTQ-${String(draft.members.length + 1).padStart(4, '0')}`;
+    member = {
+      id: uid('mem'),
+      memberCode,
+      fullName: lead.fullName,
+      phone: lead.phone,
+      email: lead.email,
+      gender: 'OTHER',
+      dateOfBirth: '1995-05-15',
+      address: 'TP. Hồ Chí Minh',
+      status: 'ACTIVE',
+      joinedAt: draft.demoClockIso,
+      qrToken: `QR-${memberCode}`,
+      emergencyContact: lead.phone,
+      preferredDisciplineIds: [lead.interestedDisciplineId],
+      leadOriginId: lead.id,
+      notes: [
+        {
+          id: uid('note'),
+          authorStaffId: auth.staffId ?? auth.id,
+          content: `Chuyển đổi từ Lead #${lead.id} (${lead.source}).`,
+          createdAt: draft.demoClockIso,
+        },
+      ],
+      version: 1,
+    };
+    draft.members.unshift(member);
+    draft.accounts.push({
+      id: uid('acc'),
+      email: member.email,
+      passwordDemo: 'KinetiqDemo#2026',
+      role: 'MEMBER',
+      displayName: member.fullName,
+      memberId: member.id,
+      status: 'ACTIVE',
+    });
+  }
+
+  // Link all prior TrialAppointment history cleanly without mutating credits
+  (draft.trialAppointments ?? [])
+    .filter((t) => t.leadId === lead.id)
+    .forEach((t) => {
+      t.convertedMemberId = member.id;
+      t.updatedAt = draft.demoClockIso;
+    });
+
+  const prevStatus = lead.status;
+  lead.status = 'CONVERTED';
+  lead.convertedMemberId = member.id;
+  lead.updatedAt = draft.demoClockIso;
+  lead.activities.unshift({
+    id: uid('lact'),
+    actorId: auth.id,
+    note: linkedExisting
+      ? `Liên kết vào hội viên hiện có ${member.memberCode}.`
+      : `Chuyển đổi thành hội viên mới ${member.memberCode}.`,
+    fromStatus: prevStatus,
+    toStatus: 'CONVERTED',
+    createdAt: draft.demoClockIso,
+  });
+
+  addAudit(draft, auth, 'LEAD_CONVERTED', 'Lead', lead.id, prevStatus, 'CONVERTED', member.memberCode);
+  ctx.commit(draft);
+  return { lead, member, linkedExisting };
+}
+
+export function getMemberOverviewQuery(state: KinetiqDatabaseState, actor: UserAccount | null, memberId: string) {
+  assertMemberReadScope(actor, memberId);
+  const member = state.members.find((m) => m.id === memberId);
+  if (!member) throw new KinetiqBusinessError('NOT_FOUND');
+  if (member.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng, không thể truy cập.',
+      overrideEn: 'Member account is suspended or inactive.',
+    });
+  }
+
+  return {
+    member,
+    memberships: state.memberships.filter((ms) => ms.memberId === memberId),
+    buckets: state.creditBuckets.filter((b) => b.memberId === memberId),
+    bookings: state.bookings.filter((b) => b.memberId === memberId),
+    waitlist: state.waitlistEntries.filter((w) => w.memberId === memberId),
+    invoices: state.invoices.filter((i) => i.memberId === memberId),
+    payments: state.payments.filter((p) => p.memberId === memberId),
+    visits: state.visits.filter((v) => v.memberId === memberId),
+    transactions: state.entitlementTransactions.filter((t) => t.memberId === memberId),
+  };
+}
+
+export function createMemberCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    fullName: string;
+    phone: string;
+    email: string;
+    gender: Member['gender'];
+    dateOfBirth: string;
+    address: string;
+    preferredDisciplineIds: string[];
+  },
+): Member {
+  const auth = assertCapability(actor, 'MANAGE_MEMBERS');
+  const draft = cloneState(ctx.getState());
+  const emailNorm = input.email.trim().toLowerCase();
+  const phoneNorm = input.phone.trim();
+  if (draft.members.some((m) => m.phone === phoneNorm || m.email.toLowerCase() === emailNorm)) {
+    throw new KinetiqBusinessError('DUPLICATE_CONTACT');
+  }
+  const memberCode = `KNTQ-${String(draft.members.length + 1).padStart(4, '0')}`;
+  const member: Member = {
+    id: uid('mem'),
+    memberCode,
+    fullName: input.fullName.trim(),
+    phone: phoneNorm,
+    email: emailNorm,
+    gender: input.gender,
+    dateOfBirth: input.dateOfBirth,
+    address: input.address,
+    status: 'ACTIVE',
+    joinedAt: draft.demoClockIso,
+    qrToken: `QR-${memberCode}`,
+    emergencyContact: phoneNorm,
+    preferredDisciplineIds: input.preferredDisciplineIds,
+    notes: [],
+    version: 1,
+  };
+  draft.members.unshift(member);
+  draft.accounts.push({
+    id: uid('acc'),
+    email: emailNorm,
+    passwordDemo: 'KinetiqDemo#2026',
+    role: 'MEMBER',
+    displayName: member.fullName,
+    memberId: member.id,
+    status: 'ACTIVE',
+  });
+  addAudit(draft, auth, 'MEMBER_CREATED', 'Member', member.id, undefined, 'ACTIVE');
+  ctx.commit(draft);
+  return member;
+}
+
+export function updateMemberProfileCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  memberId: string,
+  patch: Partial<Pick<Member, 'fullName' | 'phone' | 'address' | 'status' | 'emergencyContact'>>,
+): Member {
+  if (actor?.role === 'MEMBER') {
+    assertMemberReadScope(actor, memberId);
+    if (patch.status) throw new KinetiqBusinessError('PERMISSION_DENIED');
+  } else {
+    assertCapability(actor, 'MANAGE_MEMBERS');
+  }
+  const draft = cloneState(ctx.getState());
+  const member = draft.members.find((m) => m.id === memberId);
+  if (!member) throw new KinetiqBusinessError('NOT_FOUND');
+  if (member.status !== 'ACTIVE' && patch.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng.',
+      overrideEn: 'Member account is suspended or inactive.',
+    });
+  }
+
+  const prevStatus = member.status;
+  Object.assign(member, patch);
+  member.version += 1;
+  if (patch.status && patch.status !== prevStatus) {
+    addAudit(draft, actor, 'MEMBER_STATUS_CHANGED', 'Member', memberId, prevStatus, patch.status);
+  }
+  ctx.commit(draft);
+  return member;
+}
+
+export function addMemberNoteCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  memberId: string,
+  content: string,
+): Member {
+  const auth = assertCapability(actor, 'MANAGE_MEMBERS');
+  const draft = cloneState(ctx.getState());
+  const member = draft.members.find((m) => m.id === memberId);
+  if (!member) throw new KinetiqBusinessError('NOT_FOUND');
+  if (member.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng.',
+      overrideEn: 'Member account is suspended or inactive.',
+    });
+  }
+  member.notes.unshift({
+    id: uid('note'),
+    authorStaffId: auth.staffId ?? auth.id,
+    content: content.trim(),
+    createdAt: draft.demoClockIso,
+  });
+  ctx.commit(draft);
+  return member;
+}
+
+export function previewAccountRoleChangeImpactQuery(
+  state: KinetiqDatabaseState,
+  actor: UserAccount | null,
+  accountId: string,
+  newRole: Role,
+): {
+  allowed: boolean;
+  blockingReasonVi?: string;
+  blockingReasonEn?: string;
+  activeTrainerSessionsCount: number;
+  linkedTrainerName?: string;
+  linkedMemberCode?: string;
+  currentRole: Role;
+  targetRole: Role;
+} {
+  const acc = state.accounts.find((a) => a.id === accountId);
+  if (!acc) {
+    return {
+      allowed: false,
+      blockingReasonVi: 'Không tìm thấy tài khoản.',
+      blockingReasonEn: 'Account not found.',
+      activeTrainerSessionsCount: 0,
+      currentRole: 'PUBLIC',
+      targetRole: newRole,
+    };
+  }
+  const nowMs = parseMs(state.demoClockIso);
+  const activeTrainerSessionsCount = acc.trainerId
+    ? state.sessions.filter(
+        (s) =>
+          s.trainerId === acc.trainerId &&
+          s.status === 'PUBLISHED' &&
+          parseMs(s.endTime) >= nowMs,
+      ).length
+    : 0;
+  const linkedTrainer = acc.trainerId ? state.trainers.find((t) => t.id === acc.trainerId) : undefined;
+  const linkedMember = acc.memberId ? state.members.find((m) => m.id === acc.memberId) : undefined;
+
+  let blockingReasonVi: string | undefined;
+  let blockingReasonEn: string | undefined;
+
+  if (actor && acc.id === actor.id && newRole !== 'SYSTEM_ADMIN') {
+    blockingReasonVi = 'Không thể tự hạ quyền Quản trị viên đang đăng nhập.';
+    blockingReasonEn = 'Cannot demote your own currently active SYSTEM_ADMIN account.';
+  } else if (acc.role === 'SYSTEM_ADMIN' && newRole !== 'SYSTEM_ADMIN') {
+    const activeAdmins = state.accounts.filter((a) => a.role === 'SYSTEM_ADMIN' && a.status === 'ACTIVE');
+    if (activeAdmins.length <= 1 && activeAdmins.some((a) => a.id === acc.id)) {
+      blockingReasonVi = 'Không thể hạ quyền Quản trị viên hệ thống hoạt động cuối cùng.';
+      blockingReasonEn = 'Cannot demote the last active SYSTEM_ADMIN account.';
+    }
+  } else if (newRole === 'MEMBER' && !acc.memberId) {
+    blockingReasonVi = 'Tài khoản chưa gắn với hồ sơ hội viên (memberId).';
+    blockingReasonEn = 'Account has no linked memberId profile for MEMBER role.';
+  } else if (newRole === 'TRAINER' && !acc.trainerId) {
+    blockingReasonVi = 'Tài khoản nhân sự chưa gắn hồ sơ huấn luyện viên (trainerId).';
+    blockingReasonEn = 'Account has no linked trainerId profile for TRAINER role.';
+  } else if (newRole === 'PUBLIC') {
+    blockingReasonVi = 'Không thể gán vai trò PUBLIC cho tài khoản nội bộ.';
+    blockingReasonEn = 'Cannot assign PUBLIC role to a user account.';
+  } else if (acc.role === 'TRAINER' && newRole !== 'TRAINER' && activeTrainerSessionsCount > 0) {
+    blockingReasonVi = `HLV ${linkedTrainer?.fullName ?? acc.displayName} còn ${activeTrainerSessionsCount} buổi dạy đang mở lịch; cần điều phối lại HLV trước khi đổi vai trò.`;
+    blockingReasonEn = `Trainer still has ${activeTrainerSessionsCount} upcoming published sessions that require reassignment first.`;
+  }
+
+  return {
+    allowed: !blockingReasonVi,
+    blockingReasonVi,
+    blockingReasonEn,
+    activeTrainerSessionsCount,
+    linkedTrainerName: linkedTrainer?.fullName,
+    linkedMemberCode: linkedMember?.memberCode,
+    currentRole: acc.role,
+    targetRole: newRole,
+  };
+}
+
+export function updateAccountRoleCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  accountId: string,
+  newRole: Role,
+  reason?: string,
+): UserAccount {
+  const auth = assertCapability(actor, 'MANAGE_SYSTEM');
+  const draft = cloneState(ctx.getState());
+  const acc = draft.accounts.find((a) => a.id === accountId);
+  if (!acc) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const preview = previewAccountRoleChangeImpactQuery(draft, auth, accountId, newRole);
+  if (!preview.allowed) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: preview.blockingReasonVi,
+      overrideEn: preview.blockingReasonEn,
+    });
+  }
+
+  const prev = acc.role;
+  acc.role = newRole;
+  if (acc.staffId && newRole !== 'MEMBER' && newRole !== 'PUBLIC') {
+    const st = draft.staff.find((s) => s.id === acc.staffId);
+    if (st) st.role = newRole;
+  }
+  addAudit(draft, auth, 'ACCOUNT_ROLE_UPDATED', 'UserAccount', acc.id, prev, newRole, reason);
+  ctx.commit(draft);
+  return acc;
+}
+
+export function updateAccountStatusCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  accountId: string,
+  status: UserAccount['status'],
+): UserAccount {
+  const auth = assertCapability(actor, 'MANAGE_SYSTEM');
+  const draft = cloneState(ctx.getState());
+  const acc = draft.accounts.find((a) => a.id === accountId);
+  if (!acc) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (status !== 'ACTIVE' && acc.id === auth.id) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Không thể tự khóa tài khoản quản trị đang đăng nhập.',
+      overrideEn: 'Cannot suspend or deactivate your own currently active account.',
+    });
+  }
+  if (acc.role === 'SYSTEM_ADMIN' && acc.status === 'ACTIVE' && status !== 'ACTIVE') {
+    const activeAdmins = draft.accounts.filter((a) => a.role === 'SYSTEM_ADMIN' && a.status === 'ACTIVE');
+    if (activeAdmins.length <= 1) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể tạm khóa Quản trị viên hệ thống hoạt động cuối cùng.',
+        overrideEn: 'Cannot suspend the last active SYSTEM_ADMIN account.',
+      });
+    }
+  }
+
+  const prev = acc.status;
+  acc.status = status;
+  if (acc.staffId) {
+    const st = draft.staff.find((s) => s.id === acc.staffId);
+    if (st) st.status = status;
+  }
+  addAudit(draft, auth, 'ACCOUNT_STATUS_UPDATED', 'UserAccount', acc.id, prev, status);
+  ctx.commit(draft);
+  return acc;
+}

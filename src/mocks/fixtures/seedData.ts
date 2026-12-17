@@ -34,6 +34,7 @@ import {
   TrainerAvailability,
   TrainerProfile,
   TrainingArea,
+  TrialAppointment,
   UserAccount,
   WaitlistEntry,
 } from '../../domains/shared/types';
@@ -1797,7 +1798,31 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     },
   ];
 
-  // 12. Prospective Trial Leads
+  // 12. Prospective Trial Leads & Authoritative TrialAppointments
+  const lead002TrialSession = sessions.find(
+    (s) => s.disciplineId === 'disc_gym' && s.status === 'PUBLISHED' && s.startTime > nowIso && s.isTrialEligible,
+  ) ?? sessions.find((s) => s.disciplineId === 'disc_gym' && s.status === 'PUBLISHED' && s.startTime > nowIso);
+
+  const trialAppointments: TrialAppointment[] = lead002TrialSession
+    ? [
+        {
+          id: 'trl_seed_002',
+          leadId: 'lead_002',
+          sessionId: lead002TrialSession.id,
+          serviceId: lead002TrialSession.serviceId,
+          disciplineId: lead002TrialSession.disciplineId,
+          areaId: lead002TrialSession.areaId,
+          trainerId: lead002TrialSession.trainerId,
+          startTime: lead002TrialSession.startTime,
+          endTime: lead002TrialSession.endTime,
+          status: 'SCHEDULED',
+          createdByActorId: 'acc_reception',
+          createdAt: addDaysIso(nowIso, -1),
+          updatedAt: addDaysIso(nowIso, -1),
+        },
+      ]
+    : [];
+
   const leads: Lead[] = [
     {
       id: 'lead_001',
@@ -1833,7 +1858,9 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       consentAccepted: true,
       status: 'TRIAL_SCHEDULED',
       source: 'WALK_IN',
-      trialSessionId: sessions.find((s) => s.disciplineId === 'disc_gym' && s.startTime > nowIso)?.id,
+      trialSessionId: lead002TrialSession?.id,
+      trialScheduledAt: lead002TrialSession?.startTime,
+      trialAssignedTrainerId: lead002TrialSession?.trainerId,
       assignedStaffId: 'stf_02',
       createdAt: addDaysIso(nowIso, -2),
       updatedAt: addDaysIso(nowIso, -1),
@@ -1970,6 +1997,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     scheduleSeries,
     sessions,
     bookings,
+    trialAppointments,
     bookingHolds: [],
     waitlistEntries,
     waitlistOffers: [],
@@ -1983,5 +2011,6 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     refunds,
     notifications,
     auditLogs,
+    commandRecords: [],
   };
 }

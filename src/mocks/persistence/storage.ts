@@ -35,6 +35,7 @@ const REQUIRED_COLLECTION_KEYS: Array<keyof KinetiqDatabaseState> = [
   'scheduleSeries',
   'sessions',
   'bookings',
+  'trialAppointments',
   'bookingHolds',
   'waitlistEntries',
   'waitlistOffers',
@@ -48,6 +49,7 @@ const REQUIRED_COLLECTION_KEYS: Array<keyof KinetiqDatabaseState> = [
   'refunds',
   'notifications',
   'auditLogs',
+  'commandRecords',
 ];
 
 export function validateSnapshotState(candidate: unknown): {
@@ -67,6 +69,13 @@ export function validateSnapshotState(candidate: unknown): {
   }
   if (!s.settings || typeof s.settings.centerName !== 'string') {
     return { valid: false, reason: 'Missing center settings' };
+  }
+  // Forward-compatible Phase 5 collection hydration on valid v1 snapshots
+  if (!Array.isArray(s.trialAppointments)) {
+    s.trialAppointments = [];
+  }
+  if (!Array.isArray(s.commandRecords)) {
+    s.commandRecords = [];
   }
   for (const key of REQUIRED_COLLECTION_KEYS) {
     if (!Array.isArray(s[key])) {

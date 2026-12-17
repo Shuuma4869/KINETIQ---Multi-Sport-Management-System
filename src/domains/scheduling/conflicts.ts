@@ -60,6 +60,20 @@ export function isEquipmentOperationalAndAvailableInInterval(
   );
   if (overlappingAllocation) return false;
 
+  // Also check active trial appointments holding equipment cleanly
+  const overlappingTrialEq = (state.trialAppointments ?? []).some((t) => {
+    if (
+      t.status !== 'SCHEDULED' &&
+      t.status !== 'ARRIVED'
+    ) {
+      return false;
+    }
+    if (t.sessionId && t.sessionId === excludeSessionId) return false;
+    if (t.allocatedEquipmentId !== item.id) return false;
+    return intervalsOverlap(startTime, endTimeWithBuffer, t.startTime, t.endTime);
+  });
+  if (overlappingTrialEq) return false;
+
   // Also check other active sessions in same interval that explicitly hold this equipment
   const overlappingSession = state.sessions.some((s) => {
     if (s.id === excludeSessionId || s.status === 'CANCELLED') return false;
@@ -95,7 +109,17 @@ export function getOperationalEquipmentForSession(
         intervalsOverlap(session.startTime, sessionEndWithBuffer, other.startTime, otherEnd)
       );
     });
-    return !bookedElsewhere;
+    if (bookedElsewhere) return false;
+
+    const trialHeldElsewhere = (state.trialAppointments ?? []).some((t) => {
+      if (t.status !== 'SCHEDULED' && t.status !== 'ARRIVED') return false;
+      if (t.sessionId === session.id) return false;
+      return (
+        t.allocatedEquipmentId === item.id &&
+        intervalsOverlap(session.startTime, sessionEndWithBuffer, t.startTime, t.endTime)
+      );
+    });
+    return !trialHeldElsewhere;
   });
 }
 
@@ -106,7 +130,9 @@ export function computeEffectiveSessionCapacity(
   effectiveCapacity: number;
   confirmedBookings: number;
   activeHolds: number;
+  trialAppointmentsCount: number;
   remainingSpots: number;
+  rawRemainingSpots: number;
   operationalEquipmentCount: number | null;
 } {
   const area = state.areas.find((a) => a.id === session.areaId);
@@ -134,13 +160,22 @@ export function computeEffectiveSessionCapacity(
     (h) => h.sessionId === session.id && h.status === 'ACTIVE',
   ).length;
 
-  const remainingSpots = Math.max(0, effectiveCapacity - confirmedBookings - activeHolds);
+  const trialAppointmentsCount = (state.trialAppointments ?? []).filter(
+    (t) =>
+      t.sessionId === session.id &&
+      (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
+  ).length;
+
+  const rawRemainingSpots = effectiveCapacity - confirmedBookings - activeHolds - trialAppointmentsCount;
+  const remainingSpots = Math.max(0, rawRemainingSpots);
 
   return {
     effectiveCapacity,
     confirmedBookings,
     activeHolds,
+    trialAppointmentsCount,
     remainingSpots,
+    rawRemainingSpots,
     operationalEquipmentCount,
   };
 }

@@ -696,6 +696,51 @@ export interface AuditLogEntry {
   timestamp: string;
 }
 
+export type TrialAppointmentStatus =
+  | 'REQUESTED'
+  | 'SCHEDULED'
+  | 'ARRIVED'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'NO_SHOW'
+  | 'RESCHEDULED';
+
+export interface TrialAppointment {
+  id: string;
+  leadId: string;
+  sessionId?: string;
+  serviceId?: string;
+  disciplineId: string;
+  areaId?: string;
+  trainerId?: string;
+  allocatedEquipmentId?: string;
+  startTime: string;
+  endTime: string;
+  status: TrialAppointmentStatus;
+  attendanceOutcome?: 'ARRIVED' | 'COMPLETED' | 'NO_SHOW';
+  createdByActorId: string;
+  convertedMemberId?: string;
+  cancellationReason?: string;
+  rescheduledToId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CommandIdempotencyRecord {
+  key: string;
+  command: string;
+  actorId: string;
+  payloadDigest: string;
+  status: 'SUCCEEDED' | 'FAILED';
+  resultSummary?: {
+    entityId?: string;
+    secondaryId?: string;
+    tertiaryId?: string;
+    errorCode?: BusinessErrorCode;
+  };
+  createdAt: string;
+}
+
 export interface CenterSettings {
   centerName: string;
   addressVi: string;
@@ -749,6 +794,7 @@ export interface KinetiqDatabaseState {
   scheduleSeries: ScheduleSeries[];
   sessions: ClassSession[];
   bookings: Booking[];
+  trialAppointments: TrialAppointment[];
   bookingHolds: BookingHold[];
   waitlistEntries: WaitlistEntry[];
   waitlistOffers: WaitlistOffer[];
@@ -762,4 +808,5 @@ export interface KinetiqDatabaseState {
   refunds: RefundTransaction[];
   notifications: NotificationItem[];
   auditLogs: AuditLogEntry[];
+  commandRecords: CommandIdempotencyRecord[];
 }
