@@ -1,14 +1,50 @@
 # KINETIQ — Continuation Checkpoint & Session Status
 
+- **Project:** KINETIQ — Multi-Sport Management System (Solar Velocity Edition)
 - **Author & Developer:** Nguyen Trong Tuan (Nguyễn Trọng Tuấn) · [github.com/Shuuma4869](https://github.com/Shuuma4869)
-- **Branch:** `nguyen-trong-tuan/frontend-demo`
-- **Previous Baseline:** `b712cd1227cffb938bee0aef565258513ee8956e`
-- **Status:** **`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`** (Not frozen; open for manual Owner UAT feedback and iterative improvements)
-- **Completed Phase 4 Work Packages (`nguyen-trong-tuan/frontend-demo`):**
-  1. **Domain & Business Hardening:** Fixed `enterZone` `bookingId` arrival/closure/hours bypass & single-zone live occupancy; enforced active catalog rules across purchases, trials, sessions & PT; added explicit CRM trial slot scheduling + capacity validation; tightened idempotency keys (`startsAt`, `preferredMembershipId`, `reason`); added last-admin & role-profile protections; built `updateCenterSettings`, `previewCenterSettingsImpact`, `previewFacilityClosureImpact`, `createFacilityClosure`, and `deleteFacilityClosure`.
-  2. **Operational Governance & Clean Workspace Shell:** Created dedicated Manager `CenterSettingsPage` at `/management/settings` (separating DemoClock/`DEMO-01..24`/Snapshot solely under `/admin`); streamlined `WorkspaceLayout` header & consolidated density/audio sliders into a Preferences popover.
-  3. **Accessible Control Library & Layout Standardization:** Fixed `Select` wrapper width; implemented portal `SelectField`, `FilterBar`, `PageHeader`, and `ConfirmDialog` across public & internal workspaces.
-  4. **Commercial Hero System & Natural Copywriting:** Added `CommercialPhotoHero` / `MinimalPageHeader` with 3 new bespoke architectural photography assets (`timetableHero`, `trainersHero`, `plansHero`) and removed developer jargon from customer-facing copy.
-  5. **Spatial Facility Twin 3.0 & GLSL Shaders:** Modularized into `src/widgets/facility-viewer/spatial/` (`shaders.ts`, `CameraController.ts`, `geometryBuilders.ts`), fixed selection overwriting overlay metric color, unified 5-mode selector + single dynamic legend, and separated Public vs Staff inspector details.
-  6. **Motion 3.0, Audio Deduplication & Verification:** Wired `AnimatePresence` transitions across dialogs/drawers/dropdowns/toasts, prevented duplicate toast+handler sound triggers, documented [`ACTION_INTEGRITY_MATRIX.md`](./ACTION_INTEGRITY_MATRIX.md) & [`PHASE_4_REFINEMENT_REPORT.md`](./PHASE_4_REFINEMENT_REPORT.md), verified **7 Vitest files / 74 tests** and **29 interactive headless Chromium CDP assertions (`390..2560px`)** with `0` console/page/network errors. See `docs/screenshots/phase-4/after/`.
-- **Next Recommended Action After Owner Manual UAT:** Collect owner feedback entries in `docs/UAT_CHECKLIST.md` & `docs/PRODUCT_IMPROVEMENT_BACKLOG.md` before scheduling any further frontend refinements or backend Stage 4 handoff.
+- **Current Phase:** Phase 5 — Product Excellence, Business Integrity & Immersive Experience Mastery
+- **Working Branch:** `nguyen-trong-tuan/frontend-demo`
+- **Development Status:** **`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`**
+
+- **Local HEAD (Start of Resumed Session):** `9c5917a53cbaf9b45e1cb60d79df4d4840fb528e`
+- **Remote HEAD (Start of Resumed Session):** `9c5917a53cbaf9b45e1cb60d79df4d4840fb528e`
+- **Working tree status:** Updated and verified ahead of Phase 5 commits.
+
+- **Current Workstream:** Final Documentation, Checkpoint & Git Synchronization
+- **Last Completed Task:** Completed Workstreams A–K (recovered interrupted `src/application/` refactor, fixed TypeScript & `P4-03`, completed `P5-01..07`, unified all dropdowns onto `SelectField`, upgraded Spatial 3D incremental lifecycle + delta-time camera + overcapacity alerts, wrote `phase5-excellence.test.ts`, expanded `verify-browser.mjs`, and visually inspected screenshots).
+- **Current In-Progress Task:** Updating `README.md`, `KNOWN_LIMITATIONS.md`, and committing/pushing verified Phase 5 packages.
+
+- **Recovered Work (from prior interrupted Phase 5 session):**
+  - `src/application/` modular bounded-context extraction (`identity`, `membership`, `operations`, `admin`, `shared/idempotency.ts`, `shared/transactionBoundary.ts`) & `serviceGateway.ts` facade (`647` lines).
+  - Phase 5 baseline domain edits in `types.ts`, `specifications.ts`, `conflicts.ts`, `spatialAnalytics.ts`, `storage.ts`.
+  - Baseline audit docs: `PHASE_5_INDEPENDENT_BASELINE.md`, `FRS_REQUIREMENT_TRACEABILITY.md`, and `docs/screenshots/phase-5/before/`.
+
+- **Resumed & Newly Completed Work (this session):**
+  - Fixed interrupted compile error in `src/application/identity/identityHandlers.ts` (`newRole !== 'PUBLIC'`) and past-session selection in `src/tests/phase4-business-and-ui.test.ts` (`P4-03`).
+  - Seeded `trl_seed_002` `TrialAppointment` for `lead_002` in `src/mocks/fixtures/seedData.ts`, added waitlist slot-release hook to `markTrialAttendance('NO_SHOW')`, and included `trialAppointmentsCount` in maintenance over-capacity impact checks.
+  - Unclamped `PHYSICAL_OCCUPANCY` and surfaced session-level overcapacity (`#B42318`) in `src/domains/reporting/spatialAnalytics.ts` & `FacilitySpatialViewer.tsx`.
+  - Upgraded `PlansAndCatalogPages.tsx` (`StaffAdminPage`) with `SelectField` + `ConfirmDialog` (`previewAccountRoleChangeImpact`) for `P5-07`.
+  - Upgraded `CenterSettingsPage.tsx` with `Edit -> Validate -> Preview Impact -> Resolve -> Confirm -> Commit -> Audit` (`ConfirmDialog`, trial counts, resolution selector) for `P5-04`.
+  - Exposed full `TrialAppointment` lifecycle buttons in `MembersAndCrmPages.tsx` (`LeadsCrmPage`) for `P5-03`.
+  - Migrated all remaining raw `<select>` and native `<Select>` instances across 7 UI files to `SelectField` / accessible pill switcher (`0` raw `<select>` elements in DOM).
+  - Upgraded Spatial 3D (`ThreeFacilityScene.tsx`, `geometryBuilders.ts`, `CameraController.ts`) for incremental maintenance updates without WebGL teardown, visible-tab throttled shader clock, delta-time exponential camera damping, and `Focus Unit`.
+  - Optimized Vite vendor chunking (`vite.config.ts`: `index` reduced from `786.65 kB` to `425.60 kB`).
+  - Hardened `P4-01`, `P4-04`, `P4-06` and authored `src/tests/phase5-excellence.test.ts` (`P5-01..P5-08`).
+  - Expanded `scripts/verify-browser.mjs` (`41` CDP assertions across `320px..2560px`) and archived screenshots in `docs/screenshots/phase-5/after/`.
+
+- **Executed Commands & Actual Observed Results:**
+  - `npm run typecheck`: PASS (0 errors)
+  - `npm run lint`: PASS (0 errors, 0 warnings)
+  - `npm run test`: PASS (`8` files / `81` tests, `8.34s`)
+  - `npm run build`: PASS (`767ms`, `2,832` modules)
+  - `npm run test:browser`: PASS (`41` assertions, `0` console/page/network errors, `28` screenshots captured)
+
+- **Known Limitations & Pending Owner Decisions:**
+  - Simulated client-side auth, payment gateways, and `IndexedDB`/`localStorage` persistence (no backend/DB).
+  - External Group 10 Word/PDF FRS document not yet committed in repository (`PENDING EXTERNAL FRS MAPPING`).
+  - Hardware speaker/headphone subjective audio check and manual Owner UAT checklist (`docs/UAT_CHECKLIST.md`) await Nguyen Trong Tuan.
+
+- **Next Exact Task:**
+  - After Owner Manual UAT by Nguyen Trong Tuan (`docs/UAT_CHECKLIST.md`) and attachment of any external Group 10 FRS document (`docs/audit/FRS_REQUIREMENT_TRACEABILITY.md`), address UAT feedback items in `docs/PRODUCT_IMPROVEMENT_BACKLOG.md` or proceed to Stage 4 backend handoff (`docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md`).
+
+- **Owner UAT Status:** `PENDING OWNER UAT`

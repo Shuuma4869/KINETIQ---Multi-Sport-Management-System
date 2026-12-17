@@ -454,8 +454,8 @@ npm run preview
 | `npm run preview` | `vite preview --port=4173 --host=0.0.0.0` | Xem trước bản build production tại cổng `4173` |
 | `npm run typecheck` | `tsc --noEmit` | Kiểm tra kiểu TypeScript tĩnh |
 | `npm run lint` | `eslint src` | Kiểm tra quy tắc React Hooks & TypeScript bằng ESLint (`eslint.config.js`) |
-| `npm run test` | `vitest run` | Chạy toàn bộ 6 bộ test tự động Vitest (`68 tests`) |
-| `npm run test:browser` | `node scripts/verify-browser.mjs` | Kiểm chứng Chrome CDP E2E, đa kích thước (`320..3840px`) & chụp 20 ảnh Phase 3 |
+| `npm run test` | `vitest run` | Chạy toàn bộ 8 bộ test tự động Vitest (`81 tests`) |
+| `npm run test:browser` | `node scripts/verify-browser.mjs` | Kiểm chứng Chrome CDP E2E (`41 assertions`), đa kích thước (`320..2560px`) & chụp ảnh Phase 5 |
 | `npm run clean` | `node -e "for (const p of ['dist', 'server.js']) require('fs').rmSync(p, { recursive: true, force: true })"` | Xóa thư mục `dist` và `server.js` đa nền tảng |
 
 ---
@@ -504,28 +504,28 @@ npm run typecheck
 # Kiểm tra lint bằng ESLint
 npm run lint
 
-# Chạy toàn bộ 6 bộ kiểm thử Vitest (68 tests gồm REG-01..REG-40 & DEMO-01..24)
+# Chạy toàn bộ 8 bộ kiểm thử Vitest (81 tests gồm REG-01..REG-40, P4, P5-01..P5-08 & DEMO-01..24)
 npm run test
 
 # Kiểm tra đóng gói production
 npm run build
 
-# Kiểm chứng trình duyệt Chrome CDP (E2E + đa kích thước 320..3840px + 20 ảnh Phase 3)
+# Kiểm chứng trình duyệt Chrome CDP (41 assertions · đa kích thước 320..2560px · ảnh Phase 5)
 npm run test:browser
 ```
 
 ### Kết quả kiểm chứng quan sát được trực tiếp
 
-Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-demo` (sau baseline `3e3160b`, môi trường Windows, npm `11.11.0`, `package-lock.json` đồng bộ chuẩn):
+Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-demo` (sau baseline `9c5917a`, môi trường Windows, npm `11.11.0`, `package-lock.json` đồng bộ chuẩn):
 
 | Hạng mục kiểm tra | Lệnh / Công cụ thực thi | Kết quả quan sát thực tế | Chi tiết ghi nhận |
 | :--- | :--- | :---: | :--- |
 | **Dependency Install** | `npm install` | **PASS (exit 0)** | Cài đặt chuẩn không cần `--legacy-peer-deps`; giữ `typescript@^5.9.3` tương thích `typescript-eslint@8.76.0` |
-| **TypeScript Static Check** | `npm run typecheck` | **PASS (0 errors)** | Toàn bộ mã nguồn, layout, domain engine và 6 bộ test biên dịch sạch |
+| **TypeScript Static Check** | `npm run typecheck` | **PASS (0 errors)** | Toàn bộ mã nguồn, `src/application/`, domain engine và 8 bộ test biên dịch sạch |
 | **ESLint Quality Gate** | `npm run lint` (`eslint src`) | **PASS (0 errors, 0 warnings)** | Flat config với `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks` |
-| **Vitest Automated Suite** | `npm run test` | **PASS (6/6 files · 68/68 tests, ~6.6s)** | Gồm 5 bộ nền (`34` tests) + `phase3-audit-regressions.test.ts` (`34` tests bảo phủ `REG-01..REG-40` & `AUD-01..35`) |
-| **Vite Production Build** | `npm run build` | **PASS (530ms)** | Đóng gói `2,819` modules ra `dist/` (`index` `735.80 kB` / `220.37 kB` gzip; chunk `ThreeFacilityScene` tách riêng `578.73 kB`) |
-| **Browser CDP & Scale** | `npm run test:browser` & `npm run dev` (`HTTP 200`) | **PASS (36 assertions · 20 PNGs)** | `0` console error, `0` page error, `0` lỗi mạng; `0` tràn ngang qua `320..3840px` ở zoom `100%`; xác nhận reload IndexedDB |
+| **Vitest Automated Suite** | `npm run test` | **PASS (8/8 files · 81/81 tests, ~8.3s)** | Gồm 5 bộ nền (`34` tests), `phase3-audit-regressions.test.ts` (`34`), `phase4-business-and-ui.test.ts` (`6`), và `phase5-excellence.test.ts` (`7` tests phủ `P5-01..P5-08`) |
+| **Vite Production Build** | `npm run build` | **PASS (767ms)** | Đóng gói `2,832` modules ra `dist/` (`index` `425.60 kB` / `127.34 kB` gzip; tách riêng `three-vendor`, `charts-vendor`, `motion-vendor`) |
+| **Browser CDP & Scale** | `npm run test:browser` & `vite preview` | **PASS (41 assertions · 28 PNGs)** | `0` console error, `0` page error, `0` lỗi mạng; `0` tràn ngang qua `320..2560px`; `0` raw `<select>` trên DOM; xác nhận reload IndexedDB |
 
 > Không tự ý suy diễn độ phủ test (`test coverage`) hoặc trạng thái CI/CD vì repository chưa cấu hình workflow CI hay báo cáo coverage tự động.
 
@@ -556,6 +556,11 @@ Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-d
 | [`docs/audit/DISPLAY_SCALE_RESPONSIVE_AUDIT.md`](./docs/audit/DISPLAY_SCALE_RESPONSIVE_AUDIT.md) | Kiểm chứng bố cục fluid `100%` zoom và 13 kích thước `320..3840px` |
 | [`docs/audit/MOTION_SOUND_VERIFICATION.md`](./docs/audit/MOTION_SOUND_VERIFICATION.md) | Motion 2.0 (`prefersReducedMotion`) & Sound 2.0 opt-in Web Audio |
 | [`docs/audit/SPATIAL_EXPERIENCE_AUDIT.md`](./docs/audit/SPATIAL_EXPERIENCE_AUDIT.md) | Đồng bộ dữ liệu thực 3D/2D qua `spatialAnalytics.ts` |
+| [`docs/audit/PHASE_5_BUSINESS_INTEGRITY_REPORT.md`](./docs/audit/PHASE_5_BUSINESS_INTEGRITY_REPORT.md) | Báo cáo xử lý toàn diện `P5-01..P5-07` & bảo toàn sổ cái |
+| [`docs/audit/PHASE_5_PRODUCT_QUALITY_REPORT.md`](./docs/audit/PHASE_5_PRODUCT_QUALITY_REPORT.md) | Kiến trúc `src/application/`, `SelectField`, Spatial 4.0 & build chunking |
+| [`docs/audit/PHASE_5_ACCEPTANCE_GATES.md`](./docs/audit/PHASE_5_ACCEPTANCE_GATES.md) | Đánh giá 25 Acceptance Gates (`PASS` / `PARTIAL` / `PENDING OWNER UAT`) |
+| [`docs/audit/PHASE_5_TEST_REPORT.md`](./docs/audit/PHASE_5_TEST_REPORT.md) | Kết quả thực tế `81` Vitest tests, `41` CDP assertions & kiểm tra ảnh chụp |
+| [`docs/audit/CONTINUATION_CHECKPOINT.md`](./docs/audit/CONTINUATION_CHECKPOINT.md) | Điểm khôi phục ngữ cảnh phát triển & trạng thái Owner UAT |
 | [`docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md`](./docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md) | Đặc tả bàn giao kỹ thuật từ Frontend sang 6 Backend Microservices |
 
 ---
@@ -568,7 +573,8 @@ Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-d
 | :--- | :--- | :--- |
 | **Giai đoạn 1 — Frontend & Domain Core** | Hoàn thiện website, 7 cổng vai trò, 20 bất biến nghiệp vụ, 3D/2D facility twin & 24 kịch bản demo | **Đã thực hiện** |
 | **Giai đoạn 2 — Chuẩn hóa Build, Kiểm chứng Độc lập & Chuẩn bị Owner UAT** | Sửa lockfile `npm`, vá lỗi toàn vẹn P0/P1, tối ưu lazy chunking (`695 kB`), mở rộng 5 bộ test (34 tests), kiểm chứng Chrome E2E & lập bộ tài liệu UAT mở | **Đang hoạt động (Ready for Owner UAT)** |
-| **Giai đoạn 3 — Cải thiện nghiệp vụ sâu, Display Scale & Chuẩn bị Owner UAT** | Khắc phục 35 phát hiện `AUD-01..35` (`REG-01..40`), hoàn thiện UI đổi lịch/slot PT/ZoneAccess/Snapshot, Adaptive Scale `320..3840px`, ESLint & 20 ảnh Phase 3 | **Đang hoạt động (`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`)** |
+| **Giai đoạn 3 — Cải thiện nghiệp vụ sâu, Display Scale & Chuẩn bị Owner UAT** | Khắc phục 35 phát hiện `AUD-01..35` (`REG-01..40`), hoàn thiện UI đổi lịch/slot PT/ZoneAccess/Snapshot, Adaptive Scale `320..3840px`, ESLint & 20 ảnh Phase 3 | **Đã hoàn thành (`9c5917a`)** |
+| **Giai đoạn 5 — Toàn vẹn nghiệp vụ, Kiến trúc & Không gian 4.0** | Mô-đun hóa `src/application/`, vá `P5-01..P5-07`, `TrialAppointment` có tài nguyên, thống nhất `SelectField`, Spatial 3D incremental & `81` Vitest + `41` CDP assertions | **Đang hoạt động (`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`)** |
 | **Giai đoạn 4 — Backend Microservices, DB & Event Bus** | Tách 6 service backend (`PostgreSQL per service`, JWT RBAC, Transactional Outbox + RabbitMQ/Kafka, Saga) theo [`FRONTEND_TO_BACKEND_HANDOFF.md`](./docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md) | **Dự kiến (Chưa triển khai)** |
 
 ### Giới hạn đã biết

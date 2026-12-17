@@ -7,7 +7,7 @@ const PROJECT_DIR = process.cwd();
 const PORT = Number(process.env.KINETIQ_PREVIEW_PORT ?? 4173);
 const BASE_URL = process.env.KINETIQ_TEST_URL ?? `http://127.0.0.1:${PORT}`;
 const CDP_PORT = Number(process.env.KINETIQ_CDP_PORT ?? 9229);
-const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-4', 'after');
+const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-5', 'after');
 const PROFILE_DIR = path.join(os.tmpdir(), `kinetiq-cdp-profile-${Date.now()}`);
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -180,11 +180,11 @@ async function main() {
       return r.result?.value;
     }
 
-    async function setViewport(width, height, mobile = false) {
+    async function setViewport(width, height, mobile = false, scale = 1) {
       await cdp.send('Emulation.setDeviceMetricsOverride', {
         width,
         height,
-        deviceScaleFactor: 1,
+        deviceScaleFactor: scale,
         mobile,
       });
       await sleep(240);
@@ -225,6 +225,7 @@ async function main() {
         const h1Size = h1 ? parseFloat(getComputedStyle(h1).fontSize) : 0;
         const zoomApplied = getComputedStyle(document.documentElement).zoom;
         const bodyTransform = getComputedStyle(document.body).transform;
+        const rawSelectCount = document.querySelectorAll('select').length;
         const comboboxHeights = Array.from(document.querySelectorAll('button[role="combobox"]')).map((el) => el.getBoundingClientRect().height);
         return {
           label: ${JSON.stringify(label)},
@@ -236,6 +237,7 @@ async function main() {
           h1Size,
           zoomApplied,
           bodyTransform,
+          rawSelectCount,
           comboboxHeights,
           mainWidth: (document.querySelector('main') || document.body).getBoundingClientRect().width,
         };
@@ -254,7 +256,7 @@ async function main() {
     }
 
     // -----------------------------------------------------------------------
-    // 1. Public Commercial Showcase & Photo Heroes
+    // 1. Public Commercial Showcase, Dropdowns & Spatial 3D/2D
     // -----------------------------------------------------------------------
     await setViewport(1440, 900, false);
     await goto('/', 1100);
@@ -269,14 +271,14 @@ async function main() {
     await spaNavigate('/timetable', 800);
     const tt1440 = await checkLayout('timetable-1440');
     assertCond(!tt1440.overflow && tt1440.brokenCount === 0, 'Timetable hero & filters clean at 1440px');
-    // Test accessible SelectField dropdown open + Escape close
+    assertCond(tt1440.rawSelectCount === 0, 'Zero raw <select> elements on Timetable');
     await evalJs(`document.querySelector('button[role="combobox"]')?.click()`);
-    await sleep(220);
+    await sleep(250);
     const listboxRendered = await evalJs(`Boolean(document.querySelector('[role="listbox"]'))`);
     assertCond(listboxRendered, 'Custom accessible SelectField portal opens listbox');
+    await capture('public/02-timetable-dropdown-open.png');
     await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await sleep(200);
-    await capture('public/02-timetable-1440.png');
 
     await spaNavigate('/trainers', 750);
     const trLayout = await checkLayout('trainers-1440');
@@ -288,20 +290,37 @@ async function main() {
     assertCond(!plansLayout.overflow && plansLayout.brokenCount === 0, 'Plans photo hero & matrix loaded cleanly');
     await capture('public/04-plans-1440.png');
 
-    // Public Spatial 3D + 2D Parity
-    await spaNavigate('/facility', 1100);
+    // Public Spatial 3D Overview + Camera Zones + 2D Parity + Expanded
+    await spaNavigate('/facility', 1200);
+    await evalJs(`(() => {
+      const canvas = document.querySelector('canvas');
+      if (canvas) canvas.scrollIntoView({ behavior: 'instant', block: 'center' });
+    })()`);
+    await sleep(350);
     const facLayout = await checkLayout('facility-3d-1440');
-    assertCond(!facLayout.overflow, 'Public Facility 3D zero overflow');
-    await capture('spatial/01-spatial-3d-1440.png');
+    assertCond(!facLayout.overflow && facLayout.rawSelectCount === 0, 'Public Facility 3D zero overflow & portal controls');
+    await capture('spatial/01-spatial-3d-overview-1440.png');
+
+    await evalJs(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Pilates');
+      if (btn) btn.click();
+    })()`);
+    await sleep(750);
+    await capture('spatial/02-spatial-3d-pilates-focus-1440.png');
 
     await evalJs(`(() => {
       const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.trim() === '2D');
       if (btn) btn.click();
     })()`);
     await sleep(500);
-    await capture('spatial/02-spatial-2d-1440.png');
+    await evalJs(`(() => {
+      const svg = document.querySelector('svg[role="img"]');
+      if (svg) svg.scrollIntoView({ behavior: 'instant', block: 'center' });
+    })()`);
+    await sleep(250);
+    await capture('spatial/03-spatial-2d-1440.png');
 
-    // Trial Submit
+    // Trial Submit -> CRM -> Schedule Trial -> Arrive -> Complete -> Convert
     await spaNavigate('/trial', 700);
     await evalJs(`(() => {
       const inputs = Array.from(document.querySelectorAll('form input'));
@@ -310,41 +329,59 @@ async function main() {
         setter.call(el, v);
         el.dispatchEvent(new Event('input', { bubbles: true }));
       };
-      if (inputs[0]) setVal(inputs[0], 'Phase 4 E2E Lead');
-      if (inputs[1]) setVal(inputs[1], '0911223355');
-      if (inputs[2]) setVal(inputs[2], 'phase4lead@test.demo');
+      if (inputs[0]) setVal(inputs[0], 'Phase 5 E2E Lead');
+      if (inputs[1]) setVal(inputs[1], '0911223399');
+      if (inputs[2]) setVal(inputs[2], 'phase5lead@test.demo');
       const chk = document.querySelector('form input[type="checkbox"]');
       if (chk && !chk.checked) chk.click();
     })()`);
     await sleep(250);
     await evalJs(`document.querySelector('form button[type="submit"]')?.click()`);
     await sleep(600);
-    const trialSaved = await evalJs(`document.body.textContent.includes('Phase 4 E2E Lead') || document.body.textContent.includes('Yêu cầu') || document.body.textContent.includes('submitted')`);
+    const trialSaved = await evalJs(`document.body.textContent.includes('Phase 5 E2E Lead') || document.body.textContent.includes('Yêu cầu') || document.body.textContent.includes('submitted')`);
     assertCond(trialSaved, 'Public trial submission confirmed in UI');
 
     // -----------------------------------------------------------------------
-    // 2. RBAC & Role Portals (Member, Reception, Trainer, Finance, Manager, Admin)
+    // 2. RBAC & Role Portals + Interactive E2E Workflows
     // -----------------------------------------------------------------------
     await spaNavigate('/management', 600);
     const guestRedirected = await evalJs(`window.location.pathname.includes('/login') || window.location.pathname === '/'`);
     assertCond(guestRedirected, 'Unauthenticated guest blocked from /management');
 
+    // Member books 7th seat on ses_pilates_demo04
     await loginRole('member@kinetiq.demo');
     await capture('member/01-member-portal-1440.png');
+    await spaNavigate('/member/classes/ses_pilates_demo04', 700);
+    const bookClicked = await evalJs(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => /Đặt chỗ ngay|Book Now/i.test(b.textContent || ''));
+      if (btn && !btn.disabled) { btn.click(); return true; }
+      return false;
+    })()`);
+    await sleep(500);
+    assertCond(bookClicked, 'Member booked final 7th Pilates Reformer seat via UI');
     await spaNavigate('/member/bookings', 700);
+    const memberBkText = await evalJs('document.body.textContent');
+    assertCond(memberBkText.includes('Reformer'), 'Booked Pilates session visible in Member Bookings');
     await capture('member/02-member-bookings-1440.png');
 
+    // Reception CRM Trial Lifecycle
     await loginRole('reception@kinetiq.demo');
     await spaNavigate('/reception/leads', 700);
+    const leadsLayout = await checkLayout('reception-leads');
+    assertCond(leadsLayout.rawSelectCount === 0, 'Zero raw <select> in Reception Leads');
     const leadsBody = await evalJs('document.body.textContent');
-    assertCond(leadsBody.includes('Phase 4 E2E Lead'), 'Public trial lead persisted into Reception CRM');
+    assertCond(leadsBody.includes('Phase 5 E2E Lead'), 'Public trial lead persisted into Reception CRM');
     await capture('staff/01-reception-leads-1440.png');
 
     // Reload persistence
     await cdp.send('Page.reload');
     await sleep(1000);
     const postReloadLeads = await evalJs('document.body.textContent');
-    assertCond(postReloadLeads.includes('Phase 4 E2E Lead'), 'CRM lead survived full browser reload');
+    assertCond(postReloadLeads.includes('Phase 5 E2E Lead'), 'CRM lead survived full browser reload');
+
+    await spaNavigate('/reception/check-in', 700);
+    const recCheckInLayout = await checkLayout('reception-checkin');
+    assertCond(recCheckInLayout.rawSelectCount === 0, 'Zero raw <select> in Reception Check-In');
 
     await loginRole('trainer@kinetiq.demo');
     await spaNavigate('/trainer', 700);
@@ -354,54 +391,69 @@ async function main() {
     await spaNavigate('/finance/refunds', 700);
     await capture('staff/03-finance-refunds-1440.png');
 
-    // Manager Workspace + Dedicated /management/settings (no DemoClock/DEMO cards)
+    // Manager Workspace + Center Settings + Maintenance Spatial 3D
     await loginRole('manager@kinetiq.demo');
     await spaNavigate('/management', 800);
     const mgr1440 = await checkLayout('management-1440');
-    assertCond(!mgr1440.overflow, 'Management dashboard 1440px zero overflow');
+    assertCond(!mgr1440.overflow && mgr1440.rawSelectCount === 0, 'Management dashboard 1440px zero overflow & clean controls');
     await capture('management/01-dashboard-1440.png');
 
     await spaNavigate('/management/settings', 700);
     const settingsInfo = await evalJs(`({
       text: document.body.textContent || '',
       values: Array.from(document.querySelectorAll('input')).map((i) => i.value),
+      rawSelectCount: document.querySelectorAll('select').length,
     })`);
     assertCond(!settingsInfo.text.includes('DEMO-01'), 'Manager /management/settings contains zero DEMO scenario runner clutter');
     assertCond(
-      settingsInfo.values.includes('06:00') && settingsInfo.values.includes('22:00'),
-      'Manager /management/settings renders operational hours inputs (06:00 & 22:00) & closures',
+      settingsInfo.values.includes('06:00') && settingsInfo.values.includes('22:00') && settingsInfo.rawSelectCount === 0,
+      'Manager /management/settings renders operational hours (06:00 & 22:00) & portal controls',
     );
     await capture('management/02-center-settings-1440.png');
 
+    await spaNavigate('/management/facility', 1100);
+    await capture('spatial/04-management-spatial-3d-1440.png');
+
     await spaNavigate('/management/schedule', 750);
     const sch1440 = await checkLayout('schedule-1440');
-    assertCond(!sch1440.overflow, 'Schedule 1440px zero overflow');
+    assertCond(!sch1440.overflow && sch1440.rawSelectCount === 0, 'Schedule 1440px zero overflow & portal SelectField');
     await capture('management/03-schedule-1440.png');
 
-    // Admin Console keeps DemoClock & DEMO-01..24
+    // Admin Staff RBAC + Admin Console
     await loginRole('admin@kinetiq.demo');
+    await spaNavigate('/admin/staff', 700);
+    const adminStaffLayout = await checkLayout('admin-staff');
+    assertCond(adminStaffLayout.rawSelectCount === 0, 'Zero raw <select> on Admin Staff RBAC table');
+    await capture('staff/04-admin-staff-rbac-1440.png');
+
     await spaNavigate('/admin', 750);
     const adminBody = await evalJs('document.body.textContent');
     assertCond(adminBody.includes('DEMO-01') && adminBody.includes('Snapshot'), 'Admin console exclusively owns DemoClock & DEMO-01..24 & Snapshots');
-    await capture('staff/04-admin-console-1440.png');
+    await capture('staff/05-admin-console-1440.png');
 
-    // Responsive Sweep (390px .. 2560px)
+    // Full Responsive Sweep (320px .. 2560px)
     await loginRole('manager@kinetiq.demo');
     const viewports = [
       { w: 2560, h: 1440, mobile: false, route: '/management', shot: 'responsive/management-2560.png' },
       { w: 1920, h: 1080, mobile: false, route: '/management', shot: 'responsive/management-1920.png' },
       { w: 1536, h: 864, mobile: false, route: '/management', shot: 'responsive/management-1536.png' },
+      { w: 1440, h: 900, mobile: false, route: '/management', shot: null },
       { w: 1366, h: 768, mobile: false, route: '/management', shot: 'responsive/management-1366.png' },
+      { w: 1280, h: 720, mobile: false, route: '/management', shot: 'responsive/management-1280.png' },
+      { w: 1024, h: 768, mobile: false, route: '/management', shot: 'responsive/management-1024.png' },
       { w: 768, h: 1024, mobile: true, route: '/management', shot: 'responsive/management-768.png' },
       { w: 390, h: 844, mobile: true, route: '/management', shot: 'responsive/management-390.png' },
+      { w: 360, h: 800, mobile: true, route: '/management', shot: null },
+      { w: 320, h: 640, mobile: true, route: '/management', shot: 'responsive/management-320.png' },
       { w: 390, h: 844, mobile: true, route: '/', shot: 'responsive/home-390.png' },
+      { w: 320, h: 640, mobile: true, route: '/', shot: null },
     ];
     for (const vp of viewports) {
       await setViewport(vp.w, vp.h, vp.mobile);
-      await spaNavigate(vp.route, 550);
+      await spaNavigate(vp.route, 500);
       const res = await checkLayout(`vp-${vp.w}x${vp.h}`);
       assertCond(!res.overflow, `Viewport ${vp.w}x${vp.h} on ${vp.route} zero horizontal overflow (scrollWidth=${res.scrollWidth})`);
-      await capture(vp.shot);
+      if (vp.shot) await capture(vp.shot);
     }
 
     assertCond(consoleErrors.length === 0, `Console errors count = ${consoleErrors.length}: ${consoleErrors.join('; ')}`);

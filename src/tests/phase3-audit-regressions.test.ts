@@ -936,6 +936,7 @@ describe('KINETIQ Phase 3 Audit Regressions (REG-01..REG-40)', () => {
       startTime: '2026-12-18T08:00:00+07:00',
       endTime: '2026-12-18T20:00:00+07:00',
       reason: 'Waxing',
+      handleAffectedSessions: 'CANCEL_AND_RESTORE',
     });
     expect(() =>
       gw.createSession(mgr, {
