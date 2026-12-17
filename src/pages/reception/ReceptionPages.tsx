@@ -2,12 +2,18 @@ import React, { useMemo, useState } from 'react';
 import { QrCode, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
+import { evaluateMemberIdentity } from '../../domains/membership/tierDomain';
 import { formatDisplayDateTime, parseMs } from '../../domains/shared/time';
 import { CheckoutGatewayPanel } from '../../features/checkout/CheckoutGatewayPanel';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import {
+  MembershipStandingBadge,
+  MembershipStandingPanel,
+  MembershipTierBadge,
+} from '../../shared/ui/MembershipIdentityBadges';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -82,6 +88,7 @@ export const ReceptionCheckInPage: React.FC = () => {
     text: string;
   } | null>(null);
   const [zoneSelections, setZoneSelections] = useState<Record<string, string>>({});
+  const [guestPassCodeInput, setGuestPassCodeInput] = useState('');
   const [visitSearch, setVisitSearch] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 8;
@@ -109,14 +116,21 @@ export const ReceptionCheckInPage: React.FC = () => {
   const matchedMember = useMemo(() => {
     const key = codeInput.trim().toLowerCase();
     if (!key) return undefined;
+    const byCard = (db.membershipCards ?? []).find((c) => c.cardNumber.toLowerCase() === key);
     return db.members.find(
       (m) =>
+        m.id === byCard?.memberId ||
         m.id.toLowerCase() === key ||
         m.memberCode.toLowerCase() === key ||
         m.qrToken.toLowerCase() === key ||
         m.phone === codeInput.trim(),
     );
-  }, [db.members, codeInput]);
+  }, [db.members, db.membershipCards, codeInput]);
+
+  const matchedMemberIdentity = useMemo(
+    () => (matchedMember ? evaluateMemberIdentity(db, matchedMember.id) : null),
+    [db, matchedMember],
+  );
 
   const upcomingArrivalBookings = useMemo(() => {
     if (!matchedMember) return [];
@@ -178,7 +192,7 @@ export const ReceptionCheckInPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <h1 className="kinetiq-page-title font-display font-extrabold text-[#17181C]">
-        {locale === 'vi' ? 'Check-in Cổng & Phân khu Tập luyện (DEMO-12)' : 'QR & Facility Zone Access Control'}
+        {locale === 'vi' ? 'Check-in Cổng & Phân khu Tập luyện' : 'QR & Facility Zone Access Control'}
       </h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -205,7 +219,7 @@ export const ReceptionCheckInPage: React.FC = () => {
 
           <form onSubmit={handleCheckIn} className="space-y-3">
             <Input
-              label={locale === 'vi' ? 'Mã QR / Mã KNTQ / Số điện thoại' : 'QR Token / Member Code / Phone'}
+              label={locale === 'vi' ? 'Mã QR / Số thẻ KNTQ / Mã hội viên / SĐT' : 'QR Token / Card Serial / Member Code / Phone'}
               value={codeInput}
               onChange={(e) => {
                 setCodeInput(e.target.value);
@@ -214,6 +228,16 @@ export const ReceptionCheckInPage: React.FC = () => {
               placeholder="QR-KNTQ-0001"
               required
             />
+            {matchedMember && matchedMemberIdentity && (
+              <MembershipStandingPanel
+                memberName={matchedMember.fullName}
+                memberCode={matchedMember.memberCode}
+                joinedAt={matchedMember.joinedAt}
+                identity={matchedMemberIdentity}
+                locale={locale}
+                compact
+              />
+            )}
             {upcomingArrivalBookings.length > 0 && (
               <SelectField
                 label={locale === 'vi' ? 'Ghi nhận đến lớp (tùy chọn — không trừ lượt)' : 'Mark Class Arrival (Optional)'}
@@ -233,22 +257,62 @@ export const ReceptionCheckInPage: React.FC = () => {
             </Button>
           </form>
 
-          <div className="pt-3 border-t border-[#E9EAEE] space-y-1.5">
-            <p className="text-[11px] font-semibold text-[#686D76]">
-              {locale === 'vi' ? 'Mã thử nhanh:' : 'Quick Test Tokens:'}
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {['QR-KNTQ-0001', 'QR-KNTQ-0002', 'QR-KNTQ-0003', 'QR-KNTQ-0004'].map((tok) => (
-                <button
-                  key={tok}
-                  type="button"
-                  onClick={() => setCodeInput(tok)}
-                  className="px-2 py-1 rounded bg-[#F0F1F3] font-mono-tabular text-[11px] hover:bg-[#FFD43B] cursor-pointer"
-                >
-                  {tok}
-                </button>
-              ))}
+          <div className="pt-3 border-t border-[#E9EAEE] space-y-3">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold text-[#686D76]">
+                {locale === 'vi' ? 'Mã thử nhanh:' : 'Quick Test Tokens:'}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {['QR-KNTQ-0001', 'QR-KNTQ-0002', 'QR-KNTQ-0003', 'QR-KNTQ-0004'].map((tok) => (
+                  <button
+                    key={tok}
+                    type="button"
+                    onClick={() => setCodeInput(tok)}
+                    className="px-2 py-1 rounded bg-[#F0F1F3] font-mono-tabular text-[11px] hover:bg-[#FFD43B] cursor-pointer"
+                  >
+                    {tok}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setErrMsg(null);
+                try {
+                  const redeemed = serviceGateway.redeemGuestPass(account, guestPassCodeInput);
+                  soundEngine.play('scanner.valid');
+                  setGuestPassCodeInput('');
+                  pushToast({
+                    kind: 'success',
+                    silent: true,
+                    title:
+                      locale === 'vi'
+                        ? `Xác thực Vé Khách mời hợp lệ: ${redeemed.guestFullName}`
+                        : `Guest Pass Redeemed: ${redeemed.guestFullName}`,
+                    detail: redeemed.passCode,
+                  });
+                } catch (err) {
+                  soundEngine.play('scanner.invalid');
+                  const msg = err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err);
+                  setErrMsg(msg);
+                  pushToast({ kind: 'error', silent: true, title: msg });
+                }
+              }}
+              className="pt-3 border-t border-[#E9EAEE] space-y-2"
+            >
+              <Input
+                label={locale === 'vi' ? 'Soát Vé Khách mời Hạng thẻ (Guest Pass)' : 'Redeem Tier Guest Pass'}
+                value={guestPassCodeInput}
+                onChange={(e) => setGuestPassCodeInput(e.target.value)}
+                placeholder="GP-APEX-..."
+                required
+              />
+              <Button type="submit" size="sm" variant="outline" className="w-full">
+                {locale === 'vi' ? 'Xác nhận khách mời vào cửa (1 lần)' : 'Validate & Redeem Guest Pass'}
+              </Button>
+            </form>
           </div>
         </Surface>
 
@@ -277,6 +341,7 @@ export const ReceptionCheckInPage: React.FC = () => {
               <div className="divide-y divide-[#E9EAEE]">
                 {pagedVisits.map((v) => {
                   const m = db.members.find((mem) => mem.id === v.memberId);
+                  const visitIdentity = m ? evaluateMemberIdentity(db, m.id) : null;
                   const activeZones = db.zoneAccesses.filter(
                     (z) => z.visitId === v.id && z.status !== 'EXITED',
                   );
@@ -285,13 +350,25 @@ export const ReceptionCheckInPage: React.FC = () => {
                     <div key={v.id} className="py-3.5 space-y-2.5 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <Link
-                            to={`/reception/members/${v.memberId}`}
-                            className="font-semibold text-[#17181C] hover:underline"
-                          >
-                            {m?.fullName ?? v.memberId}{' '}
-                            <span className="font-mono-tabular text-[#686D76]">({m?.memberCode})</span>
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              to={`/reception/members/${v.memberId}`}
+                              className="font-semibold text-[#17181C] hover:underline"
+                            >
+                              {m?.fullName ?? v.memberId}{' '}
+                              <span className="font-mono-tabular text-[#686D76]">({m?.memberCode})</span>
+                            </Link>
+                            {visitIdentity && (
+                              <>
+                                <MembershipTierBadge tierCode={visitIdentity.effectiveTier?.code} locale={locale} />
+                                <MembershipStandingBadge
+                                  standing={visitIdentity.standing}
+                                  daysRemaining={visitIdentity.daysRemaining}
+                                  locale={locale}
+                                />
+                              </>
+                            )}
+                          </div>
                           <p className="font-mono-tabular text-[11px] text-[#686D76]">
                             In: {formatDisplayDateTime(v.checkedInAt, locale)} · {v.method}
                           </p>

@@ -39,6 +39,7 @@ export const PublicLayout: React.FC = () => {
     { to: '/timetable', label: copy.navTimetable },
     { to: '/trainers', label: copy.navTrainers },
     { to: '/membership-plans', label: copy.navPlans },
+    { to: '/membership-collection', label: locale === 'vi' ? 'Hạng thẻ' : 'Card Tiers' },
     { to: '/facility', label: copy.navFacility },
   ];
 
@@ -51,13 +52,13 @@ export const PublicLayout: React.FC = () => {
             <KinetiqLogo size="md" />
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-8" aria-label="Primary navigation">
+          <nav className="hidden lg:flex items-center gap-4 xl:gap-7" aria-label="Primary navigation">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `text-[15px] font-semibold whitespace-nowrap shrink-0 transition-colors pb-1 border-b-2 ${
+                  `text-[14px] xl:text-[15px] font-semibold whitespace-nowrap shrink-0 transition-colors pb-1 border-b-2 ${
                     isActive
                       ? 'text-[#17181C] border-[#FFD43B]'
                       : 'text-[#686D76] hover:text-[#17181C] border-transparent'
@@ -217,6 +218,7 @@ export const PublicLayout: React.FC = () => {
             </p>
             <ul className="space-y-2 text-[#D2D5DC]">
               <li><Link to="/membership-plans" className="hover:text-[#FFD43B]">{copy.navPlans}</Link></li>
+              <li><Link to="/membership-collection" className="hover:text-[#FFD43B]">{locale === 'vi' ? 'Bộ sưu tập Thẻ 3D & Hạng đặc quyền' : '3D Card Tiers & Privileges'}</Link></li>
               <li><Link to="/trial" className="hover:text-[#FFD43B]">{copy.navTrial}</Link></li>
               <li><Link to="/about" className="hover:text-[#FFD43B]">{locale === 'vi' ? 'Về KINETIQ' : 'About KINETIQ'}</Link></li>
               <li><Link to="/faq" className="hover:text-[#FFD43B]">FAQ</Link></li>

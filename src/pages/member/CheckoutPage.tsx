@@ -9,7 +9,8 @@ export const CheckoutPage: React.FC = () => {
   const locale = useLocale();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const planId = searchParams.get('plan') ?? undefined;
+  const planId = searchParams.get('plan') ?? searchParams.get('planId') ?? undefined;
+  const initialOfferId = searchParams.get('offerId') ?? undefined;
   const currentAccount = useCurrentAccount();
   const { db } = useKinetiqStore();
 
@@ -52,6 +53,7 @@ export const CheckoutPage: React.FC = () => {
       <CheckoutGatewayPanel
         memberId={member.id}
         initialPlanId={planId}
+        initialOfferId={initialOfferId}
         allowPlanSwitch
         onDoneNavigate={(ms) => navigate(`/member/memberships/${ms.id}`)}
         onCancel={() => navigate('/member/memberships')}

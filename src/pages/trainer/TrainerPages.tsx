@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { assertTrainerSessionScope } from '../../domains/identity/rbac';
+import { evaluateMemberIdentity } from '../../domains/membership/tierDomain';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import { formatDisplayDate, formatDisplayDateTime, formatDisplayTime, parseMs } from '../../domains/shared/time';
@@ -8,6 +9,10 @@ import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import {
+  MembershipStandingBadge,
+  MembershipTierBadge,
+} from '../../shared/ui/MembershipIdentityBadges';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -357,10 +362,23 @@ export const TrainerClassAttendancePage: React.FC = () => {
         <div className="divide-y divide-[#E9EAEE]">
           {pagedRoster.map((bk) => {
             const m = db.members.find((mem) => mem.id === bk.memberId);
+            const rosterIdentity = m ? evaluateMemberIdentity(db, m.id) : null;
             return (
               <div key={bk.id} className="py-3.5 first:pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-bold text-[#17181C]">{m?.fullName ?? bk.memberId}</p>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-bold text-[#17181C]">{m?.fullName ?? bk.memberId}</p>
+                    {rosterIdentity && (
+                      <>
+                        <MembershipTierBadge tierCode={rosterIdentity.effectiveTier?.code} locale={locale} />
+                        <MembershipStandingBadge
+                          standing={rosterIdentity.standing}
+                          daysRemaining={rosterIdentity.daysRemaining}
+                          locale={locale}
+                        />
+                      </>
+                    )}
+                  </div>
                   <p className="font-mono-tabular text-xs text-[#686D76]">
                     {m?.memberCode} {bk.allocatedEquipmentId ? `· ${bk.allocatedEquipmentId.toUpperCase()}` : ''} ·{' '}
                     {bk.status}

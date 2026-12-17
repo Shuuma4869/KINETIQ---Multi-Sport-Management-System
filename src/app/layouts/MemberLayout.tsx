@@ -26,6 +26,7 @@ export const MemberLayout: React.FC = () => {
   ];
 
   const secondaryLinks = [
+    { to: '/member/collection', label: locale === 'vi' ? 'Hạng thẻ 3D' : '3D Card Studio' },
     { to: '/member/appointments', label: locale === 'vi' ? 'Lịch PT 1-1' : 'PT 1-on-1' },
     { to: '/member/waitlist', label: locale === 'vi' ? 'Danh sách chờ' : 'Waitlist' },
     { to: '/member/memberships', label: locale === 'vi' ? 'Gói hội viên' : 'Memberships' },
@@ -56,21 +57,6 @@ export const MemberLayout: React.FC = () => {
                   }
                 >
                   {item.label}
-                </NavLink>
-              ))}
-              {secondaryLinks.map((s) => (
-                <NavLink
-                  key={s.to}
-                  to={s.to}
-                  className={({ isActive }) =>
-                    `hidden xl:inline-block text-sm font-medium whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors ${
-                      isActive
-                        ? 'text-[#17181C] border-[#FFD43B]'
-                        : 'text-[#686D76] hover:text-[#17181C] border-transparent'
-                    }`
-                  }
-                >
-                  {s.label}
                 </NavLink>
               ))}
             </nav>
@@ -107,8 +93,8 @@ export const MemberLayout: React.FC = () => {
             </button>
           </div>
         </div>
-        {/* Tablet secondary bar (visible md..xl so all 9 member sections stay accessible without overflow) */}
-        <div className="hidden md:flex xl:hidden border-t border-[#E9EAEE] bg-[#F7F8FA]/80">
+        {/* Desktop secondary bar (visible md+ so all 10 member sections stay spacious without colliding with header controls) */}
+        <div className="hidden md:flex border-t border-[#E9EAEE] bg-[#F7F8FA]/85">
           <div className="kinetiq-container-wide h-10 flex items-center gap-6 overflow-x-auto">
             {secondaryLinks.map((s) => (
               <NavLink

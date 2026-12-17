@@ -890,6 +890,27 @@ export const PlansPage: React.FC = () => {
       />
 
       <div className="kinetiq-container-editorial py-10 space-y-10">
+        <div className="rounded-[16px] bg-[#17181C] text-white border border-[#25272C] p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="space-y-1.5 max-w-2xl">
+            <p className="font-mono-tabular text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFD43B]">
+              KINETIQ PRESTIGE COLLECTION · CORE → PRO → ELITE → APEX
+            </p>
+            <h2 className="font-display font-bold text-xl sm:text-2xl">
+              {locale === 'vi'
+                ? 'Hạng thẻ kim loại 3D & Đặc quyền hội viên gắn trực tiếp với 8 gói tập'
+                : '3D Metal Card Tiers & Privileges Mapped Directly Across All 8 Plans'}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#C4C8D0]">
+              {locale === 'vi'
+                ? 'Xoay 360° bốn mẫu thẻ kim loại khắc chìm, tra cứu quyền mở lịch sớm đến 21 ngày, chiết khấu mua thêm gói và hạn mức Vé khách mời hàng tháng.'
+                : 'Inspect all four 360° engraved metal cards, early booking windows up to 21 days, add-on privileges, and monthly complimentary Guest Passes.'}
+            </p>
+          </div>
+          <Button variant="solar" className="shrink-0" onClick={() => navigate('/membership-collection')}>
+            {locale === 'vi' ? 'Mở Bộ sưu tập Thẻ 3D' : 'Explore 3D Card Studio'} →
+          </Button>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Tabs
             activeId={modeFilter}

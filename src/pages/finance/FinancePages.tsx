@@ -20,6 +20,7 @@ import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
+import { MembershipTierBadge } from '../../shared/ui/MembershipIdentityBadges';
 import {
   Button,
   Dialog,
@@ -238,7 +239,14 @@ export const InvoicesPage: React.FC = () => {
                     <p className="font-mono-tabular text-[11px] text-[#686D76]">{m?.memberCode}</p>
                   </td>
                   <td className="py-3 px-4">{locale === 'vi' ? inv.descriptionVi : inv.descriptionEn}</td>
-                  <td className="py-3 px-4 font-mono-tabular font-bold">{formatVnd(inv.amountVnd, locale)}</td>
+                  <td className="py-3 px-4 font-mono-tabular font-bold">
+                    <div>{formatVnd(inv.amountVnd, locale)}</div>
+                    {(inv.discountAmountVnd ?? 0) > 0 && (
+                      <div className="text-[11px] text-[#15803D] font-normal">
+                        -{formatVnd(inv.discountAmountVnd!, locale)}
+                      </div>
+                    )}
+                  </td>
                   <td className="py-3 px-4 font-mono-tabular text-[#B42318]">
                     {inv.refundedAmountVnd > 0 ? `-${formatVnd(inv.refundedAmountVnd, locale)}` : '—'}
                   </td>
@@ -285,6 +293,33 @@ export const InvoicesPage: React.FC = () => {
               <span className="text-[#686D76]">Order ID</span>
               <span className="font-mono-tabular">{detailInvoice.orderId}</span>
             </div>
+            {detailInvoice.memberTierSnapshot && (
+              <div className="flex justify-between items-center">
+                <span className="text-[#686D76]">{locale === 'vi' ? 'Hạng thẻ tại thời điểm xuất' : 'Tier Snapshot'}</span>
+                <MembershipTierBadge tierCode={detailInvoice.memberTierSnapshot} locale={locale} />
+              </div>
+            )}
+            {detailInvoice.originalAmountVnd !== undefined && (detailInvoice.discountAmountVnd ?? 0) > 0 && (
+              <>
+                <div className="flex justify-between">
+                  <span className="text-[#686D76]">{locale === 'vi' ? 'Giá niêm yết gốc' : 'Original Price'}</span>
+                  <span className="font-mono-tabular">{formatVnd(detailInvoice.originalAmountVnd, locale)}</span>
+                </div>
+                <div className="flex justify-between text-[#15803D]">
+                  <span>
+                    {locale === 'vi' ? 'Chiết khấu đặc quyền' : 'Privilege Discount'}{' '}
+                    {detailInvoice.appliedOfferId
+                      ? `(${detailInvoice.appliedOfferId})`
+                      : detailInvoice.appliedTierPolicyVersionId
+                        ? `(${detailInvoice.appliedTierPolicyVersionId})`
+                        : ''}
+                  </span>
+                  <span className="font-mono-tabular font-bold">
+                    -{formatVnd(detailInvoice.discountAmountVnd!, locale)}
+                  </span>
+                </div>
+              </>
+            )}
             <div className="flex justify-between">
               <span className="text-[#686D76]">{locale === 'vi' ? 'Tổng hóa đơn' : 'Invoiced'}</span>
               <span className="font-mono-tabular font-bold">{formatVnd(detailInvoice.amountVnd, locale)}</span>

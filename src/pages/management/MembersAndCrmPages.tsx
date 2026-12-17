@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
+import { evaluateMemberIdentity } from '../../domains/membership/tierDomain';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import {
   buildVnIso,
@@ -14,6 +15,11 @@ import { AccountStatus, Lead, LeadStatus, TrialAppointment } from '../../domains
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { ConfirmDialog, FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
+import {
+  MembershipStandingBadge,
+  MembershipStandingPanel,
+  MembershipTierBadge,
+} from '../../shared/ui/MembershipIdentityBadges';
 import {
   Button,
   Dialog,
@@ -160,7 +166,8 @@ export const MembersListPage: React.FC = () => {
                 <th className="py-3 px-4">Code</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Họ tên' : 'Member'}</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Liên hệ' : 'Contact'}</th>
-                <th className="py-3 px-4">{locale === 'vi' ? 'Trạng thái' : 'Status'}</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Hạng thẻ & Tình trạng' : 'Tier & Standing'}</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Trạng thái TK' : 'Account'}</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Gói hiện có' : 'Memberships'}</th>
                 <th className="py-3 px-4 text-right">{locale === 'vi' ? 'Thao tác' : 'Action'}</th>
               </tr>
@@ -170,6 +177,7 @@ export const MembersListPage: React.FC = () => {
                 const activeMs = db.memberships.filter(
                   (ms) => ms.memberId === m.id && ms.status === 'ACTIVE',
                 );
+                const identity = evaluateMemberIdentity(db, m.id);
                 return (
                   <tr key={m.id} className="hover:bg-[#F7F8FA]">
                     <td className="py-3 px-4 font-mono-tabular font-bold">{m.memberCode}</td>
@@ -177,6 +185,16 @@ export const MembersListPage: React.FC = () => {
                     <td className="py-3 px-4 text-[#686D76]">
                       <div className="font-mono-tabular">{m.phone}</div>
                       <div className="text-[11px]">{m.email}</div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <MembershipTierBadge tierCode={identity.effectiveTier?.code} locale={locale} />
+                        <MembershipStandingBadge
+                          standing={identity.standing}
+                          daysRemaining={identity.daysRemaining}
+                          locale={locale}
+                        />
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <StatusBadge status={m.status} locale={locale} />
@@ -252,10 +270,12 @@ export const MemberDetailPage: React.FC = () => {
   const [reason, setReason] = useState('');
   const [noteInput, setNoteInput] = useState('');
 
+  const navigate = useNavigate();
   const member = db.members.find((m) => m.id === id);
   if (!member) return <EmptyState title="Member not found" />;
 
   const overview = serviceGateway.getMemberOverview(account, member.id);
+  const memberIdentity = evaluateMemberIdentity(db, member.id);
 
   const handleFreeze = (msId: string) => {
     try {
@@ -329,6 +349,19 @@ export const MemberDetailPage: React.FC = () => {
           </Button>
         </div>
       </Surface>
+
+      <MembershipStandingPanel
+        memberName={member.fullName}
+        memberCode={member.memberCode}
+        joinedAt={member.joinedAt}
+        identity={memberIdentity}
+        locale={locale}
+        onInspectCard={
+          portalBase === '/management'
+            ? () => navigate('/management/membership-identity')
+            : undefined
+        }
+      />
 
       <Tabs
         activeId={tab}

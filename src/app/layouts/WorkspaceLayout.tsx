@@ -82,6 +82,7 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/management/leads', labelVi: 'CRM & Tập thử', labelEn: 'CRM Leads', group: 'CUSTOMERS', icon: UserPlus },
     { to: '/management/members', labelVi: 'Hội viên (360)', labelEn: 'Members 360', group: 'CUSTOMERS', icon: Users },
     { to: '/management/memberships', labelVi: 'Thẻ hội viên', labelEn: 'Memberships', group: 'CUSTOMERS', icon: CreditCard },
+    { to: '/management/membership-identity', labelVi: 'Hạng thẻ & Đặc quyền 3D', labelEn: 'Tiers & 3D Cards', group: 'CUSTOMERS', icon: Award },
     { to: '/management/schedule', labelVi: 'Lịch đa tài nguyên', labelEn: 'Scheduling', group: 'OPERATIONS', icon: Calendar },
     { to: '/management/bookings', labelVi: 'Đặt chỗ', labelEn: 'Bookings', group: 'OPERATIONS', icon: CheckSquare },
     { to: '/management/waitlist', labelVi: 'Danh sách chờ', labelEn: 'Waitlist', group: 'OPERATIONS', icon: Clock },

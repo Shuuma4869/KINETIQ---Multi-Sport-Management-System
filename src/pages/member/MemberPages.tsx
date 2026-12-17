@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { evaluateBookingEligibility } from '../../domains/bookings/specifications';
+import { evaluateMemberIdentity } from '../../domains/membership/tierDomain';
 import {
   checkScheduleConflicts,
   computeEffectiveSessionCapacity,
@@ -31,6 +32,7 @@ import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { translateStatus } from '../../shared/i18n/translations';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import { MembershipStandingPanel } from '../../shared/ui/MembershipIdentityBadges';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -77,6 +79,8 @@ export const MemberHomePage: React.FC = () => {
     (o) => o.memberId === memberId && o.status === 'PENDING' && parseMs(o.expiresAt) > nowMs,
   );
 
+  const memberIdentity = useMemo(() => evaluateMemberIdentity(db, memberId), [db, memberId]);
+
   const totalRemainingFinite = myBuckets
     .filter((b) => b.model !== 'UNLIMITED' && myMemberships.some((ms) => ms.id === b.membershipId))
     .reduce((sum, b) => sum + (b.availableCredits ?? 0), 0);
@@ -111,6 +115,15 @@ export const MemberHomePage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      <MembershipStandingPanel
+        memberName={member.fullName}
+        memberCode={member.memberCode}
+        joinedAt={member.joinedAt}
+        identity={memberIdentity}
+        locale={locale}
+        onInspectCard={() => navigate('/member/collection')}
+      />
 
       {/* Pending Waitlist Offers Alert */}
       {pendingOffers.map((offer) => {
@@ -195,7 +208,7 @@ export const MemberHomePage: React.FC = () => {
               : 'Valid across Pilates Reformer / PT buckets'}
           </p>
           <Link to="/member/memberships" className="text-xs font-semibold text-[#17181C] underline inline-block pt-1">
-            {locale === 'vi' ? 'Xem sổ cái CreditLedger' : 'Inspect CreditLedger'} →
+            {locale === 'vi' ? 'Chi tiết số dư buổi tập' : 'View session credit balance'} →
           </Link>
         </Surface>
 

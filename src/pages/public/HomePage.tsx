@@ -689,10 +689,25 @@ export const HomePage: React.FC = () => {
               );
             })}
           </div>
-          <div className="flex justify-end">
-            <Button variant="outline" onClick={() => navigate('/membership-plans')}>
-              {locale === 'vi' ? `So sánh chi tiết cả ${db.plans.length} gói hội viên →` : `Compare all ${db.plans.length} plans →`}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-mono-tabular text-xs font-bold uppercase tracking-wider text-[#9A6700]">
+                CORE · PRO · ELITE · APEX
+              </span>
+              <span className="text-xs text-[#686D76]">
+                {locale === 'vi'
+                  ? 'Mỗi gói hội viên kích hoạt tương ứng một hạng thẻ kim loại 3D & đặc quyền đặt lịch sớm.'
+                  : 'Every active plan unlocks a precision 3D metal card tier & advance booking privileges.'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button variant="solar" onClick={() => navigate('/membership-collection')}>
+                {locale === 'vi' ? 'Khám phá Bộ sưu tập Thẻ 3D →' : 'Explore 3D Metal Card Tiers →'}
+              </Button>
+              <Button variant="outline" onClick={() => navigate('/membership-plans')}>
+                {locale === 'vi' ? `So sánh cả ${db.plans.length} gói hội viên →` : `Compare all ${db.plans.length} plans →`}
+              </Button>
+            </div>
           </div>
         </div>
       </section>
