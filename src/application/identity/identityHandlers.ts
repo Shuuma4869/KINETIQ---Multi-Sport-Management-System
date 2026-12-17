@@ -1,3 +1,4 @@
+import { getClassArrivalWindowMinutes } from '../../domains/bookings/specifications';
 import { assertCapability, assertMemberReadScope } from '../../domains/identity/rbac';
 import {
   checkScheduleConflicts,
@@ -482,6 +483,7 @@ function buildTrialAppointmentInDraft(
     areaId,
     trainerId,
     allocatedEquipmentId,
+    historicalEquipmentId: allocatedEquipmentId,
     startTime,
     endTime,
     status: 'SCHEDULED',
@@ -680,17 +682,71 @@ export function markTrialAttendanceCmd(
   const draft = cloneState(ctx.getState());
   const appt = (draft.trialAppointments ?? []).find((t) => t.id === trialAppointmentId);
   if (!appt) throw new KinetiqBusinessError('NOT_FOUND');
-  if (appt.status === 'CANCELLED' || appt.status === 'RESCHEDULED') {
+
+  if (appt.status === outcome) {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
-      overrideVi: 'Không thể cập nhật điểm danh cho lịch tập thử đã hủy hoặc đã đổi.',
-      overrideEn: 'Cannot mark attendance on a cancelled or rescheduled trial appointment.',
+      overrideVi: `Lịch tập thử đã ở trạng thái ${outcome}.`,
+      overrideEn: `Trial appointment is already marked ${outcome}.`,
+    });
+  }
+
+  const allowedTransitions: Record<TrialAppointment['status'], Array<'ARRIVED' | 'COMPLETED' | 'NO_SHOW'>> = {
+    REQUESTED: ['ARRIVED'],
+    SCHEDULED: ['ARRIVED', 'COMPLETED', 'NO_SHOW'],
+    ARRIVED: ['COMPLETED'],
+    COMPLETED: [],
+    NO_SHOW: [],
+    CANCELLED: [],
+    RESCHEDULED: [],
+  };
+
+  if (!allowedTransitions[appt.status].includes(outcome)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Không thể chuyển trạng thái tập thử từ ${appt.status} sang ${outcome}.`,
+      overrideEn: `Invalid trial state transition from ${appt.status} to ${outcome}.`,
+    });
+  }
+
+  const nowMs = parseMs(draft.demoClockIso);
+  const arrivalWindowMin = getClassArrivalWindowMinutes(draft);
+  const arrivalOpenMs = parseMs(addMinutesIso(appt.startTime, -arrivalWindowMin));
+  const startMs = parseMs(appt.startTime);
+  const noShowCutoffMs = parseMs(
+    addMinutesIso(appt.startTime, draft.settings.noShowFinalizeAfterMinutes),
+  );
+
+  if (outcome === 'ARRIVED' && nowMs < arrivalOpenMs) {
+    throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
+      overrideVi: `Chưa đến cửa sổ tiếp nhận tập thử (${arrivalWindowMin} phút trước giờ hẹn).`,
+      overrideEn: `Trial arrival window opens ${arrivalWindowMin} minutes before start time.`,
+    });
+  }
+  if (outcome === 'COMPLETED' && nowMs < startMs) {
+    throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
+      overrideVi: 'Không thể hoàn tất buổi tập thử trước giờ bắt đầu.',
+      overrideEn: 'Cannot mark trial completed before its scheduled start time.',
+    });
+  }
+  if (outcome === 'NO_SHOW' && nowMs < noShowCutoffMs) {
+    throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
+      overrideVi: `Chỉ có thể chốt vắng mặt (NO_SHOW) sau ${draft.settings.noShowFinalizeAfterMinutes} phút kể từ giờ hẹn.`,
+      overrideEn: `Cannot mark NO_SHOW until ${draft.settings.noShowFinalizeAfterMinutes} minutes after start time.`,
     });
   }
 
   const prev = appt.status;
   appt.status = outcome;
   appt.attendanceOutcome = outcome;
-  if (outcome === 'NO_SHOW' || outcome === 'COMPLETED') {
+  if (appt.allocatedEquipmentId && !appt.historicalEquipmentId) {
+    appt.historicalEquipmentId = appt.allocatedEquipmentId;
+  }
+  if (outcome === 'ARRIVED') {
+    appt.arrivedAt = draft.demoClockIso;
+  } else if (outcome === 'COMPLETED') {
+    appt.completedAt = draft.demoClockIso;
+    appt.allocatedEquipmentId = undefined;
+  } else if (outcome === 'NO_SHOW') {
+    appt.noShowMarkedAt = draft.demoClockIso;
     appt.allocatedEquipmentId = undefined;
   }
   appt.updatedAt = draft.demoClockIso;
@@ -698,7 +754,7 @@ export function markTrialAttendanceCmd(
   const lead = draft.leads.find((l) => l.id === appt.leadId);
   if (lead) {
     const prevLead = lead.status;
-    if (outcome === 'COMPLETED') {
+    if (outcome === 'COMPLETED' && lead.status !== 'CONVERTED') {
       lead.status = 'TRIAL_COMPLETED';
     }
     lead.updatedAt = draft.demoClockIso;
@@ -717,6 +773,138 @@ export function markTrialAttendanceCmd(
   }
 
   addAudit(draft, auth, 'TRIAL_ATTENDANCE_MARKED', 'TrialAppointment', appt.id, prev, outcome, note);
+  ctx.commit(draft);
+  return appt;
+}
+
+export function correctTrialAttendanceCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    trialAppointmentId: string;
+    targetOutcome: 'ARRIVED' | 'COMPLETED';
+    reason: string;
+    idempotencyKey?: string;
+  },
+): TrialAppointment {
+  const auth = assertCapability(actor, 'MANAGE_LEADS');
+  if (!input.reason.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Cần nhập lý do bắt buộc khi hiệu chỉnh trạng thái buổi tập thử.',
+      overrideEn: 'Reason is required to correct trial attendance.',
+    });
+  }
+
+  const canonicalPayload = {
+    trialAppointmentId: input.trialAppointmentId,
+    targetOutcome: input.targetOutcome,
+    reason: input.reason.trim(),
+  };
+  const idem = assertOrReplayIdempotency(
+    ctx.getState(),
+    auth,
+    'CORRECT_TRIAL_ATTENDANCE',
+    input.idempotencyKey,
+    canonicalPayload,
+  );
+  if (idem?.status === 'SUCCEEDED' && idem.resultSummary?.entityId) {
+    const found = (ctx.getState().trialAppointments ?? []).find((t) => t.id === idem.resultSummary?.entityId);
+    if (found) return found;
+  }
+
+  const draft = cloneState(ctx.getState());
+  const appt = (draft.trialAppointments ?? []).find((t) => t.id === input.trialAppointmentId);
+  if (!appt) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (appt.status !== 'NO_SHOW' && appt.status !== 'ARRIVED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Không thể hiệu chỉnh từ trạng thái ${appt.status} bằng quy trình sửa điểm danh.`,
+      overrideEn: `Trial appointment in status ${appt.status} cannot be corrected to ${input.targetOutcome}.`,
+    });
+  }
+
+  // Revalidate capacity & equipment when reopening from NO_SHOW
+  if (appt.status === 'NO_SHOW') {
+    if (appt.sessionId) {
+      const ses = draft.sessions.find((s) => s.id === appt.sessionId && s.status === 'PUBLISHED');
+      if (!ses) {
+        throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+          overrideVi: 'Buổi tập gắn với lịch thử không còn mở để phục hồi.',
+          overrideEn: 'Session linked to trial appointment is no longer open.',
+        });
+      }
+      const cap = computeEffectiveSessionCapacity(draft, ses);
+      if (cap.remainingSpots <= 0) {
+        throw new KinetiqBusinessError('SESSION_FULL', undefined, {
+          overrideVi: 'Chỗ tập đã được cấp cho học viên khác sau khi chốt vắng mặt.',
+          overrideEn: 'Seat was already allocated to another athlete after NO_SHOW.',
+        });
+      }
+      if (appt.historicalEquipmentId) {
+        const eq = draft.equipment.find((e) => e.id === appt.historicalEquipmentId);
+        const eqAvail = eq
+          ? isEquipmentOperationalAndAvailableInInterval(draft, eq, ses.startTime, ses.endTime, ses.id)
+          : false;
+        const usedInSes = new Set<string>([
+          ...draft.bookings
+            .filter((b) => b.sessionId === ses.id && b.status === 'CONFIRMED' && b.allocatedEquipmentId)
+            .map((b) => b.allocatedEquipmentId!),
+          ...(draft.trialAppointments ?? [])
+            .filter((t) => t.sessionId === ses.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED') && t.allocatedEquipmentId)
+            .map((t) => t.allocatedEquipmentId!),
+        ]);
+        if (eq && eqAvail && !usedInSes.has(eq.id)) {
+          appt.allocatedEquipmentId = eq.id;
+        } else {
+          const ops = getOperationalEquipmentForSession(draft, ses);
+          const spare = ops.find((e) => !usedInSes.has(e.id));
+          if (!spare) {
+            throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+              overrideVi: 'Thiết bị cũ đã được cấp cho người khác và không còn máy trống.',
+              overrideEn: 'Original equipment was reassigned and no spare unit remains.',
+            });
+          }
+          appt.allocatedEquipmentId = spare.id;
+        }
+      }
+    }
+  }
+
+  const prev = appt.status;
+  appt.status = input.targetOutcome;
+  appt.attendanceOutcome = input.targetOutcome;
+  if (input.targetOutcome === 'ARRIVED') {
+    appt.arrivedAt = draft.demoClockIso;
+  } else {
+    appt.completedAt = draft.demoClockIso;
+    appt.allocatedEquipmentId = undefined;
+  }
+  appt.updatedAt = draft.demoClockIso;
+
+  const lead = draft.leads.find((l) => l.id === appt.leadId);
+  if (lead && input.targetOutcome === 'COMPLETED' && lead.status !== 'CONVERTED') {
+    const prevLead = lead.status;
+    lead.status = 'TRIAL_COMPLETED';
+    lead.updatedAt = draft.demoClockIso;
+    lead.activities.unshift({
+      id: uid('lact'),
+      actorId: auth.id,
+      note: `Hiệu chỉnh kết quả tập thử (${input.reason.trim()})`,
+      fromStatus: prevLead,
+      toStatus: 'TRIAL_COMPLETED',
+      createdAt: draft.demoClockIso,
+    });
+  }
+
+  recordCommandIdempotency(draft, {
+    key: input.idempotencyKey,
+    command: 'CORRECT_TRIAL_ATTENDANCE',
+    actor: auth,
+    canonicalPayload,
+    status: 'SUCCEEDED',
+    entityId: appt.id,
+  });
+  addAudit(draft, auth, 'TRIAL_ATTENDANCE_CORRECTED', 'TrialAppointment', appt.id, prev, input.targetOutcome, input.reason.trim());
   ctx.commit(draft);
   return appt;
 }
@@ -760,9 +948,22 @@ export function updateLeadStatusCmd(
       (t) => t.leadId === lead.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
     );
     if (nextStatus === 'TRIAL_COMPLETED') {
+      const nowMs = parseMs(draft.demoClockIso);
+      const pastOrStarted = openTrials.every((t) => parseMs(t.startTime) <= nowMs);
+      if (openTrials.length > 0 && !pastOrStarted) {
+        throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
+          overrideVi: 'Không thể đánh dấu hoàn tất tập thử trước khi lịch hẹn bắt đầu.',
+          overrideEn: 'Cannot complete trial before scheduled trial start time.',
+        });
+      }
       openTrials.forEach((t) => {
         t.status = 'COMPLETED';
         t.attendanceOutcome = 'COMPLETED';
+        t.completedAt = draft.demoClockIso;
+        if (t.allocatedEquipmentId && !t.historicalEquipmentId) {
+          t.historicalEquipmentId = t.allocatedEquipmentId;
+        }
+        t.allocatedEquipmentId = undefined;
         t.updatedAt = draft.demoClockIso;
       });
     } else if (nextStatus === 'CANCELLED' || nextStatus === 'CLOSED' || nextStatus === 'NOT_INTERESTED') {

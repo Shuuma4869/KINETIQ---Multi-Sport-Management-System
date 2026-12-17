@@ -47,14 +47,15 @@ export interface UnifiedArrivalEvaluation {
 }
 
 /**
- * Shared dynamic arrival window derived from CenterSettings so explicit booking arrival
- * and auto-matched zone entry share identical timing policy (45 min when attendance opens 15 min prior).
+ * Independent class arrival window policy from CenterSettings (R6-B01),
+ * shared across explicit booking arrival and auto-matched zone entry.
  */
 export function getClassArrivalWindowMinutes(state: KinetiqDatabaseState): number {
-  const base = Number.isFinite(state.settings.attendanceOpenBeforeMinutes)
-    ? state.settings.attendanceOpenBeforeMinutes
-    : 15;
-  return Math.max(15, base * 3);
+  const explicit = state.settings.classArrivalOpenBeforeMinutes;
+  if (Number.isInteger(explicit) && explicit >= 0) {
+    return explicit;
+  }
+  return 45;
 }
 
 /**

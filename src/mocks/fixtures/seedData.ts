@@ -1969,6 +1969,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       closeHour: '22:00',
       cancellationDeadlineHours: 4,
       waitlistOfferDurationMinutes: 30,
+      classArrivalOpenBeforeMinutes: 45,
       attendanceOpenBeforeMinutes: 15,
       noShowFinalizeAfterMinutes: 30,
       cleaningBufferDefaultMinutes: 15,

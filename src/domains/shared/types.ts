@@ -213,6 +213,7 @@ export interface MaintenanceImpactCase {
   equipmentId: string;
   sessionId: string;
   impactedBookingIds: string[];
+  impactedTrialIds?: string[];
   previousEffectiveCapacity: number;
   newEffectiveCapacity: number;
   autoReassignedCount: number;
@@ -714,10 +715,14 @@ export interface TrialAppointment {
   areaId?: string;
   trainerId?: string;
   allocatedEquipmentId?: string;
+  historicalEquipmentId?: string;
   startTime: string;
   endTime: string;
   status: TrialAppointmentStatus;
   attendanceOutcome?: 'ARRIVED' | 'COMPLETED' | 'NO_SHOW';
+  arrivedAt?: string;
+  completedAt?: string;
+  noShowMarkedAt?: string;
   createdByActorId: string;
   convertedMemberId?: string;
   cancellationReason?: string;
@@ -750,6 +755,7 @@ export interface CenterSettings {
   closeHour: string;
   cancellationDeadlineHours: number;
   waitlistOfferDurationMinutes: number;
+  classArrivalOpenBeforeMinutes: number;
   attendanceOpenBeforeMinutes: number;
   noShowFinalizeAfterMinutes: number;
   cleaningBufferDefaultMinutes: number;

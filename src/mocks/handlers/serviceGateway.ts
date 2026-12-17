@@ -17,6 +17,7 @@ import {
   authenticateAccount,
   cancelTrialAppointmentCmd,
   convertLeadToMemberCmd,
+  correctTrialAttendanceCmd,
   createMemberCmd,
   getMemberOverviewQuery,
   markTrialAttendanceCmd,
@@ -222,6 +223,18 @@ export class KinetiqServiceGateway implements MutationContext {
     return markTrialAttendanceCmd(this, actor, trialAppointmentId, outcome, note, (draft, sessionId) => {
       evaluateWaitlistQueueInDraft(draft, sessionId);
     });
+  }
+
+  correctTrialAttendance(
+    actor: UserAccount | null,
+    input: {
+      trialAppointmentId: string;
+      targetOutcome: 'ARRIVED' | 'COMPLETED';
+      reason: string;
+      idempotencyKey?: string;
+    },
+  ): TrialAppointment {
+    return correctTrialAttendanceCmd(this, actor, input);
   }
 
   updateLeadStatus(
@@ -467,8 +480,9 @@ export class KinetiqServiceGateway implements MutationContext {
     actor: UserAccount | null,
     bookingId: string,
     reason?: string,
+    idempotencyKey?: string,
   ): { booking: Booking; policyApplied: 'TIMELY_RESTORED' | 'LATE_FORFEITED'; offerCreated?: WaitlistOffer } {
-    return cancelBookingCmd(this, actor, bookingId, reason);
+    return cancelBookingCmd(this, actor, bookingId, reason, idempotencyKey);
   }
 
   rescheduleBooking(
@@ -607,8 +621,9 @@ export class KinetiqServiceGateway implements MutationContext {
     actor: UserAccount | null,
     patch: Partial<Omit<CenterSettings, 'timezone'>>,
     resolutionStrategy: 'BLOCK_IF_CONFLICT' | 'CANCEL_AND_RESTORE_IMPACTED' = 'BLOCK_IF_CONFLICT',
+    idempotencyKey?: string,
   ): CenterSettings {
-    return updateCenterSettingsCmd(this, actor, patch, resolutionStrategy);
+    return updateCenterSettingsCmd(this, actor, patch, resolutionStrategy, idempotencyKey);
   }
 
   previewFacilityClosureImpact(input: { areaId?: string; startTime: string; endTime: string }) {

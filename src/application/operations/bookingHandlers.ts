@@ -532,7 +532,29 @@ export function cancelBookingCmd(
   actor: UserAccount | null,
   bookingId: string,
   reason?: string,
+  idempotencyKey?: string,
 ): { booking: Booking; policyApplied: 'TIMELY_RESTORED' | 'LATE_FORFEITED'; offerCreated?: WaitlistOffer } {
+  const canonicalPayload = {
+    bookingId,
+    reason: reason?.trim() ?? null,
+  };
+  const idem = assertOrReplayIdempotency(
+    ctx.getState(),
+    actor,
+    'CANCEL_BOOKING',
+    idempotencyKey,
+    canonicalPayload,
+  );
+  if (idem?.status === 'SUCCEEDED' && idem.resultSummary?.entityId) {
+    const existing = ctx.getState().bookings.find((b) => b.id === idem.resultSummary?.entityId);
+    if (existing) {
+      return {
+        booking: existing,
+        policyApplied: existing.status === 'CANCELLED_TIMELY' ? 'TIMELY_RESTORED' : 'LATE_FORFEITED',
+      };
+    }
+  }
+
   const draft = cloneState(ctx.getState());
   const booking = draft.bookings.find((b) => b.id === bookingId);
   if (!booking) throw new KinetiqBusinessError('NOT_FOUND');
@@ -628,6 +650,14 @@ export function cancelBookingCmd(
     linkTo: '/member/bookings',
   });
 
+  recordCommandIdempotency(draft, {
+    key: idempotencyKey,
+    command: 'CANCEL_BOOKING',
+    actor,
+    canonicalPayload,
+    status: 'SUCCEEDED',
+    entityId: booking.id,
+  });
   addAudit(
     draft,
     actor,

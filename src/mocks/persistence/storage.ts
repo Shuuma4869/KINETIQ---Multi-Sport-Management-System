@@ -70,7 +70,10 @@ export function validateSnapshotState(candidate: unknown): {
   if (!s.settings || typeof s.settings.centerName !== 'string') {
     return { valid: false, reason: 'Missing center settings' };
   }
-  // Forward-compatible Phase 5 collection hydration on valid v1 snapshots
+  // Forward-compatible Phase 5/6 collection & policy hydration on valid v1 snapshots
+  if (!Number.isInteger(s.settings.classArrivalOpenBeforeMinutes)) {
+    s.settings.classArrivalOpenBeforeMinutes = 45;
+  }
   if (!Array.isArray(s.trialAppointments)) {
     s.trialAppointments = [];
   }

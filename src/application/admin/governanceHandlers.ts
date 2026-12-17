@@ -1,10 +1,12 @@
 import { expireBucketCredits, releaseReservedCredit } from '../../domains/entitlements/ledger';
 import { assertCapability } from '../../domains/identity/rbac';
+import {
+  evaluateClosureImpact,
+  evaluateOperatingHoursImpact,
+} from '../../domains/scheduling/impact';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import {
   addMinutesIso,
-  getVnTimeHm,
-  intervalsOverlap,
   isValidIso,
   parseMs,
 } from '../../domains/shared/time';
@@ -323,58 +325,7 @@ export function previewCenterSettingsImpactQuery(
   state: KinetiqDatabaseState,
   patch: Partial<Pick<CenterSettings, 'openHour' | 'closeHour'>>,
 ) {
-  const nextOpen = patch.openHour ?? state.settings.openHour;
-  const nextClose = patch.closeHour ?? state.settings.closeHour;
-  const nowMs = parseMs(state.demoClockIso);
-
-  const impactedSessions = state.sessions.filter((s) => {
-    if (s.status === 'CANCELLED' || parseMs(s.endTime) < nowMs) return false;
-    const startHm = getVnTimeHm(s.startTime);
-    const endHm = getVnTimeHm(s.endTime);
-    return startHm < nextOpen || endHm > nextClose;
-  });
-
-  const impactedBookingCount = impactedSessions.reduce(
-    (sum, s) =>
-      sum +
-      state.bookings.filter((b) => b.sessionId === s.id && b.status === 'CONFIRMED').length,
-    0,
-  );
-  const impactedHoldsCount = impactedSessions.reduce(
-    (sum, s) =>
-      sum +
-      state.bookingHolds.filter((h) => h.sessionId === s.id && h.status === 'ACTIVE').length,
-    0,
-  );
-  const impactedTrials = (state.trialAppointments ?? []).filter((t) => {
-    if ((t.status !== 'SCHEDULED' && t.status !== 'ARRIVED') || parseMs(t.endTime) < nowMs) return false;
-    const startHm = getVnTimeHm(t.startTime);
-    const endHm = getVnTimeHm(t.endTime);
-    return startHm < nextOpen || endHm > nextClose;
-  });
-
-  return {
-    impactedSessionsCount: impactedSessions.length,
-    impactedBookingCount,
-    impactedHoldsCount,
-    impactedTrialsCount: impactedTrials.length,
-    impactedSessions: impactedSessions.map((s) => ({
-      id: s.id,
-      titleVi: s.titleVi,
-      titleEn: s.titleEn,
-      startTime: s.startTime,
-      endTime: s.endTime,
-      deliveryMode: s.deliveryMode,
-      confirmedBookings: state.bookings.filter((b) => b.sessionId === s.id && b.status === 'CONFIRMED').length,
-    })),
-    impactedTrials: impactedTrials.map((t) => ({
-      id: t.id,
-      leadId: t.leadId,
-      startTime: t.startTime,
-      endTime: t.endTime,
-    })),
-    sampleSessionIds: impactedSessions.slice(0, 5).map((s) => s.id),
-  };
+  return evaluateOperatingHoursImpact(state, patch);
 }
 
 export function updateCenterSettingsCmd(
@@ -382,6 +333,7 @@ export function updateCenterSettingsCmd(
   actor: UserAccount | null,
   patch: Partial<Omit<CenterSettings, 'timezone'>>,
   resolutionStrategy: 'BLOCK_IF_CONFLICT' | 'CANCEL_AND_RESTORE_IMPACTED' = 'BLOCK_IF_CONFLICT',
+  idempotencyKey?: string,
 ): CenterSettings {
   const auth = assertCapability(actor, 'MANAGE_CENTER_SETTINGS');
   const currentState = ctx.getState();
@@ -390,6 +342,21 @@ export function updateCenterSettingsCmd(
     ...patch,
     timezone: 'Asia/Ho_Chi_Minh',
   };
+  const canonicalPayload = {
+    patch: nextSettings,
+    resolutionStrategy,
+  };
+  const idem = assertOrReplayIdempotency(
+    currentState,
+    auth,
+    'UPDATE_CENTER_SETTINGS',
+    idempotencyKey,
+    canonicalPayload,
+  );
+  if (idem?.status === 'SUCCEEDED') {
+    return currentState.settings;
+  }
+
   const hmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
   if (!hmRegex.test(nextSettings.openHour) || !hmRegex.test(nextSettings.closeHour)) {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
@@ -406,7 +373,8 @@ export function updateCenterSettingsCmd(
   const intFields: Array<[keyof CenterSettings, string]> = [
     ['cancellationDeadlineHours', 'Hạn chót hủy lịch'],
     ['waitlistOfferDurationMinutes', 'Thời hạn Offer danh sách chờ'],
-    ['attendanceOpenBeforeMinutes', 'Cửa sổ mở điểm danh'],
+    ['classArrivalOpenBeforeMinutes', 'Cửa sổ mở check-in đến lớp'],
+    ['attendanceOpenBeforeMinutes', 'Cửa sổ mở điểm danh HLV'],
     ['noShowFinalizeAfterMinutes', 'Mốc chốt vắng mặt'],
     ['cleaningBufferDefaultMinutes', 'Thời gian vệ sinh mặc định'],
   ];
@@ -426,7 +394,7 @@ export function updateCenterSettingsCmd(
     });
   }
 
-  const impact = previewCenterSettingsImpactQuery(currentState, {
+  const impact = evaluateOperatingHoursImpact(currentState, {
     openHour: nextSettings.openHour,
     closeHour: nextSettings.closeHour,
   });
@@ -442,7 +410,7 @@ export function updateCenterSettingsCmd(
   }
 
   const draft = cloneState(currentState);
-  const prevSummary = `${draft.settings.openHour}-${draft.settings.closeHour} | cancel=${draft.settings.cancellationDeadlineHours}h | waitlist=${draft.settings.waitlistOfferDurationMinutes}m | att=${draft.settings.attendanceOpenBeforeMinutes}m`;
+  const prevSummary = `${draft.settings.openHour}-${draft.settings.closeHour} | cancel=${draft.settings.cancellationDeadlineHours}h | arr=${draft.settings.classArrivalOpenBeforeMinutes}m | att=${draft.settings.attendanceOpenBeforeMinutes}m`;
 
   if (impact.impactedSessionsCount > 0 || impact.impactedTrialsCount > 0) {
     const impactedIds = new Set(impact.impactedSessions.map((s) => s.id));
@@ -458,17 +426,35 @@ export function updateCenterSettingsCmd(
       });
     const trialIds = new Set(impact.impactedTrials.map((t) => t.id));
     (draft.trialAppointments ?? [])
-      .filter((t) => trialIds.has(t.id) && t.status === 'SCHEDULED')
+      .filter((t) => trialIds.has(t.id) && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'))
       .forEach((t) => {
         t.status = 'CANCELLED';
+        if (t.allocatedEquipmentId && !t.historicalEquipmentId) {
+          t.historicalEquipmentId = t.allocatedEquipmentId;
+        }
         t.allocatedEquipmentId = undefined;
         t.cancellationReason = `Operating hours adjusted to ${nextSettings.openHour}–${nextSettings.closeHour}`;
         t.updatedAt = draft.demoClockIso;
+        const lead = draft.leads.find((l) => l.id === t.leadId);
+        if (lead && lead.status === 'TRIAL_SCHEDULED') {
+          lead.status = 'CONTACTED';
+          lead.trialSessionId = undefined;
+          lead.trialScheduledAt = undefined;
+          lead.updatedAt = draft.demoClockIso;
+        }
       });
   }
 
   draft.settings = nextSettings;
-  const nextSummary = `${nextSettings.openHour}-${nextSettings.closeHour} | cancel=${nextSettings.cancellationDeadlineHours}h | waitlist=${nextSettings.waitlistOfferDurationMinutes}m | att=${nextSettings.attendanceOpenBeforeMinutes}m`;
+  recordCommandIdempotency(draft, {
+    key: idempotencyKey,
+    command: 'UPDATE_CENTER_SETTINGS',
+    actor: auth,
+    canonicalPayload,
+    status: 'SUCCEEDED',
+    entityId: 'settings',
+  });
+  const nextSummary = `${nextSettings.openHour}-${nextSettings.closeHour} | cancel=${nextSettings.cancellationDeadlineHours}h | arr=${nextSettings.classArrivalOpenBeforeMinutes}m | att=${nextSettings.attendanceOpenBeforeMinutes}m`;
   addAudit(draft, auth, 'CENTER_SETTINGS_UPDATED', 'CenterSettings', 'settings', prevSummary, nextSummary);
   ctx.commit(draft);
   return nextSettings;
@@ -478,42 +464,7 @@ export function previewFacilityClosureImpactQuery(
   state: KinetiqDatabaseState,
   input: { areaId?: string; startTime: string; endTime: string },
 ) {
-  if (!isValidIso(input.startTime) || !isValidIso(input.endTime)) {
-    return {
-      affectedSessions: [],
-      affectedBookingsCount: 0,
-      affectedHoldsCount: 0,
-      affectedTrialsCount: 0,
-      affectedTrials: [],
-    };
-  }
-  const affectedSessions = state.sessions.filter(
-    (s) =>
-      s.status !== 'CANCELLED' &&
-      s.status !== 'COMPLETED' &&
-      (!input.areaId || s.areaId === input.areaId) &&
-      intervalsOverlap(s.startTime, addMinutesIso(s.endTime, s.cleaningBufferMinutes), input.startTime, input.endTime),
-  );
-  const sessionIdSet = new Set(affectedSessions.map((s) => s.id));
-  const affectedBookingsCount = state.bookings.filter(
-    (b) => sessionIdSet.has(b.sessionId) && b.status === 'CONFIRMED',
-  ).length;
-  const affectedHoldsCount = state.bookingHolds.filter(
-    (h) => sessionIdSet.has(h.sessionId) && h.status === 'ACTIVE',
-  ).length;
-  const affectedTrials = (state.trialAppointments ?? []).filter(
-    (t) =>
-      (t.status === 'SCHEDULED' || t.status === 'ARRIVED') &&
-      (!input.areaId || t.areaId === input.areaId) &&
-      intervalsOverlap(t.startTime, t.endTime, input.startTime, input.endTime),
-  );
-  return {
-    affectedSessions,
-    affectedBookingsCount,
-    affectedHoldsCount,
-    affectedTrialsCount: affectedTrials.length,
-    affectedTrials,
-  };
+  return evaluateClosureImpact(state, input);
 }
 
 export function createFacilityClosureCmd(
@@ -530,6 +481,12 @@ export function createFacilityClosureCmd(
       overrideEn: 'Valid closure title, startTime, and endTime are required.',
     });
   }
+  if (!input.reason.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập lý do đóng cửa khu vực.',
+      overrideEn: 'Facility closure reason is required.',
+    });
+  }
   if (parseMs(input.endTime) <= parseMs(input.startTime)) {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
       overrideVi: 'Thời điểm kết thúc đóng cửa phải sau thời điểm bắt đầu.',
@@ -538,38 +495,42 @@ export function createFacilityClosureCmd(
   }
 
   const draft = cloneState(ctx.getState());
+  if (input.areaId && !draft.areas.some((a) => a.id === input.areaId)) {
+    throw new KinetiqBusinessError('NOT_FOUND', undefined, {
+      overrideVi: `Không tìm thấy phân khu ${input.areaId} để tạo lịch đóng cửa.`,
+      overrideEn: `Training area ${input.areaId} does not exist.`,
+    });
+  }
+
   const policy = input.handleAffectedSessions ?? 'BLOCK_IF_CONFLICT';
+  const impact = evaluateClosureImpact(draft, {
+    areaId: input.areaId,
+    startTime: input.startTime,
+    endTime: input.endTime,
+  });
 
-  const affectedSessions = draft.sessions.filter(
-    (s) =>
-      s.status !== 'CANCELLED' &&
-      s.status !== 'COMPLETED' &&
-      (!input.areaId || s.areaId === input.areaId) &&
-      intervalsOverlap(s.startTime, addMinutesIso(s.endTime, s.cleaningBufferMinutes), input.startTime, input.endTime),
-  );
-  const affectedTrials = (draft.trialAppointments ?? []).filter(
-    (t) =>
-      (t.status === 'SCHEDULED' || t.status === 'ARRIVED') &&
-      (!input.areaId || t.areaId === input.areaId) &&
-      intervalsOverlap(t.startTime, t.endTime, input.startTime, input.endTime),
-  );
-
-  if (policy === 'BLOCK_IF_CONFLICT' && (affectedSessions.length > 0 || affectedTrials.length > 0)) {
+  if (
+    policy === 'BLOCK_IF_CONFLICT' &&
+    (impact.affectedSessions.length > 0 || impact.affectedTrials.length > 0)
+  ) {
     throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
-      overrideVi: `Có ${affectedSessions.length} buổi tập & ${affectedTrials.length} lịch thử chồng lấn lịch đóng cửa. Chọn 'Hủy buổi ảnh hưởng & Hoàn lượt' để xử lý nguyên tử.`,
-      overrideEn: `${affectedSessions.length} session(s) and ${affectedTrials.length} trial(s) overlap with the closure window.`,
+      overrideVi: `Có ${impact.affectedSessions.length} buổi tập & ${impact.affectedTrials.length} lịch thử chồng lấn lịch đóng cửa. Chọn 'Hủy buổi ảnh hưởng & Hoàn lượt' để xử lý nguyên tử.`,
+      overrideEn: `${impact.affectedSessions.length} session(s) and ${impact.affectedTrials.length} trial(s) overlap with the closure window.`,
     });
   }
 
   const cancelledSessionIds: string[] = [];
   if (policy === 'CANCEL_AND_RESTORE') {
-    for (const ses of affectedSessions) {
+    for (const ses of impact.affectedSessions) {
       cancelSessionInDraft(draft, auth, ses, `Facility closure: ${input.titleVi}`);
       cancelledSessionIds.push(ses.id);
     }
-    for (const t of affectedTrials) {
+    for (const t of impact.affectedTrials) {
       if (t.status === 'CANCELLED') continue;
       t.status = 'CANCELLED';
+      if (t.allocatedEquipmentId && !t.historicalEquipmentId) {
+        t.historicalEquipmentId = t.allocatedEquipmentId;
+      }
       t.allocatedEquipmentId = undefined;
       t.cancellationReason = `Facility closure: ${input.titleVi}`;
       t.updatedAt = draft.demoClockIso;

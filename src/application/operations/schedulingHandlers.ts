@@ -1075,19 +1075,30 @@ export function setEquipmentMaintenanceCmd(
       }
     }
 
-    // Reassign trial appointment allocated to broken equipment if spare exists
+    // Reassign trial appointment allocated to broken equipment if spare exists; track impacted trials (R6-B03)
+    const impactedTrialIds: string[] = [];
     (draft.trialAppointments ?? [])
       .filter((t) => t.sessionId === ses.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED') && t.allocatedEquipmentId === eq.id)
       .forEach((t) => {
         const spareTrial = freeSpareUnits.shift();
-        t.allocatedEquipmentId = spareTrial ? spareTrial.id : undefined;
+        if (spareTrial) {
+          t.allocatedEquipmentId = spareTrial.id;
+        } else {
+          t.allocatedEquipmentId = undefined;
+          impactedTrialIds.push(t.id);
+        }
       });
 
     const activeTrialsCount = (draft.trialAppointments ?? []).filter(
       (t) => t.sessionId === ses.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
     ).length;
+    const activeNonImpactedTrials = Math.max(0, activeTrialsCount - impactedTrialIds.length);
 
-    if (impactedOnThisUnit.length > 0 || confirmedBookings.length + activeTrialsCount > newCap) {
+    if (
+      impactedOnThisUnit.length > 0 ||
+      impactedTrialIds.length > 0 ||
+      confirmedBookings.length + activeTrialsCount > newCap
+    ) {
       const impactCase: MaintenanceImpactCase = {
         id: uid('mic'),
         workOrderId: workOrder.id,
@@ -1096,12 +1107,15 @@ export function setEquipmentMaintenanceCmd(
         impactedBookingIds:
           unresolvedBookingIds.length > 0
             ? unresolvedBookingIds
-            : confirmedBookings.slice(Math.max(0, newCap - activeTrialsCount)).map((b) => b.id),
+            : confirmedBookings.slice(Math.max(0, newCap - activeNonImpactedTrials)).map((b) => b.id),
+        impactedTrialIds,
         previousEffectiveCapacity: prevCap,
         newEffectiveCapacity: newCap,
         autoReassignedCount: reassigned,
         resolutionStatus:
-          unresolvedBookingIds.length === 0 && confirmedBookings.length + activeTrialsCount <= newCap
+          unresolvedBookingIds.length === 0 &&
+          impactedTrialIds.length === 0 &&
+          confirmedBookings.length + activeTrialsCount <= newCap
             ? 'REASSIGNED'
             : 'PENDING_MANAGER_DECISION',
         createdAt: draft.demoClockIso,
@@ -1173,6 +1187,26 @@ export function resolveMaintenanceImpactCaseCmd(
         bodyEn: `Booking cancelled and credit restored due to equipment maintenance (${notes}).`,
         linkTo: '/member/bookings',
       });
+    }
+    for (const tId of c.impactedTrialIds ?? []) {
+      const tr = (draft.trialAppointments ?? []).find(
+        (t) => t.id === tId && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
+      );
+      if (!tr) continue;
+      tr.status = 'CANCELLED';
+      if (tr.allocatedEquipmentId && !tr.historicalEquipmentId) {
+        tr.historicalEquipmentId = tr.allocatedEquipmentId;
+      }
+      tr.allocatedEquipmentId = undefined;
+      tr.cancellationReason = `Equipment maintenance (${notes})`;
+      tr.updatedAt = draft.demoClockIso;
+      const lead = draft.leads.find((l) => l.id === tr.leadId);
+      if (lead && lead.status === 'TRIAL_SCHEDULED') {
+        lead.status = 'CONTACTED';
+        lead.trialSessionId = undefined;
+        lead.trialScheduledAt = undefined;
+        lead.updatedAt = draft.demoClockIso;
+      }
     }
     c.resolutionStatus = 'PARTIAL_CANCELLED';
   } else {

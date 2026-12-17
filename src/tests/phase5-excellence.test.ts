@@ -216,6 +216,14 @@ describe('KINETIQ Phase 5 Excellence & Business Integrity Suite (P5-01..P5-08)',
       leadId: lead2.id,
       sessionId: tomorrowTrialSes.id,
     });
+    // Advance DemoClock to tomorrow trial session start time so ARRIVED -> COMPLETED transitions respect R6-B02
+    const gwAdm = actor(gw, 'admin@kinetiq.demo');
+    const diffMin = Math.ceil(
+      (Date.parse(tomorrowTrialSes.startTime) - Date.parse(gw.getState().demoClockIso)) / 60_000,
+    );
+    if (diffMin > 0) {
+      gw.advanceDemoClock(gwAdm, diffMin);
+    }
     const arrived = gw.markTrialAttendance(rec, appt2.id, 'ARRIVED');
     expect(arrived.status).toBe('ARRIVED');
     const completed = gw.markTrialAttendance(rec, appt2.id, 'COMPLETED');
