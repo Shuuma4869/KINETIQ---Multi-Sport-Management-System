@@ -7,7 +7,7 @@ const PROJECT_DIR = process.cwd();
 const PORT = Number(process.env.KINETIQ_PREVIEW_PORT ?? 4173);
 const BASE_URL = process.env.KINETIQ_TEST_URL ?? `http://127.0.0.1:${PORT}`;
 const CDP_PORT = Number(process.env.KINETIQ_CDP_PORT ?? 9229);
-const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-5', 'after');
+const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-6', 'after');
 const PROFILE_DIR = path.join(os.tmpdir(), `kinetiq-cdp-profile-${Date.now()}`);
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -290,24 +290,60 @@ async function main() {
     assertCond(!plansLayout.overflow && plansLayout.brokenCount === 0, 'Plans photo hero & matrix loaded cleanly');
     await capture('public/04-plans-1440.png');
 
-    // Public Spatial 3D Overview + Camera Zones + 2D Parity + Expanded
-    await spaNavigate('/facility', 1200);
+    // Public Spatial 3D Overview + Reception + All Zones + Reformer Close-Up + 2D Parity
+    await spaNavigate('/facility', 1300);
     await evalJs(`(() => {
       const canvas = document.querySelector('canvas');
       if (canvas) canvas.scrollIntoView({ behavior: 'instant', block: 'center' });
     })()`);
-    await sleep(350);
+    await sleep(450);
     const facLayout = await checkLayout('facility-3d-1440');
+    const spatialTelemetry = await evalJs(`(() => {
+      const host = document.querySelector('[data-spatial-mode="3d"] > div');
+      const canvas = document.querySelector('canvas');
+      return {
+        canvasW: canvas ? canvas.getBoundingClientRect().width : 0,
+        canvasH: canvas ? canvas.getBoundingClientRect().height : 0,
+        drawCalls: Number(host?.dataset?.drawCalls || 0),
+        triangles: Number(host?.dataset?.triangles || 0),
+      };
+    })()`);
     assertCond(!facLayout.overflow && facLayout.rawSelectCount === 0, 'Public Facility 3D zero overflow & portal controls');
+    assertCond(spatialTelemetry.canvasW > 500 && spatialTelemetry.canvasH > 350, `Spatial 3D canvas sized properly (${spatialTelemetry.canvasW}x${spatialTelemetry.canvasH})`);
+    assertCond(spatialTelemetry.drawCalls > 10 && spatialTelemetry.triangles > 1000, `Spatial 3D rendered scene geometry (calls=${spatialTelemetry.drawCalls}, tris=${spatialTelemetry.triangles})`);
     await capture('spatial/01-spatial-3d-overview-1440.png');
 
+    for (const [presetLabel, shotName] of [
+      ['Lễ tân & QR', 'spatial/02-spatial-3d-reception-1440.png'],
+      ['Gym', 'spatial/03-spatial-3d-gym-1440.png'],
+      ['Yoga', 'spatial/04-spatial-3d-yoga-1440.png'],
+      ['Pilates', 'spatial/05-spatial-3d-pilates-1440.png'],
+      ['Dance', 'spatial/06-spatial-3d-dance-1440.png'],
+      ['PT', 'spatial/07-spatial-3d-pt-1440.png'],
+    ]) {
+      await evalJs(`(() => {
+        const dockBtns = Array.from(document.querySelectorAll('[data-spatial-mode="3d"] button'));
+        const btn = dockBtns.find(b => (b.textContent || '').trim() === ${JSON.stringify(presetLabel)});
+        if (btn) btn.click();
+      })()`);
+      await sleep(750);
+      await capture(shotName);
+    }
+
+    // Select a Reformer equipment button in inspector & Focus Unit in 3D
     await evalJs(`(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Pilates');
-      if (btn) btn.click();
+      const refBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('REF-02'));
+      if (refBtn) refBtn.click();
+    })()`);
+    await sleep(350);
+    await evalJs(`(() => {
+      const focusBtn = Array.from(document.querySelectorAll('[data-spatial-mode="3d"] button')).find(b => /Zoom thiết bị|Focus Unit/i.test(b.textContent || ''));
+      if (focusBtn) focusBtn.click();
     })()`);
     await sleep(750);
-    await capture('spatial/02-spatial-3d-pilates-focus-1440.png');
+    await capture('spatial/08-spatial-3d-reformer-closeup-1440.png');
 
+    // Switch to 2D Canonical FloorPlan
     await evalJs(`(() => {
       const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.trim() === '2D');
       if (btn) btn.click();
@@ -318,7 +354,9 @@ async function main() {
       if (svg) svg.scrollIntoView({ behavior: 'instant', block: 'center' });
     })()`);
     await sleep(250);
-    await capture('spatial/03-spatial-2d-1440.png');
+    const svgCount = await evalJs(`document.querySelectorAll('svg[role="img"] [role="button"]').length`);
+    assertCond(svgCount >= 33, `Canonical 2D blueprint renders interactive zones + all 28 equipment (${svgCount} nodes)`);
+    await capture('spatial/09-spatial-2d-canonical-1440.png');
 
     // Trial Submit -> CRM -> Schedule Trial -> Arrive -> Complete -> Convert
     await spaNavigate('/trial', 700);
@@ -412,11 +450,18 @@ async function main() {
     await capture('management/02-center-settings-1440.png');
 
     await spaNavigate('/management/facility', 1100);
-    await capture('spatial/04-management-spatial-3d-1440.png');
+    await capture('spatial/10-management-spatial-3d-1440.png');
 
     await spaNavigate('/management/schedule', 750);
     const sch1440 = await checkLayout('schedule-1440');
+    const filterSingleRow = await evalJs(`(() => {
+      const comboboxes = Array.from(document.querySelectorAll('button[role="combobox"]'));
+      if (comboboxes.length < 3) return true;
+      const tops = comboboxes.map((el) => Math.round(el.getBoundingClientRect().top));
+      return Math.max(...tops) - Math.min(...tops) < 12;
+    })()`);
     assertCond(!sch1440.overflow && sch1440.rawSelectCount === 0, 'Schedule 1440px zero overflow & portal SelectField');
+    assertCond(filterSingleRow, 'Manager Schedule FilterBar aligns dropdowns cleanly in a single row at 1440px');
     await capture('management/03-schedule-1440.png');
 
     // Admin Staff RBAC + Admin Console
