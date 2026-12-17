@@ -107,7 +107,7 @@ Hệ thống áp dụng kiểm soát truy cập theo vai trò (`ROLE_CAPABILITIE
 
 | Vai trò (`Role`) | Cổng truy cập | Nhiệm vụ chính | Ranh giới kiểm soát (`RBAC & Scope`) |
 | :--- | :--- | :--- | :--- |
-| **Khách truy cập (`PUBLIC`)** | `/`, `/disciplines`, `/timetable`, `/membership-plans`, `/facility`, `/trial`, `/faq`, `/policies` | Xem bộ môn, lịch lớp thực tế, HLV, bảng giá, sơ đồ 3D/2D và đăng ký học thử | `VIEW_PUBLIC`; không truy cập dữ liệu cá nhân hội viên |
+| **Khách truy cập (`PUBLIC`)** | `/`, `/disciplines`, `/timetable`, `/membership-plans`, `/membership-collection`, `/facility`, `/trial`, `/faq`, `/policies` | Xem bộ môn, lịch lớp thực tế, HLV, bảng giá, **Bộ sưu tập Thẻ Kim loại 3D Coverflow & Card Studio 360°**, sơ đồ 3D/2D và đăng ký học thử | `VIEW_PUBLIC`; không truy cập dữ liệu cá nhân hội viên (`KINETIQ SPECIMEN`) |
 | **Hội viên (`MEMBER`)** | `/member/*` | Quản lý ví gói tập & sổ giao dịch, đặt/hủy lớp gắn mã máy, nhận offer waitlist, đặt PT 1-1, thanh toán online, mã QR check-in | `MEMBER_PORTAL`, `BOOK_SELF` + `assertMemberReadScope` (chỉ đọc/thao tác hồ sơ của chính mình) |
 | **Lễ tân (`RECEPTIONIST`)** | `/reception/*` | Check-in QR/thủ công tại quầy, tra cứu hội viên, xử lý Lead CRM & chống trùng liên hệ, bán gói POS tại quầy, đặt hộ | `CHECK_IN_FACILITY`, `MANAGE_LEADS`, `MANAGE_MEMBERS`, `SELL_MEMBERSHIP`, `BOOK_FOR_MEMBER` |
 | **Huấn luyện viên (`TRAINER`)** | `/trainer/*` | Xem lịch dạy & lịch hẹn PT cá nhân, điểm danh (`PRESENT`, `NO_SHOW`, `EXCUSED_ABSENCE`), báo cáo sự cố thiết bị | `MARK_ATTENDANCE`, `REPORT_EQUIPMENT_ISSUE` + `assertTrainerSessionScope` (chỉ lớp được phân công) |
@@ -376,9 +376,10 @@ KINETIQ---Multi-Sport-Management-System/
 │   │   └── router/                      # AppRouter.tsx & RouteGuards.tsx (7 cổng RBAC)
 │   ├── assets/images/                   # 6 ảnh studio/bộ môn phục vụ ứng dụng
 │   ├── domains/                         # Luật nghiệp vụ thuần TypeScript theo Bounded Context
-│   │   ├── bookings/specifications.ts   # Đánh giá điều kiện đặt chỗ & AccessWindowRule
+│   │   ├── bookings/specifications.ts   # Đánh giá điều kiện đặt chỗ, tầm nhìn theo hạng (7/10/14/21d) & AccessWindowRule
 │   │   ├── entitlements/ledger.ts       # CreditBucket invariants & append-only ledger
 │   │   ├── identity/rbac.ts             # Ma trận capability & kiểm soát phạm vi dữ liệu
+│   │   ├── membership/tierDomain.ts     # Hệ thống 4 hạng thẻ (CORE, PRO, ELITE, APEX), thẻ định danh, ưu đãi & Guest Pass
 │   │   ├── reporting/                   # analytics.ts & spatialAnalytics.ts
 │   │   ├── scheduling/conflicts.ts      # Buffer vệ sinh, trùng HLV, ca làm & sức chứa theo máy
 │   │   └── shared/                      # errors.ts, time.ts (ICT +07:00), types.ts
@@ -392,7 +393,7 @@ KINETIQ---Multi-Sport-Management-System/
 │   │   └── scenarios/scenarios.ts       # 24 kịch bản kiểm chứng (DEMO-01..DEMO-24)
 │   ├── pages/                           # Các màn hình theo 7 vai trò
 │   ├── shared/                          # Zustand clientStore, i18n (VI/EN), Sound 2.0, Motion 2.0, UI primitives
-│   ├── tests/                           # 9 bộ test Vitest (87 tests)
+│   ├── tests/                           # 10 bộ test Vitest (100 tests)
 │   │   ├── attendance-access.test.ts
 │   │   ├── booking-waitlist.test.ts
 │   │   ├── domain.test.ts
@@ -401,8 +402,11 @@ KINETIQ---Multi-Sport-Management-System/
 │   │   ├── phase3-audit-regressions.test.ts # REG-01..REG-40 cho AUD-01..AUD-35 & AUD-39
 │   │   ├── phase4-business-and-ui.test.ts
 │   │   ├── phase5-excellence.test.ts
-│   │   └── phase6-renaissance.test.ts   # R6-B01..R6-B08 & Canonical Spatial Parity
-│   ├── widgets/facility-viewer/         # Canonical 3D Digital Twin (Three.js/PBR/GLSL) & 2D SVG CAD
+│   │   ├── phase6-renaissance.test.ts   # R6-B01..R6-B08 & Canonical Spatial Parity
+│   │   └── phase7-prestige-membership.test.ts # P7-M01..M28, 3D Metal Card Geometry & Draw-Call Batching
+│   ├── widgets/
+│   │   ├── facility-viewer/             # Canonical 3D Architectural Dollhouse (66 draw calls, 23.7k tris) & 2D SVG CAD
+│   │   └── membership-card/             # 3D Extruded Metal Cards, Coverflow & 360° Card Studio (Three.js/PBR/GLSL)
 │   ├── App.tsx
 │   ├── index.css
 │   └── main.tsx
@@ -457,8 +461,8 @@ npm run preview
 | `npm run preview` | `vite preview --port=4173 --host=0.0.0.0` | Xem trước bản build production tại cổng `4173` |
 | `npm run typecheck` | `tsc --noEmit` | Kiểm tra kiểu TypeScript tĩnh |
 | `npm run lint` | `eslint src` | Kiểm tra quy tắc React Hooks & TypeScript bằng ESLint (`eslint.config.js`) |
-| `npm run test` | `vitest run` | Chạy toàn bộ 9 bộ test tự động Vitest (`87 tests`) |
-| `npm run test:browser` | `node scripts/verify-browser.mjs` | Kiểm chứng Chrome CDP E2E (`45 assertions`), đa kích thước (`320..2560px`) & chụp ảnh Phase 6 |
+| `npm run test` | `vitest run` | Chạy toàn bộ 10 bộ test tự động Vitest (`100 tests`) |
+| `npm run test:browser` | `node scripts/verify-browser.mjs` | Kiểm chứng Chrome CDP E2E (`57 assertions`), đa kích thước (`320..2560px`) & chụp `49` ảnh Phase 7 |
 | `npm run clean` | `node -e "for (const p of ['dist', 'server.js']) require('fs').rmSync(p, { recursive: true, force: true })"` | Xóa thư mục `dist` và `server.js` đa nền tảng |
 
 ---
@@ -507,13 +511,13 @@ npm run typecheck
 # Kiểm tra lint bằng ESLint
 npm run lint
 
-# Chạy toàn bộ 9 bộ kiểm thử Vitest (87 tests gồm REG-01..REG-40, P4, P5-01..P5-08, R6-B01..B08 & DEMO-01..24)
+# Chạy toàn bộ 10 bộ kiểm thử Vitest (100 tests gồm REG-01..40, P4, P5, R6-B01..B08, P7-M01..G30 & DEMO-01..24)
 npm run test
 
 # Kiểm tra đóng gói production
 npm run build
 
-# Kiểm chứng trình duyệt Chrome CDP (45 assertions · đa kích thước 320..2560px · ảnh Phase 6)
+# Kiểm chứng trình duyệt Chrome CDP (57 assertions · đa kích thước 320..2560px · 49 ảnh Phase 7)
 npm run test:browser
 ```
 
@@ -524,13 +528,13 @@ Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-d
 | Hạng mục kiểm tra | Lệnh / Công cụ thực thi | Kết quả quan sát thực tế | Chi tiết ghi nhận |
 | :--- | :--- | :---: | :--- |
 | **Dependency Install** | `npm install` | **PASS (exit 0)** | Cài đặt chuẩn không cần `--legacy-peer-deps`; giữ `typescript@^5.9.3` tương thích `typescript-eslint@8.76.0` |
-| **TypeScript Static Check** | `npm run typecheck` | **PASS (0 errors)** | Toàn bộ mã nguồn, `src/application/`, domain engine và 8 bộ test biên dịch sạch |
+| **TypeScript Static Check** | `npm run typecheck` | **PASS (0 errors)** | Toàn bộ mã nguồn, `src/application/`, domain engine, 3D Card Studio và 10 bộ test biên dịch sạch |
 | **ESLint Quality Gate** | `npm run lint` (`eslint src`) | **PASS (0 errors, 0 warnings)** | Flat config với `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks` |
-| **Vitest Automated Suite** | `npm run test` | **PASS (9/9 files · 87/87 tests, ~7.2s)** | Gồm 5 bộ nền (`34` tests), `phase3` (`34`), `phase4` (`6`), `phase5` (`7`), và `phase6-renaissance.test.ts` (`6` tests phủ `R6-B01..R6-B08` & Spatial Parity) |
-| **Vite Production Build** | `npm run build` | **PASS (575ms)** | Đóng gói `2,835` modules ra `dist/` (`index` `425.83 kB` / `127.39 kB` gzip; tách riêng `three-vendor`, `charts-vendor`, `motion-vendor`) |
-| **Browser CDP & Scale** | `npm run test:browser` & `vite preview` | **PASS (45 assertions · 34 PNGs)** | `0` console error, `0` page error, `0` lỗi mạng; `0` tràn ngang qua `320..2560px`; WebGL `calls=587 / tris=12428`; xác nhận reload IndexedDB |
+| **Vitest Automated Suite** | `npm run test` | **PASS (10/10 files · 100/100 tests, ~8.9s)** | Gồm 5 bộ nền (`34`), `phase3` (`34`), `phase4` (`6`), `phase5` (`7`), `phase6` (`6`), và `phase7-prestige-membership.test.ts` (`13` specs phủ 30 bất biến hạng thẻ, ưu đãi, Guest Pass & 3D geometry) |
+| **Vite Production Build** | `npm run build` | **PASS (810ms)** | Đóng gói `2,845` modules ra `dist/` (tách riêng `CardStudio360`, `ThreeFacilityScene`, `three-vendor`, `charts-vendor`, `motion-vendor`) |
+| **Browser CDP & Scale** | `npm run test:browser` & `vite preview` | **PASS (57 assertions · 49 PNGs)** | `0` console/page/network errors; `0` tràn ngang qua `320..2560px`; Dollhouse 3D `calls=66 / tris=23782`; Metal Card 3D `thickness=0.196 / relief=19 / tris=4844`; reload IndexedDB |
 
-> Không tự ý suy diễn độ phủ test (`test coverage`) hoặc trạng thái CI/CD vì repository chưa cấu hình workflow CI hay báo cáo coverage tự động.
+> Workflow GitHub Actions đã được cấu hình tại [`.github/workflows/frontend-verify.yml`](./.github/workflows/frontend-verify.yml) để chạy `npm ci`, `typecheck`, `lint`, `test` và `build` khi push lên nhánh `nguyen-trong-tuan/frontend-demo`.
 
 ---
 
@@ -564,7 +568,10 @@ Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-d
 | [`docs/audit/PHASE_5_ACCEPTANCE_GATES.md`](./docs/audit/PHASE_5_ACCEPTANCE_GATES.md) | Đánh giá 25 Acceptance Gates (`PASS` / `PARTIAL` / `PENDING OWNER UAT`) |
 | [`docs/audit/PHASE_6_ACCEPTANCE_GATES.md`](./docs/audit/PHASE_6_ACCEPTANCE_GATES.md) | Bảng đánh giá cổng nghiệm thu Phase 6 & phạm vi kiểm chứng |
 | [`docs/audit/PHASE_6_TEST_AND_QUALITY_REPORT.md`](./docs/audit/PHASE_6_TEST_AND_QUALITY_REPORT.md) | Kết quả thực tế `87` Vitest tests, `45` CDP assertions & không gian PBR/GLSL |
-| [`docs/spatial/SPATIAL_ARCHITECTURE_AND_PIPELINE.md`](./docs/spatial/SPATIAL_ARCHITECTURE_AND_PIPELINE.md) | Kiến trúc không gian chuẩn `CanonicalSpatialFacility` & quy trình PBR/2D CAD |
+| [`docs/spatial/SPATIAL_ARCHITECTURE_AND_PIPELINE.md`](./docs/spatial/SPATIAL_ARCHITECTURE_AND_PIPELINE.md) | Kiến trúc không gian chuẩn `CanonicalSpatialFacility`, gộp lưới `66` draw calls & quy trình PBR/2D CAD |
+| [`docs/membership/MEMBERSHIP_IDENTITY_AND_3D_CARDS.md`](./docs/membership/MEMBERSHIP_IDENTITY_AND_3D_CARDS.md) | Phân hệ 4 Hạng thẻ (`CORE → PRO → ELITE → APEX`), Đặc quyền, Guest Pass, Coverflow & 360° 3D Metal Card Studio |
+| [`docs/audit/PHASE_7_ACCEPTANCE_GATES.md`](./docs/audit/PHASE_7_ACCEPTANCE_GATES.md) | Ma trận đối chiếu đầy đủ 1-1 cả 64 cổng nghiệm thu Phase 7 (`Gate 01..Gate 64`) |
+| [`docs/audit/PHASE_7_TEST_REPORT.md`](./docs/audit/PHASE_7_TEST_REPORT.md) | Báo cáo kiểm thử Phase 7 (`100/100` Vitest, `57/57` CDP E2E, WebGL telemetry & Visual QA) |
 | [`docs/audit/CONTINUATION_CHECKPOINT.md`](./docs/audit/CONTINUATION_CHECKPOINT.md) | Điểm khôi phục ngữ cảnh phát triển & trạng thái Owner UAT |
 | [`docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md`](./docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md) | Đặc tả bàn giao kỹ thuật từ Frontend sang 6 Backend Microservices |
 
@@ -580,7 +587,8 @@ Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-d
 | **Giai đoạn 2 — Chuẩn hóa Build, Kiểm chứng Độc lập & Chuẩn bị Owner UAT** | Sửa lockfile `npm`, vá lỗi toàn vẹn P0/P1, tối ưu lazy chunking (`695 kB`), mở rộng 5 bộ test (34 tests), kiểm chứng Chrome E2E & lập bộ tài liệu UAT mở | **Đang hoạt động (Ready for Owner UAT)** |
 | **Giai đoạn 3 — Cải thiện nghiệp vụ sâu, Display Scale & Chuẩn bị Owner UAT** | Khắc phục 35 phát hiện `AUD-01..35` (`REG-01..40`), hoàn thiện UI đổi lịch/slot PT/ZoneAccess/Snapshot, Adaptive Scale `320..3840px`, ESLint & 20 ảnh Phase 3 | **Đã hoàn thành (`9c5917a`)** |
 | **Giai đoạn 5 — Toàn vẹn nghiệp vụ, Kiến trúc & Không gian 4.0** | Mô-đun hóa `src/application/`, vá `P5-01..P5-07`, `TrialAppointment` có tài nguyên, thống nhất `SelectField`, Spatial 3D incremental & `81` Vitest + `41` CDP assertions | **Hoàn tất nền Phase 5** |
-| **Giai đoạn 6 — Phục hưng Kiến trúc 3D/2D & Tinh hoa Sản phẩm** | Tách `R6-B01..R6-B08`, `CanonicalSpatialFacility`, vật liệu PBR thủ tục & model đa thành phần, GLSL chuyển lớp mượt, đồng bộ 2D CAD, tối ưu FilterBar/320px & `87` Vitest + `45` CDP assertions | **Đang hoạt động (`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`)** |
+| **Giai đoạn 6 — Phục hưng Kiến trúc 3D/2D & Tinh hoa Sản phẩm** | Tách `R6-B01..R6-B08`, `CanonicalSpatialFacility`, vật liệu PBR thủ tục & model đa thành phần, GLSL chuyển lớp mượt, đồng bộ 2D CAD, tối ưu FilterBar/320px & `87` Vitest + `45` CDP assertions | **Đã hoàn thành (`cc7c1ee`)** |
+| **Giai đoạn 7 — Đẳng cấp Kiến trúc 3D, Định danh Hạng Thẻ Kim loại 3D & Toàn thiện Chất lượng** | Gộp lưới kiến trúc 3D (`587 → 66` draw calls, `23.7k` triangles, normal maps & contact AO), xây dựng hệ thống 4 Hạng thẻ (`CORE..APEX`), Coverflow & Card Studio 360° dập nổi 3D + GLSL, tích hợp ưu đãi/Guest Pass đa vai trò, GitHub Actions CI & `100` Vitest + `57` CDP assertions | **Đang hoạt động (`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`)** |
 | **Giai đoạn 4 — Backend Microservices, DB & Event Bus** | Tách 6 service backend (`PostgreSQL per service`, JWT RBAC, Transactional Outbox + RabbitMQ/Kafka, Saga) theo [`FRONTEND_TO_BACKEND_HANDOFF.md`](./docs/architecture/FRONTEND_TO_BACKEND_HANDOFF.md) | **Dự kiến (Chưa triển khai)** |
 
 ### Giới hạn đã biết

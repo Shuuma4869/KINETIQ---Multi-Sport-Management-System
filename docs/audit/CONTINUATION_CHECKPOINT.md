@@ -2,32 +2,32 @@
 
 - **Project:** KINETIQ — Multi-Sport Management System (Solar Velocity Edition)
 - **Author & Developer:** Nguyen Trong Tuan (Nguyễn Trọng Tuấn) · [github.com/Shuuma4869](https://github.com/Shuuma4869)
-- **Current Phase:** Phase 6 — Architectural Renaissance & Product Excellence
+- **Current Phase:** Phase 7 — Architectural Prestige, Membership Identity & Product Excellence
 - **Working Branch:** `nguyen-trong-tuan/frontend-demo`
 - **Development Status:** **`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`**
 
-- **Reference Baseline (Start of Phase 6):** `1680f77afb185744d9c28141071fc6328a07d676`
-- **Current Workstream:** Phase 6 Stages 0–14 Completed & Verified
+- **Reference Baseline (Start of Phase 7):** `cc7c1ee36e4d7df53ac15d947c74ff98dfdc3ab2`
+- **Current Workstream:** Phase 7 Stages 0–19 Completed & Verified
 
-- **Completed Phase 6 Upgrades:**
-  - **Stage 0–2 (Domain Hardening & Architecture):** Created `src/domains/scheduling/impact.ts` shared impact engine (`R6-B04`, `R6-B05`); separated `classArrivalOpenBeforeMinutes` from `attendanceOpenBeforeMinutes` (`R6-B01`); hardened `TrialAppointment` state machine + `historicalEquipmentId` + `correctTrialAttendanceCmd` (`R6-B02`); tracked `impactedTrialIds` and fixed member booking over-displacement on equipment maintenance (`R6-B03`); extended idempotency to `cancelBookingCmd` and `updateCenterSettingsCmd` (`R6-B06`).
-  - **Stage 3–4 (UX, Responsive & Public Design):** Updated `CenterSettingsPage.tsx`, safe closed-typeahead in `SelectField`, single-row `FilterBar` + `Hôm nay & Tới` / `Lịch sử` toggle and clean operational terminology (`Lịch tập và điều phối lớp`) in `OperationsPages.tsx`, 320px mobile header priority in `WorkspaceLayout.tsx`, and asymmetric `EditorialSplitHero` / `MinimalPageHeader` in `Hero.tsx` & `PublicPages.tsx`.
-  - **Stage 5–8 (Spatial Renaissance & 2D Parity):** Built `canonicalFacility.ts`, procedural PBR `CanvasTexture` material bank (`pbrMaterials.ts`), `assetManifest.ts`, detailed multi-part 3D models (`geometryBuilders.ts`), finite eased overlay shaders (`shaders.ts`), canonical camera framing (`CameraController.ts`), finite render-on-demand scheduler (`ThreeFacilityScene.tsx`), non-duplicated spatial toolbar (`FacilitySpatialViewer.tsx`), and strict coordinate-projected 2D CAD SVG (`FloorPlan2D.tsx`).
-  - **Stage 9–14 (Sound, QA & Documentation):** Fixed `volume <= 0` edge case in `soundEngine.ts`, authored `src/tests/phase6-renaissance.test.ts`, expanded `scripts/verify-browser.mjs` (`45` assertions, `34` Phase 6 PNGs visually verified), and updated `docs/spatial/*`, `docs/audit/*`, `docs/KNOWN_LIMITATIONS.md`, and `README.md`.
+- **Completed Phase 7 Upgrades:**
+  - **Mission A — Phase 6 Completion & CI Recovery:** Restored full 1-to-1 42-gate Phase 6 traceability (`P6-G01..P6-G42` in `docs/audit/PHASE_7_INDEPENDENT_BASELINE.md`), resolved the 3D scene draw-call bottleneck (`587 → 66` draw calls, `-88.8%`), added `.github/workflows/frontend-verify.yml`, and authored reproducible Blender 4.x builder `scripts/blender/build_kinetiq_dollhouse.py` while keeping `Gate 06/07` honestly `BLOCKED` on hosts without `blender.exe`.
+  - **Mission B — Architectural Prestige 3D Dollhouse:** Added heightfield-derived tangent-space RGB normal maps + baked floor contact-AO shadows (`pbrMaterials.ts`), `StaticMaterialBatcher` (`mergeGeometries`) + Layer-1 zero-draw-call raycast colliders (`geometryBuilders.ts`), curved `TubeGeometry` Reformer footbars/pulleys/ropes, gym benches & bumper plates, yoga credenza, dance mirror LED halo & warmup barre, reception dual terminals & lounge sofa (`23,782` triangles), translucent material-preserving GLSL overlays (`shaders.ts`), and `FOV 36°` + `ISOMETRIC`/`TOP_DOWN` presets (`ThreeFacilityScene.tsx`).
+  - **Mission C — KINETIQ Membership Identity & 3D Metal Cards (`CORE`, `PRO`, `ELITE`, `APEX`):** Implemented `tierDomain.ts` & `tierHandlers.ts` preserving all 8 existing `MembershipPlan` products; built physical `ExtrudeGeometry` beveled ID-1 metal cards (`8.56 × 5.40 × 0.196`, `6..19` extruded 3D relief meshes, tangent-space Guilloché engraving normals, finite `850ms` GLSL light sweep), `MembershipCoverflow.tsx`, `CardStudio360.tsx` (`0°`, `45°`, `90° Edge`, `180° Back`, 4 Macro targets, 2D fallback), `/membership-collection`, `/member/collection`, `/management/membership-identity` (Standing KPIs, Policy Versioning, live 3D Card Designer, Card Replacement, Promotional Offers), Checkout privilege/offer discounts, Reception card serial lookup & single-use Guest Pass redemption, Trainer roster badges, Finance invoice discount snapshots, and v1 snapshot migration.
+  - **Verification & Visual QA:** Added `src/tests/phase7-prestige-membership.test.ts` (`100/100` Vitest tests across `10/10` suites), expanded `scripts/verify-browser.mjs` (`57/57` CDP assertions, `49` Phase 7 PNGs), inspected screenshots directly and resolved 6 visual polish items, and documented all **64 Phase 7 Acceptance Gates** (`docs/audit/PHASE_7_ACCEPTANCE_GATES.md`).
 
 - **Actual Observed Verification Results (Post-Final Edit):**
   - `npm run typecheck`: PASS (`0` errors)
   - `npm run lint`: PASS (`0` errors, `0` warnings)
-  - `npm run test`: PASS (`9/9` files · `87/87` tests)
-  - `npm run build`: PASS (`575ms`, `2,835` modules)
-  - `npm run test:browser`: PASS (`45/45` assertions, `0` console/page/network errors, `34` PNGs)
+  - `npm run test`: PASS (`10/10` files · `100/100` tests)
+  - `npm run build`: PASS (`810ms`, `2,845` modules)
+  - `npm run test:browser`: PASS (`57/57` assertions, `0` console/page/network errors, `49` PNGs in `docs/screenshots/phase-7/after/`)
 
 - **Honest Known Boundaries & Pending Owner Decisions:**
-  - Blender was unavailable in the build environment; 3D assets use genuine procedural multi-part Three.js geometries + canvas PBR maps with honest documentation (zero fake `.glb`/Cycles claims).
+  - `blender.exe` is not installed on the build host (`Gate 06/07` `BLOCKED`); runtime uses merged procedural PBR + tangent-space normal maps with zero fabricated `.blend`/`.glb`/Cycles claims.
   - Simulated client-side auth, payments, and `IndexedDB`/`localStorage` persistence; no backend server.
-  - External Group 10 Word/PDF FRS mapping, physical GPU frame-rate profiling, speaker audio auditioning, and manual Owner UAT (`docs/UAT_CHECKLIST.md`) await Nguyen Trong Tuan.
+  - External Group 10 Word/PDF FRS mapping (`Gate 60`), physical hardware GPU 60fps profiling (`Gate 17/55`), physical speaker audio auditioning (`Gate 52`), live NVDA/VoiceOver assistive screen-reader pass (`Gate 54`), and manual Owner UAT (`Gate 64`, `docs/UAT_CHECKLIST.md`) await **Nguyen Trong Tuan**.
 
 - **Next Exact Task:**
-  - Await Owner UAT feedback from Nguyen Trong Tuan (`docs/UAT_CHECKLIST.md`) or attachment of the standalone Group 10 FRS document for 1:1 traceability sign-off.
+  - Await Owner UAT feedback from Nguyen Trong Tuan (`docs/UAT_CHECKLIST.md`).
 
 - **Owner UAT Status:** `PENDING OWNER UAT`
