@@ -511,28 +511,28 @@ npm run typecheck
 # Kiểm tra lint bằng ESLint
 npm run lint
 
-# Chạy toàn bộ 10 bộ kiểm thử Vitest (100 tests gồm REG-01..40, P4, P5, R6-B01..B08, P7-M01..G30 & DEMO-01..24)
+# Chạy toàn bộ 11 bộ kiểm thử Vitest (104 tests gồm REG-01..40, P4, P5, R6-B01..B08, P7-M01..G30, R7-01..11 & DEMO-01..24)
 npm run test
 
 # Kiểm tra đóng gói production
 npm run build
 
-# Kiểm chứng trình duyệt Chrome CDP (57 assertions · đa kích thước 320..2560px · 49 ảnh Phase 7)
+# Kiểm chứng trình duyệt Chrome CDP (60 assertions · Blender GLTF hydration · 320..2560px + 125% zoom · 54 ảnh Phase 8)
 npm run test:browser
 ```
 
 ### Kết quả kiểm chứng quan sát được trực tiếp
 
-Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-demo` (sau baseline `9c5917a`, môi trường Windows, npm `11.11.0`, `package-lock.json` đồng bộ chuẩn):
+Kiểm chứng được thực hiện trên nhánh `nguyen-trong-tuan/frontend-demo` (sau baseline `d9a92d0`, môi trường Windows, npm `11.11.0`, `package-lock.json` đồng bộ chuẩn):
 
 | Hạng mục kiểm tra | Lệnh / Công cụ thực thi | Kết quả quan sát thực tế | Chi tiết ghi nhận |
 | :--- | :--- | :---: | :--- |
 | **Dependency Install** | `npm install` | **PASS (exit 0)** | Cài đặt chuẩn không cần `--legacy-peer-deps`; giữ `typescript@^5.9.3` tương thích `typescript-eslint@8.76.0` |
-| **TypeScript Static Check** | `npm run typecheck` | **PASS (0 errors)** | Toàn bộ mã nguồn, `src/application/`, domain engine, 3D Card Studio và 10 bộ test biên dịch sạch |
+| **TypeScript Static Check** | `npm run typecheck` | **PASS (0 errors)** | Toàn bộ mã nguồn, `src/application/`, `allocation.ts`, 3D Card Studio và 11 bộ test biên dịch sạch |
 | **ESLint Quality Gate** | `npm run lint` (`eslint src`) | **PASS (0 errors, 0 warnings)** | Flat config với `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks` |
-| **Vitest Automated Suite** | `npm run test` | **PASS (10/10 files · 100/100 tests, ~8.9s)** | Gồm 5 bộ nền (`34`), `phase3` (`34`), `phase4` (`6`), `phase5` (`7`), `phase6` (`6`), và `phase7-prestige-membership.test.ts` (`13` specs phủ 30 bất biến hạng thẻ, ưu đãi, Guest Pass & 3D geometry) |
-| **Vite Production Build** | `npm run build` | **PASS (810ms)** | Đóng gói `2,845` modules ra `dist/` (tách riêng `CardStudio360`, `ThreeFacilityScene`, `three-vendor`, `charts-vendor`, `motion-vendor`) |
-| **Browser CDP & Scale** | `npm run test:browser` & `vite preview` | **PASS (57 assertions · 49 PNGs)** | `0` console/page/network errors; `0` tràn ngang qua `320..2560px`; Dollhouse 3D `calls=66 / tris=23782`; Metal Card 3D `thickness=0.196 / relief=19 / tris=4844`; reload IndexedDB |
+| **Vitest Automated Suite** | `npm run test` | **PASS (11/11 files · 104/104 tests, ~10.3s)** | Gồm 5 bộ nền (`34`), `phase3` (`34`), `phase4` (`6`), `phase5` (`7`), `phase6` (`6`), `phase7` (`13`), và `phase8-integrity-and-prestige.test.ts` (`4` suites phủ `R7-01..R7-11`) |
+| **Vite Production Build** | `npm run build` | **PASS (835ms)** | Đóng gói `2,849` modules ra `dist/` (tách riêng `CardStudio360`, `ThreeFacilityScene`, `three-vendor`, `charts-vendor`, `motion-vendor`) |
+| **Blender 5.3.0 & Browser CDP** | `D:\Blender\blender.exe` + `npm run test:browser` | **PASS (60 assertions · 54 PNGs + 3 Cycles)** | `0` console/page/network errors; Blender export `7` tệp `.glb` + `GLTFLoader` hydration (`gltfHydrated=true`, `82,534` triangles); Coverflow đồng bộ Card Studio 360°; reload IndexedDB |
 
 > Workflow GitHub Actions đã được cấu hình tại [`.github/workflows/frontend-verify.yml`](./.github/workflows/frontend-verify.yml) để chạy `npm ci`, `typecheck`, `lint`, `test` và `build` khi push lên nhánh `nguyen-trong-tuan/frontend-demo`.
 

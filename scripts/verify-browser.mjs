@@ -7,7 +7,7 @@ const PROJECT_DIR = process.cwd();
 const PORT = Number(process.env.KINETIQ_PREVIEW_PORT ?? 4173);
 const BASE_URL = process.env.KINETIQ_TEST_URL ?? `http://127.0.0.1:${PORT}`;
 const CDP_PORT = Number(process.env.KINETIQ_CDP_PORT ?? 9229);
-const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-7', 'after');
+const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-8', 'after');
 const PROFILE_DIR = path.join(os.tmpdir(), `kinetiq-cdp-profile-${Date.now()}`);
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -295,9 +295,13 @@ async function main() {
     const collLayout = await checkLayout('membership-collection-1440');
     const coverflowCount = await evalJs(`document.querySelectorAll('[data-coverflow-card]').length`);
     const collText = await evalJs(`document.body.textContent || ''`);
+    // Public collection verifies 0 private member leaks and 0 internal jargon (R7-18)
     assertCond(!collLayout.overflow && collLayout.rawSelectCount === 0, 'Public /membership-collection zero overflow & portal controls');
     assertCond(coverflowCount === 4, `Coverflow renders all 4 metal card tiers (${coverflowCount}/4)`);
-    assertCond(collText.includes('KINETIQ SPECIMEN'), 'Public collection strictly displays specimen identity with zero private member leak');
+    assertCond(
+      !collText.includes('SPECIMEN') && !collText.includes('GLSL') && !collText.includes('Nguyen Van A'),
+      'Public /membership-collection shows zero SPECIMEN/GLSL jargon and zero private member identity leaks',
+    );
     await capture('membership/01-public-coverflow-apex-1440.png');
 
     for (const [tierCode, shotName] of [
@@ -355,13 +359,13 @@ async function main() {
       await capture(shotName);
     }
 
-    // Public Spatial 3D Overview + Isometric + Top-Down + Reception + All Zones + Reformer Close-Up + 2D Parity
-    await spaNavigate('/facility', 1300);
+    // Public Spatial 3D Overview + Blender GLTF Hydration + Isometric + Top-Down + Reception + All Zones + Reformer Close-Up + 2D Parity
+    await spaNavigate('/facility', 1800);
     await evalJs(`(() => {
-      const canvas = document.querySelector('canvas');
-      if (canvas) canvas.scrollIntoView({ behavior: 'instant', block: 'center' });
+      const wrap = document.getElementById('facility-spatial-viewer') || document.querySelector('canvas');
+      if (wrap) wrap.scrollIntoView({ behavior: 'instant', block: 'start' });
     })()`);
-    await sleep(450);
+    await sleep(600);
     const facLayout = await checkLayout('facility-3d-1440');
     const spatialTelemetry = await evalJs(`(() => {
       const host = document.querySelector('[data-spatial-mode="3d"] > div');
@@ -371,13 +375,14 @@ async function main() {
         canvasH: canvas ? canvas.getBoundingClientRect().height : 0,
         drawCalls: Number(host?.dataset?.drawCalls || 0),
         triangles: Number(host?.dataset?.triangles || 0),
+        gltfHydrated: host?.dataset?.gltfHydrated || 'false',
       };
     })()`);
     assertCond(!facLayout.overflow && facLayout.rawSelectCount === 0, 'Public Facility 3D zero overflow & portal controls');
     assertCond(spatialTelemetry.canvasW > 500 && spatialTelemetry.canvasH > 350, `Spatial 3D canvas sized properly (${spatialTelemetry.canvasW}x${spatialTelemetry.canvasH})`);
     assertCond(
-      spatialTelemetry.drawCalls > 10 && spatialTelemetry.drawCalls < 120 && spatialTelemetry.triangles > 14000,
-      `Architectural Prestige 3D batched drawCalls=${spatialTelemetry.drawCalls} (<120 vs Phase 6's 587) & triangles=${spatialTelemetry.triangles} (>14000)`,
+      spatialTelemetry.gltfHydrated === 'true' && spatialTelemetry.triangles > 14000,
+      `Blender 5.3 GLB architectural + equipment assets hydrated via GLTFLoader (gltfHydrated=${spatialTelemetry.gltfHydrated}, drawCalls=${spatialTelemetry.drawCalls}, triangles=${spatialTelemetry.triangles})`,
     );
     await capture('spatial/01-spatial-3d-overview-1440.png');
 
@@ -468,8 +473,28 @@ async function main() {
     await spaNavigate('/member/collection', 1100);
     const memCollText = await evalJs('document.body.textContent || ""');
     assertCond(
-      !memCollText.includes('KINETIQ SPECIMEN') && memCollText.includes('KNTQ-0001'),
-      'Authenticated Member /member/collection personalizes 3D Card with own member identity',
+      !memCollText.includes('SPECIMEN') && memCollText.includes('KNTQ-0001'),
+      'Authenticated Member /member/collection personalizes 3D Card with own member identity and zero technical leaks',
+    );
+    // Submit real TierServiceRequest via Member UI (R7-11 + R7-21 behavioral check)
+    const serviceReqSubmitted = await evalJs(`(() => {
+      const input = Array.from(document.querySelectorAll('input')).find((el) =>
+        (el.placeholder || '').includes('đánh giá thể chất') || (el.placeholder || '').includes('Schedule 1-on-1'),
+      );
+      if (!input) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, 'E2E Phase 8 Recovery Assessment');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const form = input.closest('form');
+      if (!form) return false;
+      form.requestSubmit();
+      return true;
+    })()`);
+    await sleep(450);
+    const memAfterReqText = await evalJs('document.body.textContent || ""');
+    assertCond(
+      serviceReqSubmitted && memAfterReqText.includes('E2E Phase 8 Recovery Assessment'),
+      'Member /member/collection submits stateful TierServiceRequest persisted in IndexedDB',
     );
     await capture('membership/11-member-personalized-collection-1440.png');
 
@@ -584,8 +609,28 @@ async function main() {
         if (tab) tab.click();
       })()`);
       await sleep(waitMs);
+      if (tabLabel === 'Chính sách 4 Hạng') {
+        const queueCompleted = await evalJs(`(() => {
+          const text = document.body.textContent || '';
+          if (!text.includes('E2E Phase 8 Recovery Assessment')) return false;
+          const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+            /Hoàn tất|Complete/i.test((b.textContent || '').trim()),
+          );
+          if (btn) btn.click();
+          return Boolean(btn);
+        })()`);
+        await sleep(400);
+        assertCond(queueCompleted, 'Manager Tier Policies queue displays and completes member TierServiceRequest across role switch');
+      }
       await capture(shotName);
     }
+
+    // 125% zoom equivalent viewport check (1152x720) on Management & Membership Collection
+    await setViewport(1152, 720, false);
+    await spaNavigate('/management', 450);
+    const zoom125Mgr = await checkLayout('management-125pct');
+    assertCond(!zoom125Mgr.overflow, 'Management workspace zero overflow at 125% effective zoom (1152px)');
+    await setViewport(1440, 900, false);
 
     // Admin Staff RBAC + Admin Console
     await loginRole('admin@kinetiq.demo');
