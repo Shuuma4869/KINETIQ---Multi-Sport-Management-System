@@ -1,3 +1,5 @@
+import { getClassArrivalWindowMinutes } from '../../domains/bookings/specifications';
+import { assertCapability, assertMemberReadScope, hasCapability } from '../../domains/identity/rbac';
 import {
   ensureMembershipIdentityHydrated,
   evaluateMemberIdentity,
@@ -5,13 +7,24 @@ import {
   resolveTierForContracts,
   syncMemberTierAndCardInDraft,
 } from '../../domains/membership/tierDomain';
-import { assertCapability, assertMemberReadScope, hasCapability } from '../../domains/identity/rbac';
+import {
+  findAvailableEquipmentUnitForSession,
+  findClosureCoveringPoint,
+  findClosureOverlappingInterval,
+  getRequiredEquipmentType,
+} from '../../domains/scheduling/allocation';
 import {
   computeEffectiveSessionCapacity,
-  getOperationalEquipmentForSession,
 } from '../../domains/scheduling/conflicts';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
-import { addDaysIso, intervalsOverlap, isValidIso, parseMs } from '../../domains/shared/time';
+import {
+  addDaysIso,
+  addMinutesIso,
+  formatVnIso,
+  isValidIso,
+  isWithinAccessWindow,
+  parseMs,
+} from '../../domains/shared/time';
 import {
   CardArtworkVersion,
   CardEmblemVariant,
@@ -24,8 +37,12 @@ import {
   MembershipTierPolicyVersion,
   PromotionalOffer,
   PromotionalOfferStatus,
+  TierServiceCategory,
+  TierServiceRequest,
+  TierServiceRequestStatus,
   UserAccount,
 } from '../../domains/shared/types';
+import { assertOrReplayIdempotency, recordCommandIdempotency } from '../shared/idempotency';
 import {
   addAudit,
   addNotification,
@@ -296,6 +313,7 @@ export function manageMemberCardCmd(
     memberId: string;
     action: 'ISSUE' | 'REPLACE' | 'SUSPEND' | 'REVOKE' | 'RESTORE';
     reason: string;
+    idempotencyKey?: string;
   },
 ): MembershipCard {
   if (!actor || actor.status !== 'ACTIVE') {
@@ -312,6 +330,23 @@ export function manageMemberCardCmd(
       overrideVi: 'Vui lòng nhập lý do thao tác thẻ hội viên.',
       overrideEn: 'Reason is required for card lifecycle mutations.',
     });
+  }
+
+  const canonicalPayload = {
+    memberId: input.memberId,
+    action: input.action,
+    reason: input.reason.trim(),
+  };
+  const idem = assertOrReplayIdempotency(
+    ctx.getState(),
+    actor,
+    'MANAGE_MEMBER_CARD',
+    input.idempotencyKey,
+    canonicalPayload,
+  );
+  if (idem?.status === 'SUCCEEDED' && idem.resultSummary?.entityId) {
+    const existing = (ctx.getState().membershipCards ?? []).find((c) => c.id === idem.resultSummary?.entityId);
+    if (existing) return existing;
   }
 
   const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
@@ -354,6 +389,14 @@ export function manageMemberCardCmd(
     };
     if (currentCard) currentCard.status = 'REPLACED';
     cards.unshift(issued);
+    recordCommandIdempotency(draft, {
+      key: input.idempotencyKey,
+      command: 'MANAGE_MEMBER_CARD',
+      actor,
+      canonicalPayload,
+      status: 'SUCCEEDED',
+      entityId: issued.id,
+    });
     addNotification(draft, {
       recipientActorId: memberAccId,
       category: 'MEMBERSHIP',
@@ -403,6 +446,14 @@ export function manageMemberCardCmd(
       updatedAt: nowIso,
     };
     cards.unshift(replacement);
+    recordCommandIdempotency(draft, {
+      key: input.idempotencyKey,
+      command: 'MANAGE_MEMBER_CARD',
+      actor,
+      canonicalPayload,
+      status: 'SUCCEEDED',
+      entityId: replacement.id,
+    });
     addAudit(
       draft,
       actor,
@@ -418,10 +469,24 @@ export function manageMemberCardCmd(
   }
 
   if (input.action === 'SUSPEND') {
+    if (currentCard.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: `Không thể tạm khóa thẻ đang ở trạng thái ${currentCard.status}. Chỉ thẻ ACTIVE mới được chuyển sang SUSPENDED.`,
+        overrideEn: `Cannot suspend a card in ${currentCard.status} status; only ACTIVE cards can be suspended.`,
+      });
+    }
     const prev = currentCard.status;
     currentCard.status = 'SUSPENDED';
     currentCard.statusReason = input.reason.trim();
     currentCard.updatedAt = nowIso;
+    recordCommandIdempotency(draft, {
+      key: input.idempotencyKey,
+      command: 'MANAGE_MEMBER_CARD',
+      actor,
+      canonicalPayload,
+      status: 'SUCCEEDED',
+      entityId: currentCard.id,
+    });
     addNotification(draft, {
       recipientActorId: memberAccId,
       category: 'MEMBERSHIP',
@@ -437,20 +502,34 @@ export function manageMemberCardCmd(
   }
 
   if (input.action === 'REVOKE') {
+    if (currentCard.status === 'REVOKED' || currentCard.status === 'REPLACED') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: `Thẻ đã ở trạng thái kết thúc (${currentCard.status}).`,
+        overrideEn: `Card is already in terminal status ${currentCard.status}.`,
+      });
+    }
     const prev = currentCard.status;
     currentCard.status = 'REVOKED';
     currentCard.statusReason = input.reason.trim();
     currentCard.updatedAt = nowIso;
+    recordCommandIdempotency(draft, {
+      key: input.idempotencyKey,
+      command: 'MANAGE_MEMBER_CARD',
+      actor,
+      canonicalPayload,
+      status: 'SUCCEEDED',
+      entityId: currentCard.id,
+    });
     addAudit(draft, actor, 'MEMBERSHIP_CARD_REVOKED', 'MembershipCard', currentCard.id, prev, 'REVOKED', input.reason.trim());
     ctx.commit(draft);
     return currentCard;
   }
 
-  // RESTORE
+  // RESTORE — explicitly forbidden from REVOKED / EXPIRED / REPLACED (R7-06)
   if (currentCard.status !== 'SUSPENDED') {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
-      overrideVi: 'Chỉ có thể khôi phục thẻ đang ở trạng thái tạm khóa (SUSPENDED). Thẻ đã thu hồi cần cấp thẻ thay thế.',
-      overrideEn: 'Only SUSPENDED cards can be restored directly. REVOKED cards require replacement.',
+      overrideVi: 'Chỉ có thể khôi phục thẻ đang ở trạng thái tạm khóa (SUSPENDED). Thẻ đã thu hồi (REVOKED) là trạng thái vĩnh viễn trên thẻ đó.',
+      overrideEn: 'Only SUSPENDED cards can be restored directly. REVOKED is terminal for that card serial.',
     });
   }
   if (identity.standing !== 'ACTIVE' && identity.standing !== 'EXPIRING_SOON') {
@@ -459,9 +538,23 @@ export function manageMemberCardCmd(
       overrideEn: 'Cannot restore card to ACTIVE without an active membership contract.',
     });
   }
+  if (currentCard.validUntil && parseMs(currentCard.validUntil) < parseMs(nowIso)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Thẻ đã quá hạn hiệu lực vật lý/hợp đồng, cần gia hạn hoặc phát hành lại.',
+      overrideEn: 'Card validUntil timestamp is already expired.',
+    });
+  }
   currentCard.status = 'ACTIVE';
   currentCard.statusReason = input.reason.trim();
   currentCard.updatedAt = nowIso;
+  recordCommandIdempotency(draft, {
+    key: input.idempotencyKey,
+    command: 'MANAGE_MEMBER_CARD',
+    actor,
+    canonicalPayload,
+    status: 'SUCCEEDED',
+    entityId: currentCard.id,
+  });
   addAudit(draft, actor, 'MEMBERSHIP_CARD_RESTORED', 'MembershipCard', currentCard.id, 'SUSPENDED', 'ACTIVE', input.reason.trim());
   ctx.commit(draft);
   return currentCard;
@@ -682,13 +775,12 @@ export function issueGuestPassCmd(
         overrideEn: 'Cannot reserve a guest pass for a past/started session.',
       });
     }
-    const closure = draft.closures.find(
-      (c) =>
-        (!c.areaId || c.areaId === ses.areaId) &&
-        intervalsOverlap(ses.startTime, ses.endTime, c.startTime, c.endTime),
-    );
+    const closure = findClosureOverlappingInterval(draft, ses.startTime, ses.endTime, ses.areaId);
     if (closure) {
-      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE');
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: `Không gian hoặc trung tâm đóng cửa trong khung giờ buổi tập: ${closure.titleVi}.`,
+        overrideEn: `Facility or zone is closed during session window: ${closure.titleEn}.`,
+      });
     }
 
     const cap = computeEffectiveSessionCapacity(draft, ses);
@@ -699,23 +791,8 @@ export function issueGuestPassCmd(
       });
     }
 
-    const eligibleUnits = getOperationalEquipmentForSession(draft, ses);
-    if (eligibleUnits.length > 0) {
-      const takenIds = new Set<string>([
-        ...draft.bookings
-          .filter((b) => b.sessionId === ses.id && (b.status === 'CONFIRMED' || b.status === 'ATTENDED') && b.allocatedEquipmentId)
-          .map((b) => b.allocatedEquipmentId!),
-        ...draft.bookingHolds
-          .filter((h) => h.sessionId === ses.id && h.status === 'ACTIVE' && h.allocatedEquipmentId)
-          .map((h) => h.allocatedEquipmentId!),
-        ...(draft.trialAppointments ?? [])
-          .filter((t) => t.sessionId === ses.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED') && t.allocatedEquipmentId)
-          .map((t) => t.allocatedEquipmentId!),
-        ...(draft.guestPasses ?? [])
-          .filter((gp) => gp.sessionId === ses.id && (gp.status === 'RESERVED' || gp.status === 'USED') && gp.allocatedEquipmentId)
-          .map((gp) => gp.allocatedEquipmentId!),
-      ]);
-      const freeUnit = eligibleUnits.find((u) => !takenIds.has(u.id));
+    if (getRequiredEquipmentType(draft, ses)) {
+      const freeUnit = findAvailableEquipmentUnitForSession(draft, ses);
       if (!freeUnit) {
         throw new KinetiqBusinessError('SESSION_FULL');
       }
@@ -728,6 +805,7 @@ export function issueGuestPassCmd(
   const pass: GuestPass = {
     id: uid('gp'),
     passCode: `GP-${identity.effectiveTier.code}-${String(seq).padStart(4, '0')}`,
+    passMode: input.sessionId ? 'SESSION_PASS' : 'FACILITY_VISIT',
     sponsorMemberId: input.sponsorMemberId,
     tierCodeAtIssue: identity.effectiveTier.code,
     guestFullName: input.guestFullName.trim(),
@@ -735,9 +813,11 @@ export function issueGuestPassCmd(
     guestEmail: input.guestEmail?.trim(),
     sessionId: input.sessionId,
     allocatedEquipmentId,
+    historicalEquipmentId: allocatedEquipmentId,
     status,
     issuedAt: nowIso,
     expiresAt: addDaysIso(nowIso, 30),
+    updatedAt: nowIso,
   };
   draft.guestPasses!.unshift(pass);
 
@@ -771,30 +851,477 @@ export function redeemGuestPassCmd(
   );
   if (!pass) throw new KinetiqBusinessError('NOT_FOUND');
 
-  if (pass.status === 'USED') {
+  if (pass.status === 'USED' || pass.status === 'ARRIVED' || pass.status === 'COMPLETED') {
     throw new KinetiqBusinessError('DUPLICATE_CHECK_IN', undefined, {
-      overrideVi: 'Vé khách mời này đã được sử dụng trước đó.',
-      overrideEn: 'This Guest Pass has already been redeemed.',
+      overrideVi: 'Vé khách mời này đã được check-in / sử dụng trước đó.',
+      overrideEn: 'This Guest Pass has already been checked in or redeemed.',
     });
   }
-  if (pass.status === 'CANCELLED' || pass.status === 'EXPIRED' || parseMs(pass.expiresAt) < parseMs(draft.demoClockIso)) {
+  const nowIso = draft.demoClockIso;
+  const nowMs = parseMs(nowIso);
+  if (
+    pass.status === 'CANCELLED' ||
+    pass.status === 'EXPIRED' ||
+    pass.status === 'NO_SHOW' ||
+    parseMs(pass.expiresAt) < nowMs
+  ) {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
-      overrideVi: 'Vé khách mời đã hết hạn hoặc đã bị hủy.',
-      overrideEn: 'Guest Pass is expired or cancelled.',
+      overrideVi: 'Vé khách mời đã hết hạn, vắng mặt hoặc đã bị hủy.',
+      overrideEn: 'Guest Pass is expired, no-show, or cancelled.',
     });
   }
 
-  const globalClosure = draft.closures.find(
-    (c) => !c.areaId && intervalsOverlap(draft.demoClockIso, draft.demoClockIso, c.startTime, c.endTime),
-  );
+  // Enforce sponsor standing & opening hours + half-open [start, end) closures (R7-02)
+  const sponsorIdentity = evaluateMemberIdentity(draft, pass.sponsorMemberId);
+  if (sponsorIdentity.standing !== 'ACTIVE' && sponsorIdentity.standing !== 'EXPIRING_SOON') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Hợp đồng của hội viên bảo lãnh hiện không còn hoạt động.',
+      overrideEn: 'Sponsoring member standing is no longer active.',
+    });
+  }
+
+  const probeEndIso = formatVnIso(nowMs + 1000);
+  if (
+    !isWithinAccessWindow(nowIso, probeEndIso, {
+      allowedStartHm: draft.settings.openHour,
+      allowedEndHm: draft.settings.closeHour,
+    })
+  ) {
+    throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+      overrideVi: `Trung tâm chỉ mở cửa từ ${draft.settings.openHour} đến ${draft.settings.closeHour}.`,
+      overrideEn: `Facility operating hours are ${draft.settings.openHour}–${draft.settings.closeHour}.`,
+    });
+  }
+
+  const globalClosure = findClosureCoveringPoint(draft, nowIso);
   if (globalClosure) {
-    throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE');
+    throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+      overrideVi: `Toàn trung tâm đang đóng cửa (${globalClosure.titleVi}).`,
+      overrideEn: `Facility is closed (${globalClosure.titleEn}).`,
+    });
+  }
+
+  const mode = pass.passMode ?? (pass.sessionId ? 'SESSION_PASS' : 'FACILITY_VISIT');
+  if (mode === 'SESSION_PASS' && pass.sessionId) {
+    const ses = draft.sessions.find((s) => s.id === pass.sessionId);
+    if (!ses || ses.status !== 'PUBLISHED') {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: 'Buổi tập gắn với vé khách mời không còn mở.',
+        overrideEn: 'Session associated with this guest pass is no longer published.',
+      });
+    }
+    const zoneClosure = findClosureCoveringPoint(draft, nowIso, ses.areaId);
+    if (zoneClosure) {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: `Phân khu lớp học đang đóng cửa (${zoneClosure.titleVi}).`,
+        overrideEn: `Studio zone is closed (${zoneClosure.titleEn}).`,
+      });
+    }
+    const arrivalWindowMin = getClassArrivalWindowMinutes(draft);
+    const windowOpenMs = parseMs(addMinutesIso(ses.startTime, -arrivalWindowMin));
+    if (nowMs < windowOpenMs || nowMs > parseMs(ses.endTime)) {
+      throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
+        overrideVi: `Khách mời chỉ có thể check-in lớp trong vòng ${arrivalWindowMin} phút trước giờ bắt đầu cho đến hết buổi.`,
+        overrideEn: `Guest arrival window opens ${arrivalWindowMin} minutes before session start until session end.`,
+      });
+    }
+
+    const prev = pass.status;
+    pass.status = 'ARRIVED';
+    pass.arrivedAt = nowIso;
+    pass.updatedAt = nowIso;
+    addAudit(draft, auth, 'GUEST_PASS_ARRIVED', 'GuestPass', pass.id, prev, 'ARRIVED', pass.passCode);
+    ctx.commit(draft);
+    return pass;
   }
 
   const prev = pass.status;
   pass.status = 'USED';
-  pass.usedAt = draft.demoClockIso;
+  pass.usedAt = nowIso;
+  pass.updatedAt = nowIso;
   addAudit(draft, auth, 'GUEST_PASS_REDEEMED', 'GuestPass', pass.id, prev, 'USED', pass.passCode);
   ctx.commit(draft);
   return pass;
+}
+
+export function cancelGuestPassCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  passId: string,
+  reason: string,
+  onAfterSessionSlotFreed?: (draft: KinetiqDatabaseState, sessionId: string) => void,
+): GuestPass {
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  const pass = draft.guestPasses!.find((p) => p.id === passId || p.passCode === passId);
+  if (!pass) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (actor?.role === 'MEMBER') {
+    assertMemberReadScope(actor, pass.sponsorMemberId);
+  } else {
+    assertCapability(actor, 'MANAGE_MEMBERS');
+  }
+
+  if (pass.status !== 'ISSUED' && pass.status !== 'RESERVED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Không thể hủy vé khách mời ở trạng thái ${pass.status}.`,
+      overrideEn: `Cannot cancel guest pass in ${pass.status} status.`,
+    });
+  }
+
+  const nowIso = draft.demoClockIso;
+  const freedSessionId = pass.sessionId;
+  if (freedSessionId) {
+    const ses = draft.sessions.find((s) => s.id === freedSessionId);
+    if (ses && parseMs(ses.startTime) <= parseMs(nowIso)) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể tự hủy Guest Pass lớp học sau khi buổi tập đã bắt đầu.',
+        overrideEn: 'Cannot cancel session guest pass after session start.',
+      });
+    }
+  }
+
+  const prev = pass.status;
+  pass.status = 'CANCELLED';
+  if (pass.allocatedEquipmentId && !pass.historicalEquipmentId) {
+    pass.historicalEquipmentId = pass.allocatedEquipmentId;
+  }
+  pass.allocatedEquipmentId = undefined;
+  pass.cancelledAt = nowIso;
+  pass.cancelledReason = reason.trim() || 'Cancelled before use';
+  pass.updatedAt = nowIso;
+
+  if (freedSessionId && onAfterSessionSlotFreed) {
+    onAfterSessionSlotFreed(draft, freedSessionId);
+  }
+
+  addAudit(draft, actor!, 'GUEST_PASS_CANCELLED', 'GuestPass', pass.id, prev, 'CANCELLED', pass.cancelledReason);
+  ctx.commit(draft);
+  return pass;
+}
+
+export function rescheduleGuestPassCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  passId: string,
+  targetSessionId: string,
+  onAfterSessionSlotFreed?: (draft: KinetiqDatabaseState, sessionId: string) => void,
+): GuestPass {
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  const pass = draft.guestPasses!.find((p) => p.id === passId || p.passCode === passId);
+  if (!pass) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (actor?.role === 'MEMBER') {
+    assertMemberReadScope(actor, pass.sponsorMemberId);
+  } else {
+    assertCapability(actor, 'MANAGE_MEMBERS');
+  }
+
+  if (pass.status !== 'RESERVED' && pass.status !== 'ISSUED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Chỉ có thể đổi buổi cho Guest Pass đang chờ (ISSUED/RESERVED).`,
+      overrideEn: `Can only reschedule guest pass from ISSUED or RESERVED status.`,
+    });
+  }
+
+  const nowIso = draft.demoClockIso;
+  const sponsorIdentity = evaluateMemberIdentity(draft, pass.sponsorMemberId);
+  if (sponsorIdentity.standing !== 'ACTIVE' && sponsorIdentity.standing !== 'EXPIRING_SOON') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Gói hội viên bảo lãnh hiện không còn hiệu lực để đổi lịch khách mời.',
+      overrideEn: 'Sponsoring membership must be active to reschedule guest pass.',
+    });
+  }
+
+  const targetSession = draft.sessions.find((s) => s.id === targetSessionId && s.status === 'PUBLISHED');
+  if (!targetSession || parseMs(targetSession.startTime) <= parseMs(nowIso)) {
+    throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+      overrideVi: 'Buổi tập đích không mở hoặc đã bắt đầu.',
+      overrideEn: 'Target session is not open for guest pass rescheduling.',
+    });
+  }
+  const closure = findClosureOverlappingInterval(draft, targetSession.startTime, targetSession.endTime, targetSession.areaId);
+  if (closure) {
+    throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+      overrideVi: `Khu vực đóng cửa trong khung giờ lớp mới: ${closure.titleVi}.`,
+      overrideEn: `Zone closed during target session: ${closure.titleEn}.`,
+    });
+  }
+
+  const cap = computeEffectiveSessionCapacity(draft, targetSession);
+  const sameSession = pass.sessionId === targetSession.id;
+  if (!sameSession && cap.remainingSpots < 1) {
+    throw new KinetiqBusinessError('SESSION_FULL', undefined, {
+      overrideVi: 'Buổi tập mới đã hết chỗ trống.',
+      overrideEn: 'Target session is already full.',
+    });
+  }
+
+  let nextEqId = pass.allocatedEquipmentId;
+  if (getRequiredEquipmentType(draft, targetSession)) {
+    if (!sameSession) {
+      const unit = findAvailableEquipmentUnitForSession(draft, targetSession, { excludeGuestPassId: pass.id });
+      if (!unit) throw new KinetiqBusinessError('SESSION_FULL');
+      nextEqId = unit.id;
+    }
+  } else {
+    nextEqId = undefined;
+  }
+
+  const prevSessionId = pass.sessionId;
+  pass.passMode = 'SESSION_PASS';
+  pass.sessionId = targetSession.id;
+  pass.allocatedEquipmentId = nextEqId;
+  if (nextEqId) pass.historicalEquipmentId = nextEqId;
+  pass.status = 'RESERVED';
+  pass.updatedAt = nowIso;
+
+  if (prevSessionId && prevSessionId !== targetSession.id && onAfterSessionSlotFreed) {
+    onAfterSessionSlotFreed(draft, prevSessionId);
+  }
+
+  addAudit(draft, actor!, 'GUEST_PASS_RESCHEDULED', 'GuestPass', pass.id, prevSessionId ?? 'FACILITY_VISIT', targetSession.id, pass.passCode);
+  ctx.commit(draft);
+  return pass;
+}
+
+export function markGuestPassAttendanceCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  passId: string,
+  outcome: 'COMPLETED' | 'NO_SHOW',
+  onAfterSessionSlotFreed?: (draft: KinetiqDatabaseState, sessionId: string) => void,
+): GuestPass {
+  const auth = assertCapability(actor, 'MARK_ATTENDANCE');
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  const pass = draft.guestPasses!.find((p) => p.id === passId || p.passCode === passId);
+  if (!pass || !pass.sessionId) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (pass.status !== 'RESERVED' && pass.status !== 'ARRIVED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Không thể điểm danh Guest Pass đang ở trạng thái ${pass.status}.`,
+      overrideEn: `Cannot mark attendance for guest pass in ${pass.status} status.`,
+    });
+  }
+  if (outcome === 'NO_SHOW' && pass.status === 'ARRIVED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Khách mời đã check-in đến lớp, không thể đánh dấu vắng mặt trực tiếp.',
+      overrideEn: 'Guest pass has already arrived; cannot mark NO_SHOW directly.',
+    });
+  }
+
+  const ses = draft.sessions.find((s) => s.id === pass.sessionId);
+  if (!ses) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const nowMs = parseMs(draft.demoClockIso);
+  if (outcome === 'COMPLETED' && nowMs < parseMs(ses.startTime)) {
+    throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
+      overrideVi: 'Không thể hoàn tất điểm danh khách mời trước giờ bắt đầu lớp.',
+      overrideEn: 'Cannot mark guest pass completed before session start time.',
+    });
+  }
+  const noShowCutoff = parseMs(addMinutesIso(ses.startTime, draft.settings.noShowFinalizeAfterMinutes));
+  if (outcome === 'NO_SHOW' && nowMs < noShowCutoff) {
+    throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
+      overrideVi: `Chỉ có thể chốt vắng mặt khách mời sau ${draft.settings.noShowFinalizeAfterMinutes} phút từ khi lớp bắt đầu.`,
+      overrideEn: `Cannot finalize guest NO_SHOW until ${draft.settings.noShowFinalizeAfterMinutes} minutes after start.`,
+    });
+  }
+
+  const prev = pass.status;
+  if (pass.allocatedEquipmentId && !pass.historicalEquipmentId) {
+    pass.historicalEquipmentId = pass.allocatedEquipmentId;
+  }
+  pass.allocatedEquipmentId = undefined;
+  pass.status = outcome;
+  if (outcome === 'COMPLETED') {
+    pass.completedAt = draft.demoClockIso;
+  } else {
+    pass.noShowMarkedAt = draft.demoClockIso;
+    if (onAfterSessionSlotFreed) {
+      onAfterSessionSlotFreed(draft, ses.id);
+    }
+  }
+  pass.updatedAt = draft.demoClockIso;
+
+  addAudit(draft, auth, 'GUEST_PASS_ATTENDANCE_MARKED', 'GuestPass', pass.id, prev, outcome, pass.passCode);
+  ctx.commit(draft);
+  return pass;
+}
+
+export function correctGuestPassAttendanceCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  passId: string,
+  targetOutcome: 'ARRIVED' | 'COMPLETED',
+  reason: string,
+): GuestPass {
+  const auth = assertCapability(actor, 'MANAGE_MEMBERS');
+  if (!reason.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Cần nhập lý do khi hiệu chỉnh trạng thái Guest Pass.',
+      overrideEn: 'Reason is required for guest pass status correction.',
+    });
+  }
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  const pass = draft.guestPasses!.find((p) => p.id === passId);
+  if (!pass || !pass.sessionId) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (pass.status !== 'NO_SHOW' && pass.status !== 'ARRIVED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Không thể hiệu chỉnh từ trạng thái ${pass.status}.`,
+      overrideEn: `Cannot correct guest pass from ${pass.status}.`,
+    });
+  }
+
+  const ses = draft.sessions.find((s) => s.id === pass.sessionId && s.status === 'PUBLISHED');
+  if (pass.status === 'NO_SHOW') {
+    if (!ses) {
+      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+        overrideVi: 'Buổi tập không còn mở để phục hồi Guest Pass.',
+        overrideEn: 'Session is no longer open.',
+      });
+    }
+    const cap = computeEffectiveSessionCapacity(draft, ses);
+    if (cap.remainingSpots < 1) {
+      throw new KinetiqBusinessError('SESSION_FULL', undefined, {
+        overrideVi: 'Chỗ trống đã được cấp cho học viên khác sau khi đánh dấu vắng mặt.',
+        overrideEn: 'Spot already filled after NO_SHOW.',
+      });
+    }
+    if (targetOutcome === 'ARRIVED' && getRequiredEquipmentType(draft, ses)) {
+      const unit = findAvailableEquipmentUnitForSession(draft, ses, { excludeGuestPassId: pass.id });
+      if (!unit) throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE');
+      pass.allocatedEquipmentId = unit.id;
+    }
+  }
+
+  const prev = pass.status;
+  pass.status = targetOutcome;
+  if (targetOutcome === 'ARRIVED') {
+    pass.arrivedAt = draft.demoClockIso;
+  } else {
+    pass.completedAt = draft.demoClockIso;
+    if (pass.allocatedEquipmentId && !pass.historicalEquipmentId) {
+      pass.historicalEquipmentId = pass.allocatedEquipmentId;
+    }
+    pass.allocatedEquipmentId = undefined;
+  }
+  pass.updatedAt = draft.demoClockIso;
+
+  addAudit(draft, auth, 'GUEST_PASS_STATUS_CORRECTED', 'GuestPass', pass.id, prev, targetOutcome, reason.trim());
+  ctx.commit(draft);
+  return pass;
+}
+
+export function requestTierServiceCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    memberId: string;
+    category: TierServiceCategory;
+    preferredSlotIso?: string;
+    topicVi: string;
+    topicEn: string;
+    notes?: string;
+  },
+): TierServiceRequest {
+  if (actor?.role === 'MEMBER') {
+    assertMemberReadScope(actor, input.memberId);
+  } else {
+    assertCapability(actor, 'MANAGE_MEMBERS');
+  }
+  if (!input.topicVi.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập nội dung hoặc nhu cầu tư vấn.',
+      overrideEn: 'Consultation topic is required.',
+    });
+  }
+  if (input.preferredSlotIso && !isValidIso(input.preferredSlotIso)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Mốc thời gian mong muốn không hợp lệ.',
+      overrideEn: 'Invalid preferred consultation timestamp.',
+    });
+  }
+
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  const identity = evaluateMemberIdentity(draft, input.memberId);
+  if ((identity.standing !== 'ACTIVE' && identity.standing !== 'EXPIRING_SOON') || !identity.effectiveTier) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Chỉ hội viên đang có hợp đồng hiệu lực mới có thể đặt lịch đặc quyền tư vấn.',
+      overrideEn: 'Only active tier members can submit consultation/concierge service requests.',
+    });
+  }
+
+  const nowIso = draft.demoClockIso;
+  const req: TierServiceRequest = {
+    id: uid('tsr'),
+    memberId: input.memberId,
+    tierCode: identity.effectiveTier.code,
+    policyVersionId: identity.effectivePolicy?.id,
+    category: input.category,
+    preferredSlotIso: input.preferredSlotIso,
+    topicVi: input.topicVi.trim(),
+    topicEn: input.topicEn.trim() || input.topicVi.trim(),
+    notes: input.notes?.trim(),
+    status: 'REQUESTED',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  draft.tierServiceRequests!.unshift(req);
+
+  addNotification(draft, {
+    recipientActorId: 'acc_manager',
+    category: 'MEMBERSHIP',
+    titleVi: `Yêu cầu đặc quyền hạng ${identity.effectiveTier.code}`,
+    titleEn: `${identity.effectiveTier.code} Tier Service Request`,
+    bodyVi: `${req.topicVi} (${identity.effectivePolicy?.consultationVi ?? ''})`,
+    bodyEn: `${req.topicEn}`,
+    linkTo: '/management/membership-identity',
+  });
+  addAudit(draft, actor!, 'TIER_SERVICE_REQUESTED', 'TierServiceRequest', req.id, undefined, 'REQUESTED', req.topicEn);
+  ctx.commit(draft);
+  return req;
+}
+
+export function updateTierServiceRequestCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    requestId: string;
+    status: TierServiceRequestStatus;
+    assignedStaffId?: string;
+    resolutionNote?: string;
+  },
+): TierServiceRequest {
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  const req = draft.tierServiceRequests!.find((r) => r.id === input.requestId);
+  if (!req) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (actor?.role === 'MEMBER') {
+    assertMemberReadScope(actor, req.memberId);
+    if (input.status !== 'CANCELLED') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED');
+    }
+  } else if (!actor || (!hasCapability(actor.role, 'MANAGE_MEMBERS') && !hasCapability(actor.role, 'MANAGE_TIERS_AND_CARDS'))) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED');
+  }
+
+  const prev = req.status;
+  req.status = input.status;
+  if (input.assignedStaffId !== undefined) req.assignedStaffId = input.assignedStaffId;
+  if (input.resolutionNote !== undefined) req.resolutionNote = input.resolutionNote.trim();
+  req.updatedAt = draft.demoClockIso;
+
+  addNotification(draft, {
+    recipientActorId: findMemberAccountId(draft, req.memberId),
+    category: 'MEMBERSHIP',
+    titleVi: `Cập nhật yêu cầu ${req.category === 'CONSULTATION' ? 'tư vấn' : 'đặc quyền'}`,
+    titleEn: `Tier Service Request ${input.status}`,
+    bodyVi: req.resolutionNote || `Trạng thái mới: ${input.status}.`,
+    bodyEn: req.resolutionNote || `Status updated to ${input.status}.`,
+    linkTo: '/member/collection',
+  });
+  addAudit(draft, actor!, 'TIER_SERVICE_UPDATED', 'TierServiceRequest', req.id, prev, input.status, req.resolutionNote);
+  ctx.commit(draft);
+  return req;
 }

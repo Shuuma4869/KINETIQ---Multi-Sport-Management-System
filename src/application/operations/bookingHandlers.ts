@@ -6,6 +6,10 @@ import {
 } from '../../domains/entitlements/ledger';
 import { assertCapability, assertMemberReadScope } from '../../domains/identity/rbac';
 import {
+  collectSessionReservedEquipmentIds,
+  findAvailableEquipmentUnitForSession,
+} from '../../domains/scheduling/allocation';
+import {
   assertNoScheduleConflicts,
   computeEffectiveSessionCapacity,
   getOperationalEquipmentForSession,
@@ -57,28 +61,7 @@ export function evaluateWaitlistQueueInDraft(
 
     let allocatedUnitId: string | undefined;
     if (reqEqType) {
-      const operationalList = getOperationalEquipmentForSession(draft, session);
-      const usedEq = new Set<string>();
-      draft.bookings
-        .filter(
-          (b) =>
-            b.sessionId === session.id &&
-            (b.status === 'CONFIRMED' || b.status === 'ATTENDED') &&
-            b.allocatedEquipmentId,
-        )
-        .forEach((b) => usedEq.add(b.allocatedEquipmentId!));
-      draft.bookingHolds
-        .filter((h) => h.sessionId === session.id && h.status === 'ACTIVE' && h.allocatedEquipmentId)
-        .forEach((h) => usedEq.add(h.allocatedEquipmentId!));
-      (draft.trialAppointments ?? [])
-        .filter(
-          (t) =>
-            t.sessionId === session.id &&
-            (t.status === 'SCHEDULED' || t.status === 'ARRIVED') &&
-            t.allocatedEquipmentId,
-        )
-        .forEach((t) => usedEq.add(t.allocatedEquipmentId!));
-      const spare = operationalList.find((e) => !usedEq.has(e.id));
+      const spare = findAvailableEquipmentUnitForSession(draft, session);
       if (!spare) break;
       allocatedUnitId = spare.id;
     }
@@ -158,34 +141,10 @@ function collectUsedEquipmentIds(
   excludeHoldId?: string,
   excludeMemberId?: string,
 ): Set<string> {
-  const used = new Set<string>();
-  draft.bookings
-    .filter(
-      (b) =>
-        b.sessionId === sessionId &&
-        (b.status === 'CONFIRMED' || b.status === 'ATTENDED') &&
-        b.allocatedEquipmentId,
-    )
-    .forEach((b) => used.add(b.allocatedEquipmentId!));
-  draft.bookingHolds
-    .filter(
-      (h) =>
-        h.sessionId === sessionId &&
-        h.status === 'ACTIVE' &&
-        h.id !== excludeHoldId &&
-        (!excludeMemberId || h.memberId !== excludeMemberId) &&
-        h.allocatedEquipmentId,
-    )
-    .forEach((h) => used.add(h.allocatedEquipmentId!));
-  (draft.trialAppointments ?? [])
-    .filter(
-      (t) =>
-        t.sessionId === sessionId &&
-        (t.status === 'SCHEDULED' || t.status === 'ARRIVED') &&
-        t.allocatedEquipmentId,
-    )
-    .forEach((t) => used.add(t.allocatedEquipmentId!));
-  return used;
+  return collectSessionReservedEquipmentIds(draft, sessionId, {
+    excludeHoldId,
+    excludeMemberId,
+  });
 }
 
 export function checkBookingEligibilityQuery(

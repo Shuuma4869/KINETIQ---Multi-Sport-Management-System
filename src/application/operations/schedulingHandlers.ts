@@ -414,6 +414,9 @@ export function cancelSessionInDraft(
     .filter((t) => t.sessionId === session.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'))
     .forEach((t) => {
       t.status = 'CANCELLED';
+      if (t.allocatedEquipmentId && !t.historicalEquipmentId) {
+        t.historicalEquipmentId = t.allocatedEquipmentId;
+      }
       t.cancellationReason = reason;
       t.allocatedEquipmentId = undefined;
       t.updatedAt = draft.demoClockIso;
@@ -424,6 +427,28 @@ export function cancelSessionInDraft(
         lead.trialScheduledAt = undefined;
         lead.updatedAt = draft.demoClockIso;
       }
+    });
+
+  (draft.guestPasses ?? [])
+    .filter((gp) => gp.sessionId === session.id && (gp.status === 'RESERVED' || gp.status === 'ARRIVED'))
+    .forEach((gp) => {
+      gp.status = 'CANCELLED';
+      if (gp.allocatedEquipmentId && !gp.historicalEquipmentId) {
+        gp.historicalEquipmentId = gp.allocatedEquipmentId;
+      }
+      gp.allocatedEquipmentId = undefined;
+      gp.cancelledAt = draft.demoClockIso;
+      gp.cancelledReason = reason;
+      gp.updatedAt = draft.demoClockIso;
+      addNotification(draft, {
+        recipientActorId: findMemberAccountId(draft, gp.sponsorMemberId),
+        category: 'MEMBERSHIP',
+        titleVi: `Hủy đặt chỗ Guest Pass ${gp.passCode}`,
+        titleEn: `Guest Pass Reservation Cancelled (${gp.passCode})`,
+        bodyVi: `Buổi tập ${session.titleVi} bị hủy (${reason}); hạn mức Guest Pass tháng của bạn đã được hoàn lại.`,
+        bodyEn: `${session.titleEn} was cancelled (${reason}); your monthly Guest Pass allowance has been restored.`,
+        linkTo: '/member/collection',
+      });
     });
 
   draft.waitlistEntries
@@ -1022,6 +1047,9 @@ export function setEquipmentMaintenanceCmd(
     (draft.trialAppointments ?? [])
       .filter((t) => t.sessionId === ses.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED') && t.allocatedEquipmentId && t.allocatedEquipmentId !== eq.id)
       .forEach((t) => usedAfterRemoval.add(t.allocatedEquipmentId!));
+    (draft.guestPasses ?? [])
+      .filter((gp) => gp.sessionId === ses.id && (gp.status === 'RESERVED' || gp.status === 'ARRIVED') && gp.allocatedEquipmentId && gp.allocatedEquipmentId !== eq.id)
+      .forEach((gp) => usedAfterRemoval.add(gp.allocatedEquipmentId!));
 
     const freeSpareUnits = operationalAlternatives.filter((e) => !usedAfterRemoval.has(e.id));
 
@@ -1103,7 +1131,7 @@ export function setEquipmentMaintenanceCmd(
       }
     }
 
-    // Reassign trial appointment allocated to broken equipment if spare exists; track impacted trials (R6-B03)
+    // Reassign trial & guest pass equipment allocated to broken equipment if spare exists; track impacted rows (R7-01, R7-03)
     const impactedTrialIds: string[] = [];
     (draft.trialAppointments ?? [])
       .filter((t) => t.sessionId === ses.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED') && t.allocatedEquipmentId === eq.id)
@@ -1112,20 +1140,41 @@ export function setEquipmentMaintenanceCmd(
         if (spareTrial) {
           t.allocatedEquipmentId = spareTrial.id;
         } else {
+          if (!t.historicalEquipmentId) t.historicalEquipmentId = t.allocatedEquipmentId;
           t.allocatedEquipmentId = undefined;
           impactedTrialIds.push(t.id);
+        }
+      });
+
+    const impactedGuestPassIds: string[] = [];
+    (draft.guestPasses ?? [])
+      .filter((gp) => gp.sessionId === ses.id && (gp.status === 'RESERVED' || gp.status === 'ARRIVED') && gp.allocatedEquipmentId === eq.id)
+      .forEach((gp) => {
+        const spareGp = freeSpareUnits.shift();
+        if (spareGp) {
+          gp.allocatedEquipmentId = spareGp.id;
+        } else {
+          if (!gp.historicalEquipmentId) gp.historicalEquipmentId = gp.allocatedEquipmentId;
+          gp.allocatedEquipmentId = undefined;
+          impactedGuestPassIds.push(gp.id);
         }
       });
 
     const activeTrialsCount = (draft.trialAppointments ?? []).filter(
       (t) => t.sessionId === ses.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
     ).length;
-    const activeNonImpactedTrials = Math.max(0, activeTrialsCount - impactedTrialIds.length);
+    const activeGuestsCount = (draft.guestPasses ?? []).filter(
+      (gp) => gp.sessionId === ses.id && (gp.status === 'RESERVED' || gp.status === 'ARRIVED'),
+    ).length;
+    const activeNonImpactedExtra =
+      Math.max(0, activeTrialsCount - impactedTrialIds.length) +
+      Math.max(0, activeGuestsCount - impactedGuestPassIds.length);
 
     if (
       impactedOnThisUnit.length > 0 ||
       impactedTrialIds.length > 0 ||
-      confirmedBookings.length + activeTrialsCount > newCap
+      impactedGuestPassIds.length > 0 ||
+      confirmedBookings.length + activeTrialsCount + activeGuestsCount > newCap
     ) {
       const impactCase: MaintenanceImpactCase = {
         id: uid('mic'),
@@ -1135,15 +1184,17 @@ export function setEquipmentMaintenanceCmd(
         impactedBookingIds:
           unresolvedBookingIds.length > 0
             ? unresolvedBookingIds
-            : confirmedBookings.slice(Math.max(0, newCap - activeNonImpactedTrials)).map((b) => b.id),
+            : confirmedBookings.slice(Math.max(0, newCap - activeNonImpactedExtra)).map((b) => b.id),
         impactedTrialIds,
+        impactedGuestPassIds,
         previousEffectiveCapacity: prevCap,
         newEffectiveCapacity: newCap,
         autoReassignedCount: reassigned,
         resolutionStatus:
           unresolvedBookingIds.length === 0 &&
           impactedTrialIds.length === 0 &&
-          confirmedBookings.length + activeTrialsCount <= newCap
+          impactedGuestPassIds.length === 0 &&
+          confirmedBookings.length + activeTrialsCount + activeGuestsCount <= newCap
             ? 'REASSIGNED'
             : 'PENDING_MANAGER_DECISION',
         createdAt: draft.demoClockIso,
@@ -1236,6 +1287,29 @@ export function resolveMaintenanceImpactCaseCmd(
         lead.updatedAt = draft.demoClockIso;
       }
     }
+    for (const gpId of c.impactedGuestPassIds ?? []) {
+      const gp = (draft.guestPasses ?? []).find(
+        (g) => g.id === gpId && (g.status === 'RESERVED' || g.status === 'ARRIVED'),
+      );
+      if (!gp) continue;
+      gp.status = 'CANCELLED';
+      if (gp.allocatedEquipmentId && !gp.historicalEquipmentId) {
+        gp.historicalEquipmentId = gp.allocatedEquipmentId;
+      }
+      gp.allocatedEquipmentId = undefined;
+      gp.cancelledAt = draft.demoClockIso;
+      gp.cancelledReason = `Equipment maintenance (${notes})`;
+      gp.updatedAt = draft.demoClockIso;
+      addNotification(draft, {
+        recipientActorId: findMemberAccountId(draft, gp.sponsorMemberId),
+        category: 'MAINTENANCE',
+        titleVi: `Hủy đặt chỗ Guest Pass ${gp.passCode}`,
+        titleEn: `Guest Pass Cancelled (${gp.passCode})`,
+        bodyVi: `Khách mời ${gp.guestFullName} đã được hủy giữ chỗ do bảo trì thiết bị (${notes}); lượt Guest Pass tháng đã hoàn lại.`,
+        bodyEn: `Guest pass reservation for ${gp.guestFullName} cancelled due to maintenance (${notes}); monthly allowance restored.`,
+        linkTo: '/member/collection',
+      });
+    }
     c.resolutionStatus = 'PARTIAL_CANCELLED';
   } else {
     if (ses) {
@@ -1247,10 +1321,11 @@ export function resolveMaintenanceImpactCaseCmd(
           b.allocatedEquipmentId &&
           draft.equipment.find((e) => e.id === b.allocatedEquipmentId)?.technicalStatus !== 'OPERATIONAL',
       );
-      if (cap.confirmedBookings + cap.trialAppointmentsCount > cap.effectiveCapacity || invalidAssigned) {
+      const totalOccupied = cap.confirmedBookings + cap.trialAppointmentsCount + cap.guestPassesCount;
+      if (totalOccupied > cap.effectiveCapacity || invalidAssigned) {
         throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
-          overrideVi: `Chưa thể đánh dấu hoàn tất: còn ${cap.confirmedBookings + cap.trialAppointmentsCount}/${cap.effectiveCapacity} suất đặt (học viên & khách thử) hoặc thiết bị hỏng chưa được xử lý.`,
-          overrideEn: `Cannot mark resolved: ${cap.confirmedBookings + cap.trialAppointmentsCount}/${cap.effectiveCapacity} occupied slots exceed effective capacity or reference non-operational equipment.`,
+          overrideVi: `Chưa thể đánh dấu hoàn tất: còn ${totalOccupied}/${cap.effectiveCapacity} suất đặt (học viên, tập thử & khách mời) hoặc thiết bị hỏng chưa được xử lý.`,
+          overrideEn: `Cannot mark resolved: ${totalOccupied}/${cap.effectiveCapacity} occupied slots exceed effective capacity or reference non-operational equipment.`,
         });
       }
     }

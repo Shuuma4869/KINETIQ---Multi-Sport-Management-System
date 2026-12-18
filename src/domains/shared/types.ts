@@ -214,6 +214,7 @@ export interface MaintenanceImpactCase {
   sessionId: string;
   impactedBookingIds: string[];
   impactedTrialIds?: string[];
+  impactedGuestPassIds?: string[];
   previousEffectiveCapacity: number;
   newEffectiveCapacity: number;
   autoReassignedCount: number;
@@ -603,6 +604,19 @@ export interface AttendanceRecord {
   note?: string;
 }
 
+export interface AppliedDiscountSnapshot {
+  offerCode?: string;
+  offerTitleVi?: string;
+  offerTitleEn?: string;
+  discountType?: 'PERCENT' | 'FIXED_VND';
+  discountValue?: number;
+  maxDiscountVnd?: number;
+  stackableWithTierDiscount?: boolean;
+  addonDiscountPercent?: number;
+  explanationVi: string;
+  explanationEn: string;
+}
+
 export interface Order {
   id: string;
   memberId: string;
@@ -613,6 +627,7 @@ export interface Order {
   appliedOfferId?: string;
   appliedTierPolicyVersionId?: string;
   memberTierSnapshot?: MembershipTierCode;
+  appliedDiscountSnapshot?: AppliedDiscountSnapshot;
   amountVnd: number;
   status: 'OPEN' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   createdByActorId: string;
@@ -629,6 +644,7 @@ export interface Invoice {
   appliedOfferId?: string;
   appliedTierPolicyVersionId?: string;
   memberTierSnapshot?: MembershipTierCode;
+  appliedDiscountSnapshot?: AppliedDiscountSnapshot;
   amountVnd: number;
   collectedAmountVnd: number;
   refundedAmountVnd: number;
@@ -807,7 +823,17 @@ export type PromotionalOfferStatus =
   | 'EXPIRED'
   | 'ARCHIVED';
 
-export type GuestPassStatus = 'ISSUED' | 'RESERVED' | 'USED' | 'CANCELLED' | 'EXPIRED';
+export type GuestPassStatus =
+  | 'ISSUED'
+  | 'RESERVED'
+  | 'ARRIVED'
+  | 'COMPLETED'
+  | 'USED'
+  | 'CANCELLED'
+  | 'NO_SHOW'
+  | 'EXPIRED';
+
+export type GuestPassMode = 'FACILITY_VISIT' | 'SESSION_PASS';
 
 export type CardFinishPreset =
   | 'SATIN_PLATINUM'
@@ -948,6 +974,7 @@ export interface BenefitUsageRecord {
   originalAmountVnd?: number;
   discountAmountVnd?: number;
   finalAmountVnd?: number;
+  appliedDiscountSnapshot?: AppliedDiscountSnapshot;
   summaryVi: string;
   summaryEn: string;
   usedAt: string;
@@ -956,6 +983,7 @@ export interface BenefitUsageRecord {
 export interface GuestPass {
   id: string;
   passCode: string;
+  passMode?: GuestPassMode;
   sponsorMemberId: string;
   tierCodeAtIssue: MembershipTierCode;
   guestFullName: string;
@@ -963,11 +991,39 @@ export interface GuestPass {
   guestEmail?: string;
   sessionId?: string;
   allocatedEquipmentId?: string;
+  historicalEquipmentId?: string;
   status: GuestPassStatus;
   issuedAt: string;
   expiresAt: string;
   usedAt?: string;
+  arrivedAt?: string;
+  completedAt?: string;
+  noShowMarkedAt?: string;
+  cancelledAt?: string;
   cancelledReason?: string;
+  rescheduledFromPassId?: string;
+  rescheduledToPassId?: string;
+  updatedAt?: string;
+}
+
+export type TierServiceCategory = 'CONSULTATION' | 'CONCIERGE_SUPPORT';
+export type TierServiceRequestStatus = 'REQUESTED' | 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
+
+export interface TierServiceRequest {
+  id: string;
+  memberId: string;
+  tierCode: MembershipTierCode;
+  policyVersionId?: string;
+  category: TierServiceCategory;
+  preferredSlotIso?: string;
+  topicVi: string;
+  topicEn: string;
+  notes?: string;
+  assignedStaffId?: string;
+  status: TierServiceRequestStatus;
+  resolutionNote?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type PersistenceStatus =
@@ -1030,4 +1086,5 @@ export interface KinetiqDatabaseState {
   promotionalOffers?: PromotionalOffer[];
   benefitUsages?: BenefitUsageRecord[];
   guestPasses?: GuestPass[];
+  tierServiceRequests?: TierServiceRequest[];
 }

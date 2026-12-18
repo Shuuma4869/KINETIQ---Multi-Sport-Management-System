@@ -1,4 +1,5 @@
 import { evaluateMemberIdentity } from '../membership/tierDomain';
+import { findClosureCoveringPoint } from '../scheduling/allocation';
 import { computeEffectiveSessionCapacity } from '../scheduling/conflicts';
 import { KinetiqBusinessError } from '../shared/errors';
 import {
@@ -99,9 +100,7 @@ export function evaluateFacilityAccessEligibility(
   }
 
   const area = options?.areaId ? state.areas.find((a) => a.id === options.areaId) : undefined;
-  const globalClosure = state.closures.find(
-    (c) => !c.areaId && intervalsOverlap(atIso, accessEndIso, c.startTime, c.endTime),
-  );
+  const globalClosure = findClosureCoveringPoint(state, atIso);
   if (globalClosure) {
     reasons.push({
       code: 'RESOURCE_UNAVAILABLE',
@@ -112,7 +111,7 @@ export function evaluateFacilityAccessEligibility(
 
   if (area) {
     const zoneClosure = state.closures.find(
-      (c) => c.areaId === area.id && intervalsOverlap(atIso, accessEndIso, c.startTime, c.endTime),
+      (c) => c.areaId === area.id && findClosureCoveringPoint(state, atIso, area.id)?.id === c.id,
     );
     if (zoneClosure) {
       reasons.push({
@@ -214,11 +213,12 @@ export function evaluateBookingEligibility(
     throw new KinetiqBusinessError('NOT_FOUND');
   }
 
-  if (member.status !== 'ACTIVE') {
+  const linkedAccount = state.accounts.find((a) => a.memberId === member.id);
+  if (member.status !== 'ACTIVE' || (linkedAccount && linkedAccount.status !== 'ACTIVE')) {
     reasons.push({
       code: 'PERMISSION_DENIED',
       messageVi: 'Tài khoản hội viên hiện không ở trạng thái hoạt động.',
-      messageEn: 'Member account is not active.',
+      messageEn: 'Member account is suspended or inactive.',
     });
   }
 
@@ -571,11 +571,7 @@ export function evaluateClassArrivalEligibility(
     return { allowed: false, arrivalWindowMinutes, reasons };
   }
 
-  const closure = state.closures.find(
-    (c) =>
-      (!c.areaId || (input.areaId && c.areaId === input.areaId)) &&
-      intervalsOverlap(atIso, accessEndIso, c.startTime, c.endTime),
-  );
+  const closure = findClosureCoveringPoint(state, atIso, input.areaId);
   if (closure) {
     reasons.push({
       code: 'RESOURCE_UNAVAILABLE',
@@ -610,9 +606,7 @@ export function evaluateClassArrivalEligibility(
       });
       return { allowed: false, arrivalWindowMinutes, reasons };
     }
-    const sesClosure = state.closures.find(
-      (c) => (!c.areaId || c.areaId === ses.areaId) && intervalsOverlap(atIso, accessEndIso, c.startTime, c.endTime),
-    );
+    const sesClosure = findClosureCoveringPoint(state, atIso, ses.areaId);
     if (sesClosure) {
       reasons.push({
         code: 'RESOURCE_UNAVAILABLE',

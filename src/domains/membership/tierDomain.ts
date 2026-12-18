@@ -1,6 +1,7 @@
 import { getVnDateKey, parseMs } from '../shared/time';
 import {
   AccountStatus,
+  AppliedDiscountSnapshot,
   CardArtworkVersion,
   KinetiqDatabaseState,
   Membership,
@@ -372,18 +373,23 @@ export function resolveTierForContracts(
     }
   }
 
-  // Multi-contract portfolio rule: >= 2 concurrent ACTIVE contracts with at least PRO/ELITE qualifies for APEX
+  // Multi-contract portfolio rule (R7-08): requires >= N DISTINCT active plans AND at least one ELITE-tier contract
+  // so duplicate purchases of lower-tier plans never bypass APEX eligibility criteria.
+  const distinctPlanIds = new Set(contracts.map((c) => c.planId));
   const apexPol = currentPolicies.find(
-    (p) => p.tierCode === 'APEX' && p.requiresMultiContractCount && contracts.length >= p.requiresMultiContractCount,
+    (p) =>
+      p.tierCode === 'APEX' &&
+      p.requiresMultiContractCount &&
+      distinctPlanIds.size >= p.requiresMultiContractCount,
   );
-  if (apexPol && bestRank >= 2 && bestRank < 4) {
+  if (apexPol && bestRank >= 3 && bestRank < 4) {
     const apexTier = tiers.find((t) => t.id === apexPol.tierId && t.isActive) ?? null;
     if (apexTier) {
       return {
         tier: apexTier,
         policy: apexPol,
         sourceContractIds: contracts.map((c) => c.id),
-        reason: `Multi-contract active portfolio (${contracts.length} active packages)`,
+        reason: `Multi-contract distinct active portfolio (${distinctPlanIds.size} distinct plans including ELITE)`,
       };
     }
   }
@@ -568,6 +574,7 @@ export interface DiscountEvaluationResult {
   appliedOfferId?: string;
   appliedPolicyVersionId?: string;
   memberTierCode?: MembershipTierCode;
+  discountSnapshot?: AppliedDiscountSnapshot;
 }
 
 /**
@@ -716,16 +723,30 @@ export function evaluatePurchaseBenefitDiscount(
     }
 
     const clampedDiscount = Math.max(0, Math.min(base, rawDiscount));
+    const explanationVi = `Áp dụng ưu đãi ${offer.code} (-${clampedDiscount.toLocaleString('vi-VN')}đ).`;
+    const explanationEn = `Applied offer ${offer.code} (-${clampedDiscount.toLocaleString()} VND).`;
     return {
       eligible: true,
-      explanationVi: `Áp dụng ưu đãi ${offer.code} (-${clampedDiscount.toLocaleString('vi-VN')}đ).`,
-      explanationEn: `Applied offer ${offer.code} (-${clampedDiscount.toLocaleString()} VND).`,
+      explanationVi,
+      explanationEn,
       originalAmountVnd: base,
       discountAmountVnd: clampedDiscount,
       finalAmountVnd: base - clampedDiscount,
       appliedOfferId: offer.id,
       appliedPolicyVersionId: appliedPolicyId,
       memberTierCode: identity.effectiveTier.code,
+      discountSnapshot: {
+        offerCode: offer.code,
+        offerTitleVi: offer.titleVi,
+        offerTitleEn: offer.titleEn,
+        discountType: offer.discountType,
+        discountValue: offer.discountValue,
+        maxDiscountVnd: offer.maxDiscountVnd,
+        stackableWithTierDiscount: offer.stackableWithTierDiscount,
+        addonDiscountPercent: appliedPolicyId ? identity.addonDiscountPercent : undefined,
+        explanationVi,
+        explanationEn,
+      },
     };
   }
 
@@ -742,15 +763,22 @@ export function evaluatePurchaseBenefitDiscount(
       };
     }
     const tierDisc = Math.max(0, Math.min(base, Math.round((base * identity.addonDiscountPercent) / 100)));
+    const explanationVi = `Áp dụng quyền lợi hạng ${identity.effectiveTier.code} (-${identity.addonDiscountPercent}%).`;
+    const explanationEn = `Applied ${identity.effectiveTier.code} tier privilege (-${identity.addonDiscountPercent}%).`;
     return {
       eligible: true,
-      explanationVi: `Áp dụng quyền lợi hạng ${identity.effectiveTier.code} (-${identity.addonDiscountPercent}%).`,
-      explanationEn: `Applied ${identity.effectiveTier.code} tier privilege (-${identity.addonDiscountPercent}%).`,
+      explanationVi,
+      explanationEn,
       originalAmountVnd: base,
       discountAmountVnd: tierDisc,
       finalAmountVnd: base - tierDisc,
       appliedPolicyVersionId: identity.effectivePolicy.id,
       memberTierCode: identity.effectiveTier.code,
+      discountSnapshot: {
+        addonDiscountPercent: identity.addonDiscountPercent,
+        explanationVi,
+        explanationEn,
+      },
     };
   }
 
@@ -797,6 +825,9 @@ export function ensureMembershipIdentityHydrated(draft: KinetiqDatabaseState): K
   }
   if (!Array.isArray(draft.guestPasses)) {
     draft.guestPasses = [];
+  }
+  if (!Array.isArray(draft.tierServiceRequests)) {
+    draft.tierServiceRequests = [];
   }
 
   // Deterministic card & tier assignment migration for existing members with real contracts
@@ -908,7 +939,13 @@ export function syncMemberTierAndCardInDraft(
     };
   }
 
-  // Case 2: Member is EXPIRED or TERMINATED and holds a previously ACTIVE card -> mark EXPIRED (or REVOKED on termination)
+  // Case 2: Member is no longer ACTIVE/EXPIRING_SOON -> close open TierAssignment period cleanly (R7-07)
+  const openAssignment = assignments.find((a) => a.memberId === memberId && !a.effectiveUntil);
+  if (openAssignment) {
+    openAssignment.effectiveUntil = nowIso;
+  }
+
+  // Also align card status cleanly
   if (existingCard && existingCard.status === 'ACTIVE') {
     if (identity.standing === 'EXPIRED') {
       existingCard.status = 'EXPIRED';

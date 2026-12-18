@@ -513,11 +513,11 @@ export function createFacilityClosureCmd(
 
   if (
     policy === 'BLOCK_IF_CONFLICT' &&
-    (impact.affectedSessions.length > 0 || impact.affectedTrials.length > 0)
+    (impact.affectedSessions.length > 0 || impact.affectedTrials.length > 0 || impact.affectedGuestPasses.length > 0)
   ) {
     throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
-      overrideVi: `Có ${impact.affectedSessions.length} buổi tập & ${impact.affectedTrials.length} lịch thử chồng lấn lịch đóng cửa. Chọn 'Hủy buổi ảnh hưởng & Hoàn lượt' để xử lý nguyên tử.`,
-      overrideEn: `${impact.affectedSessions.length} session(s) and ${impact.affectedTrials.length} trial(s) overlap with the closure window.`,
+      overrideVi: `Có ${impact.affectedSessions.length} buổi tập, ${impact.affectedTrials.length} lịch thử & ${impact.affectedGuestPasses.length} Guest Pass chồng lấn lịch đóng cửa. Chọn 'Hủy buổi ảnh hưởng & Hoàn lượt' để xử lý nguyên tử.`,
+      overrideEn: `${impact.affectedSessions.length} session(s), ${impact.affectedTrials.length} trial(s) and ${impact.affectedGuestPasses.length} guest pass(es) overlap with the closure window.`,
     });
   }
 
@@ -543,6 +543,17 @@ export function createFacilityClosureCmd(
         lead.trialScheduledAt = undefined;
         lead.updatedAt = draft.demoClockIso;
       }
+    }
+    for (const gp of impact.affectedGuestPasses) {
+      if (gp.status === 'CANCELLED') continue;
+      gp.status = 'CANCELLED';
+      if (gp.allocatedEquipmentId && !gp.historicalEquipmentId) {
+        gp.historicalEquipmentId = gp.allocatedEquipmentId;
+      }
+      gp.allocatedEquipmentId = undefined;
+      gp.cancelledAt = draft.demoClockIso;
+      gp.cancelledReason = `Facility closure: ${input.titleVi}`;
+      gp.updatedAt = draft.demoClockIso;
     }
   }
 
@@ -633,7 +644,34 @@ export function advanceDemoClockCmd(
               : 'Auto-finalized NO_SHOW on session completion',
           );
         }
+        const unresolvedGuests = (draft.guestPasses ?? []).filter(
+          (gp) => gp.sessionId === ses.id && (gp.status === 'RESERVED' || gp.status === 'ARRIVED'),
+        );
+        for (const gp of unresolvedGuests) {
+          const prevGp = gp.status;
+          if (gp.allocatedEquipmentId && !gp.historicalEquipmentId) {
+            gp.historicalEquipmentId = gp.allocatedEquipmentId;
+          }
+          gp.allocatedEquipmentId = undefined;
+          if (prevGp === 'ARRIVED') {
+            gp.status = 'COMPLETED';
+            gp.completedAt = draft.demoClockIso;
+          } else {
+            gp.status = 'NO_SHOW';
+            gp.noShowMarkedAt = draft.demoClockIso;
+          }
+          gp.updatedAt = draft.demoClockIso;
+          addAudit(draft, auth, 'GUEST_PASS_AUTO_FINALIZED', 'GuestPass', gp.id, prevGp, gp.status, ses.titleEn);
+        }
       }
+    }
+  }
+
+  for (const gp of draft.guestPasses ?? []) {
+    if (gp.status === 'ISSUED' && parseMs(gp.expiresAt) < nowMs) {
+      gp.status = 'EXPIRED';
+      gp.updatedAt = draft.demoClockIso;
+      addAudit(draft, auth, 'GUEST_PASS_EXPIRED', 'GuestPass', gp.id, 'ISSUED', 'EXPIRED', gp.passCode);
     }
   }
 

@@ -7,6 +7,7 @@ import {
 } from '../shared/time';
 import {
   ClassSession,
+  GuestPass,
   KinetiqDatabaseState,
   TrialAppointment,
 } from '../shared/types';
@@ -16,6 +17,7 @@ export interface OperatingHoursImpactResult {
   impactedBookingCount: number;
   impactedHoldsCount: number;
   impactedTrialsCount: number;
+  impactedGuestPassesCount: number;
   impactedSessions: Array<{
     id: string;
     titleVi: string;
@@ -41,6 +43,8 @@ export interface FacilityClosureImpactResult {
   affectedHoldsCount: number;
   affectedTrialsCount: number;
   affectedTrials: TrialAppointment[];
+  affectedGuestPassesCount: number;
+  affectedGuestPasses: GuestPass[];
   activeVisitsInScopeCount: number;
 }
 
@@ -86,11 +90,20 @@ export function evaluateOperatingHoursImpact(
     return startHm < nextOpen || endHm > nextClose;
   });
 
+  const impactedSessionIdSet = new Set(impactedSessions.map((s) => s.id));
+  const impactedGuestPassesCount = (state.guestPasses ?? []).filter(
+    (gp) =>
+      gp.sessionId &&
+      impactedSessionIdSet.has(gp.sessionId) &&
+      (gp.status === 'RESERVED' || gp.status === 'ARRIVED'),
+  ).length;
+
   return {
     impactedSessionsCount: impactedSessions.length,
     impactedBookingCount,
     impactedHoldsCount,
     impactedTrialsCount: impactedTrials.length,
+    impactedGuestPassesCount,
     impactedSessions: impactedSessions.map((s) => ({
       id: s.id,
       titleVi: s.titleVi,
@@ -128,6 +141,8 @@ export function evaluateClosureImpact(
       affectedHoldsCount: 0,
       affectedTrialsCount: 0,
       affectedTrials: [],
+      affectedGuestPassesCount: 0,
+      affectedGuestPasses: [],
       activeVisitsInScopeCount: 0,
     };
   }
@@ -157,9 +172,15 @@ export function evaluateClosureImpact(
       (!input.areaId || t.areaId === input.areaId) &&
       intervalsOverlap(t.startTime, t.endTime, input.startTime, input.endTime),
   );
+  const affectedGuestPasses = (state.guestPasses ?? []).filter(
+    (gp) =>
+      (gp.status === 'RESERVED' || gp.status === 'ARRIVED') &&
+      gp.sessionId &&
+      sessionIdSet.has(gp.sessionId),
+  );
 
   const nowMs = parseMs(state.demoClockIso);
-  const closureCoversNow = parseMs(input.startTime) <= nowMs && nowMs <= parseMs(input.endTime);
+  const closureCoversNow = parseMs(input.startTime) <= nowMs && nowMs < parseMs(input.endTime);
   const activeVisitsInScopeCount = !closureCoversNow
     ? 0
     : input.areaId
@@ -173,6 +194,8 @@ export function evaluateClosureImpact(
     affectedHoldsCount,
     affectedTrialsCount: affectedTrials.length,
     affectedTrials,
+    affectedGuestPassesCount: affectedGuestPasses.length,
+    affectedGuestPasses,
     activeVisitsInScopeCount,
   };
 }

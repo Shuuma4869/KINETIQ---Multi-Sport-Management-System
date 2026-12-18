@@ -10,10 +10,15 @@ import {
 } from '../shared/time';
 import {
   ClassSession,
-  EquipmentItem,
   KinetiqDatabaseState,
   TrainingArea,
 } from '../shared/types';
+import {
+  getOperationalEquipmentForSession,
+  isEquipmentOperationalAndAvailableInInterval,
+} from './allocation';
+
+export { getOperationalEquipmentForSession, isEquipmentOperationalAndAvailableInInterval };
 
 export interface ScheduleConflictCheckInput {
   excludeSessionId?: string;
@@ -38,100 +43,6 @@ export interface ScheduleConflictResult {
   effectiveCapacity: number;
 }
 
-export function isEquipmentOperationalAndAvailableInInterval(
-  state: KinetiqDatabaseState,
-  item: EquipmentItem,
-  startTime: string,
-  endTimeWithBuffer: string,
-  excludeSessionId?: string,
-): boolean {
-  if (item.technicalStatus !== 'OPERATIONAL') {
-    return false;
-  }
-
-  // Check active resource allocations overlapping this interval
-  const overlappingAllocation = state.resourceAllocations.some(
-    (alloc) =>
-      alloc.resourceKind === 'EQUIPMENT' &&
-      alloc.resourceId === item.id &&
-      alloc.status !== 'RELEASED' &&
-      alloc.sessionId !== excludeSessionId &&
-      intervalsOverlap(startTime, endTimeWithBuffer, alloc.startTime, alloc.bufferEndTime),
-  );
-  if (overlappingAllocation) return false;
-
-  // Also check active trial appointments holding equipment cleanly
-  const overlappingTrialEq = (state.trialAppointments ?? []).some((t) => {
-    if (
-      t.status !== 'SCHEDULED' &&
-      t.status !== 'ARRIVED'
-    ) {
-      return false;
-    }
-    if (t.sessionId && t.sessionId === excludeSessionId) return false;
-    if (t.allocatedEquipmentId !== item.id) return false;
-    return intervalsOverlap(startTime, endTimeWithBuffer, t.startTime, t.endTime);
-  });
-  if (overlappingTrialEq) return false;
-
-  // Also check other active sessions in same interval that explicitly hold this equipment
-  const overlappingSession = state.sessions.some((s) => {
-    if (s.id === excludeSessionId || s.status === 'CANCELLED') return false;
-    const sBufferEnd = addMinutesIso(s.endTime, s.cleaningBufferMinutes);
-    return (
-      s.allocatedEquipmentIds.includes(item.id) &&
-      intervalsOverlap(startTime, endTimeWithBuffer, s.startTime, sBufferEnd)
-    );
-  });
-
-  return !overlappingSession;
-}
-
-export function getOperationalEquipmentForSession(
-  state: KinetiqDatabaseState,
-  session: ClassSession,
-): EquipmentItem[] {
-  const service = state.services.find((sv) => sv.id === session.serviceId);
-  const discipline = state.disciplines.find((d) => d.id === session.disciplineId);
-  const eqType = service?.requiresEquipmentType ?? discipline?.requiresSpecificEquipmentType;
-  if (!eqType) return [];
-
-  const sessionEndWithBuffer = addMinutesIso(session.endTime, session.cleaningBufferMinutes);
-  return state.equipment.filter((item) => {
-    if (item.areaId !== session.areaId || item.equipmentType !== eqType) return false;
-    if (item.technicalStatus !== 'OPERATIONAL') return false;
-    // Available if either already allocated to this session OR free across this interval
-    const bookedElsewhere = state.sessions.some((other) => {
-      if (other.id === session.id || other.status === 'CANCELLED') return false;
-      const otherEnd = addMinutesIso(other.endTime, other.cleaningBufferMinutes);
-      return (
-        other.allocatedEquipmentIds.includes(item.id) &&
-        intervalsOverlap(session.startTime, sessionEndWithBuffer, other.startTime, otherEnd)
-      );
-    });
-    if (bookedElsewhere) return false;
-
-    const trialHeldElsewhere = (state.trialAppointments ?? []).some((t) => {
-      if (t.status !== 'SCHEDULED' && t.status !== 'ARRIVED') return false;
-      if (t.sessionId === session.id) return false;
-      return (
-        t.allocatedEquipmentId === item.id &&
-        intervalsOverlap(session.startTime, sessionEndWithBuffer, t.startTime, t.endTime)
-      );
-    });
-    if (trialHeldElsewhere) return false;
-
-    const guestHeldElsewhere = (state.guestPasses ?? []).some((gp) => {
-      if (gp.status !== 'RESERVED' && gp.status !== 'USED') return false;
-      if (!gp.sessionId || gp.sessionId === session.id || gp.allocatedEquipmentId !== item.id) return false;
-      const gpSes = state.sessions.find((s) => s.id === gp.sessionId);
-      if (!gpSes || gpSes.status === 'CANCELLED') return false;
-      return intervalsOverlap(session.startTime, sessionEndWithBuffer, gpSes.startTime, gpSes.endTime);
-    });
-    return !guestHeldElsewhere;
-  });
-}
-
 export function computeEffectiveSessionCapacity(
   state: KinetiqDatabaseState,
   session: ClassSession,
@@ -140,6 +51,7 @@ export function computeEffectiveSessionCapacity(
   confirmedBookings: number;
   activeHolds: number;
   trialAppointmentsCount: number;
+  guestPassesCount: number;
   remainingSpots: number;
   rawRemainingSpots: number;
   operationalEquipmentCount: number | null;
@@ -178,7 +90,10 @@ export function computeEffectiveSessionCapacity(
   const guestPassesCount = (state.guestPasses ?? []).filter(
     (gp) =>
       gp.sessionId === session.id &&
-      (gp.status === 'RESERVED' || gp.status === 'USED'),
+      (gp.status === 'RESERVED' ||
+        gp.status === 'ARRIVED' ||
+        gp.status === 'COMPLETED' ||
+        gp.status === 'USED'),
   ).length;
 
   const rawRemainingSpots =
@@ -190,6 +105,7 @@ export function computeEffectiveSessionCapacity(
     confirmedBookings,
     activeHolds,
     trialAppointmentsCount,
+    guestPassesCount,
     remainingSpots,
     rawRemainingSpots,
     operationalEquipmentCount,

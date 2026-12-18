@@ -64,12 +64,22 @@ export function computeSpatialAreaMetrics(
     const activeZoneEntries = state.zoneAccesses.filter(
       (z) => z.areaId === area.id && z.status !== 'EXITED',
     ).length;
+    const areaSessionIds = new Set(
+      state.sessions.filter((s) => s.areaId === area.id && s.status === 'PUBLISHED').map((s) => s.id),
+    );
+    const activeGuestArrivals = (state.guestPasses ?? []).filter(
+      (gp) => gp.status === 'ARRIVED' && gp.sessionId && areaSessionIds.has(gp.sessionId),
+    ).length;
+    const activeTrialArrivals = (state.trialAppointments ?? []).filter(
+      (t) => t.status === 'ARRIVED' && (t.areaId === area.id || (t.sessionId && areaSessionIds.has(t.sessionId))),
+    ).length;
+    const totalPhysical = activeZoneEntries + activeGuestArrivals + activeTrialArrivals;
     const cap = Math.max(0, area.capacity);
-    const isOverCapacity = cap > 0 ? activeZoneEntries > cap : activeZoneEntries > 0;
-    const ratioPercent = cap > 0 ? Math.round((activeZoneEntries / cap) * 100) : activeZoneEntries > 0 ? 100 : 0;
+    const isOverCapacity = cap > 0 ? totalPhysical > cap : totalPhysical > 0;
+    const ratioPercent = cap > 0 ? Math.round((totalPhysical / cap) * 100) : totalPhysical > 0 ? 100 : 0;
     const colorHex = isOverCapacity
       ? '#B42318'
-      : activeZoneEntries === 0
+      : totalPhysical === 0
         ? '#F7F8FA'
         : ratioPercent >= 75
           ? '#FFD43B'
@@ -77,7 +87,7 @@ export function computeSpatialAreaMetrics(
     return {
       areaId: area.id,
       areaCode: area.code,
-      numerator: activeZoneEntries,
+      numerator: totalPhysical,
       denominator: cap,
       ratioPercent,
       isOverCapacity,
@@ -85,19 +95,19 @@ export function computeSpatialAreaMetrics(
       calculatedAtIso: nowIso,
       colorHex,
       statusLabelVi: isOverCapacity
-        ? `Quá tải ${activeZoneEntries}/${cap} người (${ratioPercent}%)`
-        : `${activeZoneEntries}/${cap} người đang tập`,
+        ? `Quá tải ${totalPhysical}/${cap} người (${ratioPercent}%)`
+        : `${totalPhysical}/${cap} người đang tập`,
       statusLabelEn: isOverCapacity
-        ? `Over capacity ${activeZoneEntries}/${cap} (${ratioPercent}%)`
-        : `${activeZoneEntries}/${cap} in zone now`,
+        ? `Over capacity ${totalPhysical}/${cap} (${ratioPercent}%)`
+        : `${totalPhysical}/${cap} in zone now`,
       detailVi:
-        activeZoneEntries === 0
-          ? 'Hiện tại 0 lượt quét vào phân khu (chỉ đếm hiện diện vật lý).'
-          : `${activeZoneEntries} lượt hiện diện vật lý đang mở trong phân khu.`,
+        totalPhysical === 0
+          ? 'Hiện tại 0 lượt hiện diện vật lý trong phân khu (hội viên, khách thử & khách mời).'
+          : `${activeZoneEntries} hội viên + ${activeTrialArrivals} khách tập thử + ${activeGuestArrivals} khách mời đang hiện diện.`,
       detailEn:
-        activeZoneEntries === 0
-          ? '0 active zone entries right now (strict physical occupancy).'
-          : `${activeZoneEntries} active zone access entries currently open.`,
+        totalPhysical === 0
+          ? '0 physical arrivals in zone right now (members, trials & guest passes).'
+          : `${activeZoneEntries} member(s), ${activeTrialArrivals} trial(s), and ${activeGuestArrivals} guest(s) present.`,
     };
   }
 
@@ -130,7 +140,8 @@ export function computeSpatialAreaMetrics(
     let overCapacitySessionsCount = 0;
     for (const ses of upcomingAreaSessions) {
       const cap = computeEffectiveSessionCapacity(state, ses);
-      const sesUsed = cap.confirmedBookings + cap.activeHolds + cap.trialAppointmentsCount;
+      const sesUsed =
+        cap.confirmedBookings + cap.activeHolds + cap.trialAppointmentsCount + cap.guestPassesCount;
       if (sesUsed > cap.effectiveCapacity) {
         overCapacitySessionsCount += 1;
       }
@@ -164,8 +175,8 @@ export function computeSpatialAreaMetrics(
       statusLabelEn: isOverCapacity
         ? `Over capacity on ${overCapacitySessionsCount} class(es) (${bookedPlusHeld}/${totalEffective} · ${ratioPercent}%)`
         : `${bookedPlusHeld}/${totalEffective} seats reserved`,
-      detailVi: `Tính trên ${upcomingAreaSessions.length} buổi tập mở đặt chỗ hôm nay (gồm booking, hold & lịch tập thử).`,
-      detailEn: `Computed across ${upcomingAreaSessions.length} upcoming session(s) today (bookings, holds & trials).`,
+      detailVi: `Tính trên ${upcomingAreaSessions.length} buổi tập mở đặt chỗ hôm nay (booking, hold, tập thử & khách mời).`,
+      detailEn: `Computed across ${upcomingAreaSessions.length} upcoming session(s) today (bookings, holds, trials & guest passes).`,
     };
   }
 

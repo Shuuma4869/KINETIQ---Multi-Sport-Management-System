@@ -40,14 +40,20 @@ import {
   updatePlanStatusCmd,
 } from '../../application/membership/membershipHandlers';
 import {
+  cancelGuestPassCmd,
+  correctGuestPassAttendanceCmd,
   issueGuestPassCmd,
   manageMemberCardCmd,
+  markGuestPassAttendanceCmd,
   previewTierPolicyChangeImpactQuery,
   publishCardArtworkVersionCmd,
   publishTierPolicyVersionCmd,
   redeemGuestPassCmd,
+  requestTierServiceCmd,
+  rescheduleGuestPassCmd,
   saveCardArtworkDraftCmd,
   transitionPromotionalOfferStatusCmd,
+  updateTierServiceRequestCmd,
   upsertPromotionalOfferCmd,
 } from '../../application/membership/tierHandlers';
 import {
@@ -426,6 +432,47 @@ export class KinetiqServiceGateway implements MutationContext {
 
   redeemGuestPass(actor: UserAccount | null, passIdOrCode: string) {
     return redeemGuestPassCmd(this, actor, passIdOrCode);
+  }
+
+  cancelGuestPass(actor: UserAccount | null, passId: string, reason: string) {
+    return cancelGuestPassCmd(this, actor, passId, reason, (draft, sessionId) => {
+      evaluateWaitlistQueueInDraft(draft, sessionId);
+    });
+  }
+
+  rescheduleGuestPass(actor: UserAccount | null, passId: string, targetSessionId: string) {
+    return rescheduleGuestPassCmd(this, actor, passId, targetSessionId, (draft, sessionId) => {
+      evaluateWaitlistQueueInDraft(draft, sessionId);
+    });
+  }
+
+  markGuestPassAttendance(actor: UserAccount | null, passId: string, outcome: 'COMPLETED' | 'NO_SHOW') {
+    return markGuestPassAttendanceCmd(this, actor, passId, outcome, (draft, sessionId) => {
+      evaluateWaitlistQueueInDraft(draft, sessionId);
+    });
+  }
+
+  correctGuestPassAttendance(
+    actor: UserAccount | null,
+    passId: string,
+    targetOutcome: 'ARRIVED' | 'COMPLETED',
+    reason: string,
+  ) {
+    return correctGuestPassAttendanceCmd(this, actor, passId, targetOutcome, reason);
+  }
+
+  requestTierService(
+    actor: UserAccount | null,
+    input: Parameters<typeof requestTierServiceCmd>[2],
+  ) {
+    return requestTierServiceCmd(this, actor, input);
+  }
+
+  updateTierServiceRequest(
+    actor: UserAccount | null,
+    input: Parameters<typeof updateTierServiceRequestCmd>[2],
+  ) {
+    return updateTierServiceRequestCmd(this, actor, input);
   }
 
   freezeMembership(

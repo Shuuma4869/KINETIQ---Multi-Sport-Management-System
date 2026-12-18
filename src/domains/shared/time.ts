@@ -108,6 +108,22 @@ export function intervalsOverlap(
   return aStart < bEnd && bStart < aEnd;
 }
 
+/**
+ * Half-open point containment [start, end):
+ * returns true at exact startTime (start <= point) and false at exact endTime (point < end).
+ * Fixes 0-length interval checks where intervalsOverlap(t, t, start, end) fails at exact startTime.
+ */
+export function isPointInHalfOpenInterval(
+  pointIso: string,
+  startIso: string,
+  endIso: string,
+): boolean {
+  const point = parseMs(pointIso);
+  const start = parseMs(startIso);
+  const end = parseMs(endIso);
+  return point >= start && point < end;
+}
+
 export function formatDisplayDate(iso: string, locale: Locale): string {
   const d = new Date(parseMs(iso));
   return new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-US', {

@@ -2,10 +2,16 @@ import { getClassArrivalWindowMinutes } from '../../domains/bookings/specificati
 import { assertCapability, assertMemberReadScope } from '../../domains/identity/rbac';
 import { syncMemberTierAndCardInDraft } from '../../domains/membership/tierDomain';
 import {
+  collectSessionReservedEquipmentIds,
+  findAvailableEquipmentUnitForInterval,
+  findAvailableEquipmentUnitForSession,
+  findClosureOverlappingInterval,
+  isEquipmentOperationalAndAvailableInInterval,
+} from '../../domains/scheduling/allocation';
+import {
   checkScheduleConflicts,
   computeEffectiveSessionCapacity,
   getOperationalEquipmentForSession,
-  isEquipmentOperationalAndAvailableInInterval,
 } from '../../domains/scheduling/conflicts';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import {
@@ -210,28 +216,7 @@ function allocateTrialEquipmentInDraft(
   if (sessionId) {
     const ses = draft.sessions.find((s) => s.id === sessionId);
     if (!ses) return undefined;
-    const operationalList = getOperationalEquipmentForSession(draft, ses);
-    const usedEqIds = new Set<string>();
-    draft.bookings
-      .filter(
-        (b) =>
-          b.sessionId === ses.id &&
-          (b.status === 'CONFIRMED' || b.status === 'ATTENDED') &&
-          b.allocatedEquipmentId,
-      )
-      .forEach((b) => usedEqIds.add(b.allocatedEquipmentId!));
-    draft.bookingHolds
-      .filter((h) => h.sessionId === ses.id && h.status === 'ACTIVE' && h.allocatedEquipmentId)
-      .forEach((h) => usedEqIds.add(h.allocatedEquipmentId!));
-    (draft.trialAppointments ?? [])
-      .filter(
-        (t) =>
-          t.sessionId === ses.id &&
-          (t.status === 'SCHEDULED' || t.status === 'ARRIVED') &&
-          t.allocatedEquipmentId,
-      )
-      .forEach((t) => usedEqIds.add(t.allocatedEquipmentId!));
-    const freeEq = operationalList.find((e) => !usedEqIds.has(e.id));
+    const freeEq = findAvailableEquipmentUnitForSession(draft, ses);
     if (!freeEq) {
       throw new KinetiqBusinessError('SESSION_FULL', undefined, {
         overrideVi: 'Không còn máy đạt chuẩn trống cho khách tập thử ở buổi học này.',
@@ -241,12 +226,7 @@ function allocateTrialEquipmentInDraft(
     return freeEq.id;
   }
 
-  const candidateEq = draft.equipment.find(
-    (eq) =>
-      eq.areaId === areaId &&
-      eq.equipmentType === eqType &&
-      isEquipmentOperationalAndAvailableInInterval(draft, eq, startTime, endTime),
-  );
+  const candidateEq = findAvailableEquipmentUnitForInterval(draft, areaId, eqType, startTime, endTime);
   if (!candidateEq) {
     throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
       overrideVi: 'Không còn thiết bị đạt chuẩn trống trong khung giờ hẹn tập thử.',
@@ -325,11 +305,7 @@ function buildTrialAppointmentInDraft(
       });
     }
 
-    const closure = draft.closures.find(
-      (c) =>
-        (!c.areaId || c.areaId === ses.areaId) &&
-        intervalsOverlap(ses.startTime, ses.endTime, c.startTime, c.endTime),
-    );
+    const closure = findClosureOverlappingInterval(draft, ses.startTime, ses.endTime, ses.areaId);
     if (closure) {
       throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
         overrideVi: `Trung tâm hoặc khu vực đóng cửa: ${closure.titleVi}.`,
@@ -846,14 +822,9 @@ export function correctTrialAttendanceCmd(
         const eqAvail = eq
           ? isEquipmentOperationalAndAvailableInInterval(draft, eq, ses.startTime, ses.endTime, ses.id)
           : false;
-        const usedInSes = new Set<string>([
-          ...draft.bookings
-            .filter((b) => b.sessionId === ses.id && b.status === 'CONFIRMED' && b.allocatedEquipmentId)
-            .map((b) => b.allocatedEquipmentId!),
-          ...(draft.trialAppointments ?? [])
-            .filter((t) => t.sessionId === ses.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED') && t.allocatedEquipmentId)
-            .map((t) => t.allocatedEquipmentId!),
-        ]);
+        const usedInSes = collectSessionReservedEquipmentIds(draft, ses.id, {
+          excludeTrialId: appt.id,
+        });
         if (eq && eqAvail && !usedInSes.has(eq.id)) {
           appt.allocatedEquipmentId = eq.id;
         } else {
