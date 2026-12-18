@@ -19,6 +19,7 @@ export interface BuiltFacilityResources {
   materials: THREE.Material[];
   textures: THREE.Texture[];
   materialBank: SpatialPbrMaterialBank;
+  fallbackStaticGroup: THREE.Group;
   interactiveMeshes: THREE.Object3D[];
   areaSurfaceMats: Map<string, THREE.ShaderMaterial>;
   areaRimMats: Map<string, THREE.ShaderMaterial>;
@@ -758,8 +759,19 @@ export function buildArchitecturalFacility(
 
   canonical.equipment.forEach(buildEquipmentModel);
 
-  // Flush all batched architectural, fixture, contact-shadow & static equipment parts (~18 draw calls total!)
+  // Flush all batched architectural, fixture, contact-shadow & static equipment parts cleanly into fallbackStaticGroup
+  const fallbackStaticGroup = new THREE.Group();
+  fallbackStaticGroup.name = 'ProceduralFallbackBatch';
   batcher.flushToScene(scene, geometries);
+  // Reparent batched procedural visual meshes into fallbackStaticGroup so GLTFLoader swap is O(1) without touching Layer-1/Layer-2 nodes
+  scene.children
+    .filter((obj) => (obj as THREE.Mesh).isMesh && !obj.userData?.kind && !areaSurfaceMats.has(obj.userData?.areaId))
+    .forEach((mesh) => {
+      if (mesh.parent === scene && !(mesh as THREE.Mesh).geometry?.attributes?.aIsRim) {
+        fallbackStaticGroup.add(mesh);
+      }
+    });
+  scene.add(fallbackStaticGroup);
   tmpGeosToDispose.forEach((g) => g.dispose());
 
   return {
@@ -767,6 +779,7 @@ export function buildArchitecturalFacility(
     materials,
     textures,
     materialBank: mb,
+    fallbackStaticGroup,
     interactiveMeshes,
     areaSurfaceMats,
     areaRimMats,

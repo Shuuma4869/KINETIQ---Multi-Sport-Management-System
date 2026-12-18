@@ -217,11 +217,11 @@ export function createCardEngravingNormalMap(
   return tex;
 }
 
-export function createCardFrontFaceTexture(
+function paintCardFrontFaceCanvas(
   tierCode: MembershipTierCode,
   artwork: CardArtworkVersion,
   person: CardPersonalizationPayload,
-): THREE.CanvasTexture | null {
+): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const w = 1024;
   const h = 646;
@@ -244,10 +244,10 @@ export function createCardFrontFaceTexture(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Fine horizontal brushed metal hairlines
+  // Fine horizontal brushed stainless/carbon metal hairlines
   for (let y = 0; y < h; y += 2) {
-    const a = 0.015 + hashNum(y * 7.3) * 0.035;
-    ctx.fillStyle = isDark ? `rgba(255,255,255,${a})` : `rgba(30,35,45,${a})`;
+    const a = 0.016 + hashNum(y * 7.3) * 0.036;
+    ctx.fillStyle = isDark ? `rgba(255,255,255,${a})` : `rgba(26,30,40,${a})`;
     ctx.fillRect(0, y, w, 1);
   }
 
@@ -257,19 +257,21 @@ export function createCardFrontFaceTexture(
     ctx.fillRect(0, h * 0.62, w, h * 0.24);
   }
 
-  // Subtle recessed engraving lines
+  // Subtle recessed engraving lines + precision double-line micro-filigree corner framing
   drawEngravingPattern(
     ctx,
     w,
     h,
     artwork.engravingPattern,
-    isDark ? 'rgba(198, 161, 91, 0.13)' : 'rgba(23, 24, 28, 0.08)',
+    isDark ? 'rgba(226, 190, 117, 0.15)' : 'rgba(23, 24, 28, 0.095)',
   );
 
-  // Inner precision border line
-  ctx.strokeStyle = isDark ? 'rgba(226, 190, 117, 0.34)' : 'rgba(23, 24, 28, 0.18)';
+  ctx.strokeStyle = isDark ? 'rgba(226, 190, 117, 0.36)' : 'rgba(23, 24, 28, 0.20)';
   ctx.lineWidth = 2;
-  ctx.strokeRect(36, 36, w - 72, h - 72);
+  ctx.strokeRect(34, 34, w - 68, h - 68);
+  ctx.strokeStyle = isDark ? 'rgba(226, 190, 117, 0.18)' : 'rgba(23, 24, 28, 0.10)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(42, 42, w - 84, h - 84);
 
   // Top-left wordmark space (leaves room for physical 3D extruded emblem at left)
   ctx.fillStyle = spec.textPrimaryHex;
@@ -304,7 +306,7 @@ export function createCardFrontFaceTexture(
 
   ctx.fillStyle = spec.textSecondaryHex;
   ctx.font = '700 13px ui-monospace, SFMono-Regular, Consolas, monospace';
-  ctx.fillText(person.isSpecimen ? 'SPECIMEN CREDENTIAL' : 'CARDHOLDER', 68, 514);
+  ctx.fillText(person.isSpecimen ? 'PREVIEW EDITION' : 'CARDHOLDER', 68, 514);
 
   ctx.fillStyle = spec.textPrimaryHex;
   ctx.font = '800 32px Inter, Segoe UI, sans-serif';
@@ -331,6 +333,41 @@ export function createCardFrontFaceTexture(
   }
   ctx.textAlign = 'left';
 
+  return canvas;
+}
+
+const dataUrlCache = new Map<string, string>();
+
+/**
+ * Generates an identical high-resolution metallic card face data URL for 2D Coverflow cards,
+ * guaranteeing 1:1 visual parity with CardStudio360 without extra WebGL contexts (R7-16).
+ */
+export function renderCardFaceDataUrl(
+  tierCode: MembershipTierCode,
+  artwork: CardArtworkVersion,
+  person: CardPersonalizationPayload,
+): string | null {
+  const sig = `${tierCode}|${artwork.id}|${artwork.finishPreset}|${artwork.engravingPattern}|${artwork.showMemberCode}|${artwork.showValidUntil}|${person.cardNumber}|${person.holderName}|${person.issuedLabel}|${person.validUntilLabel ?? ''}|${person.isSpecimen}`;
+  const hit = dataUrlCache.get(sig);
+  if (hit) return hit;
+  const canvas = paintCardFrontFaceCanvas(tierCode, artwork, person);
+  if (!canvas) return null;
+  try {
+    const url = canvas.toDataURL('image/png');
+    dataUrlCache.set(sig, url);
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+export function createCardFrontFaceTexture(
+  tierCode: MembershipTierCode,
+  artwork: CardArtworkVersion,
+  person: CardPersonalizationPayload,
+): THREE.CanvasTexture | null {
+  const canvas = paintCardFrontFaceCanvas(tierCode, artwork, person);
+  if (!canvas) return null;
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -433,13 +470,19 @@ export function createCardBackFaceTexture(
   ctx.fillText('Thẻ định danh hội viên kỹ thuật số · Quyền lợi áp dụng theo hợp đồng hiệu lực.', 64, 296);
   ctx.fillText('Digital membership credential · Privileges governed by active contract standing.', 64, 326);
 
+  const finishNames: Record<CardFinishPreset, string> = {
+    SATIN_PLATINUM: 'SATIN PLATINUM',
+    BRUSHED_TITANIUM: 'BRUSHED TITANIUM',
+    CARBON_BRUSHED_GOLD: 'CARBON & BRUSHED GOLD',
+    OBSIDIAN_MIRROR_GOLD: 'OBSIDIAN MIRROR GOLD',
+  };
   ctx.font = '600 17px ui-monospace, SFMono-Regular, Consolas, monospace';
   ctx.fillText(`SERIAL: ${person.cardNumber}`, 64, 412);
-  ctx.fillText(`ARTWORK: ${artwork.id.toUpperCase()} (${artwork.finishPreset})`, 64, 444);
+  ctx.fillText(`EDITION: ${tierCode} · ${finishNames[artwork.finishPreset]}`, 64, 444);
   ctx.fillText(
     person.isSpecimen
-      ? 'MODE: PUBLIC SPECIMEN PREVIEW (SIMULATED)'
-      : `ISSUED: ${person.issuedLabel} · SIMULATED QR PASS`,
+      ? 'STATUS: COLLECTION PREVIEW EDITION'
+      : `ISSUED: ${person.issuedLabel} · PERSONAL PASS`,
     64,
     476,
   );

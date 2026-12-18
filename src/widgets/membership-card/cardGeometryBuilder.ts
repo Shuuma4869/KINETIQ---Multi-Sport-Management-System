@@ -254,22 +254,22 @@ export function buildLuxuryMetalCard3D(
   );
   addEmbossedPart(logoChevronGeo, reliefMat, -3.26, 1.9, FRONT_Z, -Math.PI / 2);
 
-  // 4. Machined 6-Pad Metallic Smart Architecture Plate (Middle-Left Front)
+  // 4. Restrained Precision 6-Pad Metallic Contact Plate (Middle-Left Front — refined proportion per R7-14)
   const padBaseGeo = trackGeo(
-    new THREE.ExtrudeGeometry(createRoundedRectShape(1.06, 0.82, 0.11), {
-      depth: 0.022,
+    new THREE.ExtrudeGeometry(createRoundedRectShape(0.84, 0.64, 0.09), {
+      depth: 0.015,
       bevelEnabled: true,
-      bevelThickness: 0.008,
-      bevelSize: 0.008,
+      bevelThickness: 0.005,
+      bevelSize: 0.005,
       bevelSegments: 2,
     }),
   );
-  addEmbossedPart(padBaseGeo, reliefMat, -3.05, 0.38, FRONT_Z);
+  addEmbossedPart(padBaseGeo, reliefMat, -3.14, 0.36, FRONT_Z);
 
-  const microPinGeo = trackGeo(new THREE.BoxGeometry(0.26, 0.19, 0.014));
-  [-0.28, 0.28].forEach((px) => {
-    [-0.22, 0, 0.22].forEach((py) => {
-      addEmbossedPart(microPinGeo, darkInlayMat, -3.05 + px, 0.38 + py, FRONT_Z + 0.026);
+  const microPinGeo = trackGeo(new THREE.BoxGeometry(0.21, 0.145, 0.01));
+  [-0.22, 0.22].forEach((px) => {
+    [-0.17, 0, 0.17].forEach((py) => {
+      addEmbossedPart(microPinGeo, darkInlayMat, -3.14 + px, 0.36 + py, FRONT_Z + 0.018);
     });
   });
 

@@ -4,7 +4,8 @@ export interface SpatialAssetManifestEntry {
   titleEn: string;
   category: 'EQUIPMENT' | 'ARCHITECTURE' | 'FIXTURE';
   domainTypes?: string[];
-  source: 'procedural-threejs-multi-part';
+  source: 'blender-5.3-glb-pipeline + procedural-fallback' | 'procedural-threejs-multi-part';
+  glbUrl?: string;
   license: 'Proprietary — KINETIQ Solar Velocity';
   unitScale: '1 unit = 1 meter';
   dimensionsMeters: [number, number, number];
@@ -22,7 +23,8 @@ export const SPATIAL_ASSET_MANIFEST: SpatialAssetManifestEntry[] = [
     titleEn: 'Architectural Oak & Steel Pilates Reformer',
     category: 'EQUIPMENT',
     domainTypes: ['PILATES_REFORMER'],
-    source: 'procedural-threejs-multi-part',
+    source: 'blender-5.3-glb-pipeline + procedural-fallback',
+    glbUrl: '/assets/spatial/glb/eq-pilates-reformer.glb',
     license: 'Proprietary — KINETIQ Solar Velocity',
     unitScale: '1 unit = 1 meter',
     dimensionsMeters: [0.88, 0.56, 2.28],
@@ -113,11 +115,12 @@ export const SPATIAL_ASSET_MANIFEST: SpatialAssetManifestEntry[] = [
     notes: 'Dual cable weight stack columns, overhead monkey-bar truss, twin pulley carriages, and rubber functional turf apron.',
   },
   {
-    assetId: 'arch-cutaway-shell',
+    assetId: 'kinetiq-architectural-shell',
     titleVi: 'Khung Kiến Trúc & Vách Kính KINETIQ',
     titleEn: 'KINETIQ Cutaway Shell, Mullion Glazing & Reception',
     category: 'ARCHITECTURE',
-    source: 'procedural-threejs-multi-part',
+    source: 'blender-5.3-glb-pipeline + procedural-fallback',
+    glbUrl: '/assets/spatial/glb/kinetiq-architectural-shell.glb',
     license: 'Proprietary — KINETIQ Solar Velocity',
     unitScale: '1 unit = 1 meter',
     dimensionsMeters: [26.8, 2.8, 22.8],

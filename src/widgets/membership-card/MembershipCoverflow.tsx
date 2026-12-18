@@ -9,7 +9,7 @@ import {
 } from '../../domains/shared/types';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { prefersReducedMotion } from '../../shared/motion/presets';
-import { CARD_FINISH_SPECS } from './cardMaterialsAndShaders';
+import { CARD_FINISH_SPECS, renderCardFaceDataUrl } from './cardMaterialsAndShaders';
 
 export interface MembershipCoverflowProps {
   tiers: MembershipTier[];
@@ -163,6 +163,17 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
           const serial =
             cardSerialByTier?.[tier.code] ??
             `KNTQ-${isDarkCard ? 'BG' : 'PL'}-${tier.code}-000${tier.rank}`;
+          const renderedFaceUrl = art
+            ? renderCardFaceDataUrl(tier.code, art, {
+                holderName: holderDisplayName,
+                memberCodeDisplay: `KNTQ-000${tier.rank}`,
+                cardNumber: serial,
+                issuedLabel: '01/2026',
+                validUntilLabel: '12/2026',
+                qrSeed: serial,
+                isSpecimen: !isCurrentOwned,
+              })
+            : null;
 
           return (
             <div
@@ -197,10 +208,12 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
                 transition: reduced
                   ? 'opacity 120ms linear'
                   : 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease',
-                background: `linear-gradient(135deg, ${finish.baseTopHex} 0%, ${finish.baseBottomHex} 55%, ${finish.baseTopHex} 100%)`,
+                background: renderedFaceUrl
+                  ? `#0F1117 url(${renderedFaceUrl}) center/cover no-repeat`
+                  : `linear-gradient(135deg, ${finish.baseTopHex} 0%, ${finish.baseBottomHex} 55%, ${finish.baseTopHex} 100%)`,
                 color: finish.textPrimaryHex,
               }}
-              className={`absolute w-[290px] sm:w-[376px] h-[184px] sm:h-[238px] rounded-[18px] p-5 sm:p-6 flex flex-col justify-between cursor-pointer shadow-[0_26px_60px_rgba(0,0,0,0.55)] border ${
+              className={`group overflow-hidden absolute left-1/2 top-1/2 -ml-[145px] -mt-[92px] sm:-ml-[188px] sm:-mt-[119px] w-[290px] sm:w-[376px] h-[184px] sm:h-[238px] rounded-[18px] p-5 sm:p-6 flex flex-col justify-between cursor-pointer shadow-[0_26px_60px_rgba(0,0,0,0.55)] border-2 ${
                 isDarkCard
                   ? isCenter
                     ? 'border-[#E2BE75]'
@@ -210,7 +223,27 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
                     : 'border-white/50'
               }`}
             >
-              {/* Machined Top Header */}
+              {/* Crisp Metallic Bevel Rim Highlight (Zero WebGL leak, synchronized w/ CardStudio360 canvas surface) */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-[16px]"
+                style={{
+                  background: isDarkCard
+                    ? 'linear-gradient(135deg, rgba(255,255,255,0.12) 0%, transparent 45%, rgba(226,190,117,0.14) 100%)'
+                    : 'linear-gradient(135deg, rgba(255,255,255,0.28) 0%, transparent 45%, rgba(23,24,28,0.08) 100%)',
+                }}
+              />
+              {renderedFaceUrl ? (
+                <div className="relative z-10 flex items-start justify-end">
+                  {isCurrentOwned && (
+                    <span className="inline-block px-2.5 py-0.5 rounded-full text-[9.5px] font-bold bg-[#15803D] text-white shadow-sm">
+                      {locale === 'vi' ? 'HẠNG HIỆN TẠI' : 'CURRENT TIER'}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <>
+              {/* Machined Top Header Fallback */}
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5">
@@ -294,6 +327,8 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
                   {isCenter ? (locale === 'vi' ? 'Xem 3D 360° →' : 'Inspect 360° →') : ''}
                 </span>
               </div>
+                </>
+              )}
             </div>
           );
         })}

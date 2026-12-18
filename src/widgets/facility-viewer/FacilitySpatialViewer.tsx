@@ -132,7 +132,7 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
     <div
       className={
         isFullscreen
-          ? 'fixed inset-0 z-50 bg-[#F7F8FA] p-4 sm:p-6 overflow-y-auto space-y-4'
+          ? 'fixed inset-0 z-[70] bg-[#F7F8FA] p-4 sm:p-6 overflow-y-auto space-y-4'
           : 'space-y-4'
       }
     >

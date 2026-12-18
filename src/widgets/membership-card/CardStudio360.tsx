@@ -40,6 +40,11 @@ interface Pose {
   target: [number, number, number];
 }
 
+function computeCardStudioFov(aspect: number): number {
+  if (aspect >= 1.32) return 34;
+  return Math.min(54, Math.max(34, Math.round(34 * (1.32 / Math.max(0.7, aspect)))));
+}
+
 const CARD_CAMERA_POSES: Record<CardStudioPreset, Pose> = {
   FRONT: { pos: [0, 0, 12.2], target: [0, 0, 0] },
   BACK_180: { pos: [0, 0, -12.2], target: [0, 0, 0] },
@@ -162,7 +167,12 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     scene.environment = envRT.texture;
     roomEnv.dispose();
 
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(
+      computeCardStudioFov(width / Math.max(1, height)),
+      width / Math.max(1, height),
+      0.1,
+      100,
+    );
     const initPose = CARD_CAMERA_POSES[initialPreset];
     camera.position.set(...initPose.pos);
 
@@ -360,7 +370,9 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
       for (const entry of entries) {
         const nw = Math.max(280, entry.contentRect.width);
         const nh = Math.max(280, entry.contentRect.height);
-        camera.aspect = nw / nh;
+        const nextAspect = nw / nh;
+        camera.aspect = nextAspect;
+        camera.fov = computeCardStudioFov(nextAspect);
         camera.updateProjectionMatrix();
         renderer.setSize(nw, nh);
         requestRender();
@@ -492,7 +504,9 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
         <div className="hidden sm:flex items-center gap-2 absolute top-3.5 left-3.5 px-3 py-1.5 rounded-[10px] bg-[#0B0C0F]/85 backdrop-blur-md border border-white/12 text-[11px] text-[#E5E7EB] pointer-events-none">
           <Sparkles className="w-3.5 h-3.5 text-[#E2BE75]" />
           <span className="font-mono-tabular uppercase tracking-wider">
-            KINETIQ CARD STUDIO · 3D EXTRUDED RELIEF + GLSL
+            {tierCode === 'ELITE' || tierCode === 'APEX'
+              ? 'KINETIQ CARD STUDIO 360° · BLACK GOLD EDITION'
+              : 'KINETIQ CARD STUDIO 360° · PLATINUM EDITION'}
           </span>
         </div>
 

@@ -8,6 +8,11 @@ import { EquipmentItem, Locale, TrainingArea } from '../../domains/shared/types'
 import { useKinetiqStore } from '../../shared/api/clientStore';
 import { prefersReducedMotion } from '../../shared/motion/presets';
 import { areaIdToPreset, CameraPresetKey, SpatialCameraController } from './spatial/CameraController';
+import {
+  cloneGlbTemplate,
+  getGlbUrlForAssetId,
+  loadFacilityGlbTemplate,
+} from './spatial/assets/gltfLoaderCache';
 import { buildArchitecturalFacility, BuiltFacilityResources } from './spatial/geometryBuilders';
 import {
   buildCanonicalSpatialFacility,
@@ -41,6 +46,11 @@ function detectSoftwareWebGL(canvas: HTMLCanvasElement): {
   }
 }
 
+function computeResponsiveFov(aspect: number): number {
+  if (aspect >= 1.35) return 35;
+  return Math.min(54, Math.max(35, Math.round(35 * (1.35 / Math.max(0.68, aspect)))));
+}
+
 export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   selectedAreaId,
   selectedEquipmentId,
@@ -57,6 +67,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     return !detectSoftwareWebGL(document.createElement('canvas')).supported;
   });
   const [dockOpen, setDockOpen] = useState(true);
+  const [gltfActive, setGltfActive] = useState(false);
   const [presetView, setPresetView] = useState<CameraPresetKey | null>('OVERVIEW');
   const [cameraCmd, setCameraCmd] = useState<{
     preset?: CameraPresetKey;
@@ -144,7 +155,12 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     scene.environment = envTarget.texture;
     roomEnv.dispose();
 
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 220);
+    const camera = new THREE.PerspectiveCamera(
+      computeResponsiveFov(width / Math.max(1, height)),
+      width / Math.max(1, height),
+      0.1,
+      220,
+    );
     const overview = canonicalRef.current.cameraAnchors.OVERVIEW;
     camera.position.set(...overview.position);
 
@@ -361,7 +377,9 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       for (const entry of entries) {
         const nw = Math.max(300, entry.contentRect.width);
         const nh = Math.max(320, entry.contentRect.height);
-        camera.aspect = nw / nh;
+        const nextAspect = nw / nh;
+        camera.aspect = nextAspect;
+        camera.fov = computeResponsiveFov(nextAspect);
         camera.updateProjectionMatrix();
         renderer.setSize(nw, nh);
         requestRender();
@@ -369,7 +387,47 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     });
     resizeObs.observe(container);
 
+    // Async Blender 5.3 GLB runtime hydration (GLTFLoader with graceful procedural fallback)
+    let isDisposed = false;
+    const mountedGlbRoots: THREE.Object3D[] = [];
+    const shellAssetId = 'kinetiq-architectural-shell';
+    const eqAssetIds = Array.from(new Set(canonicalRef.current.equipment.map((n) => n.assetId)));
+
+    void (async () => {
+      const shellTplPromise = loadFacilityGlbTemplate(getGlbUrlForAssetId(shellAssetId));
+      const eqTplEntries = await Promise.all(
+        eqAssetIds.map(async (id) => [id, await loadFacilityGlbTemplate(getGlbUrlForAssetId(id))] as const),
+      );
+      const shellTpl = await shellTplPromise;
+      if (isDisposed || !shellTpl) return;
+
+      const eqTplMap = new Map<string, THREE.Group>();
+      for (const [id, tpl] of eqTplEntries) {
+        if (!tpl) return; // Require full synchronized kit before swapping fallback group
+        eqTplMap.set(id, tpl);
+      }
+
+      const glbShell = cloneGlbTemplate(shellTpl, isSoftwareGl);
+      scene.add(glbShell);
+      mountedGlbRoots.push(glbShell);
+
+      canonicalRef.current.equipment.forEach((node) => {
+        const eqGroup = built.eqMeshes.get(node.equipmentId);
+        const tpl = eqTplMap.get(node.assetId);
+        if (!eqGroup || !tpl) return;
+        const eqClone = cloneGlbTemplate(tpl, isSoftwareGl);
+        eqGroup.add(eqClone);
+        mountedGlbRoots.push(eqClone);
+      });
+
+      built.fallbackStaticGroup.visible = false;
+      container.dataset.gltfHydrated = 'true';
+      setGltfActive(true);
+      requestRender();
+    })();
+
     return () => {
+      isDisposed = true;
       if (rafId) cancelAnimationFrame(rafId);
       if (shaderLoopId) cancelAnimationFrame(shaderLoopId);
       if (transitionRafId) cancelAnimationFrame(transitionRafId);
@@ -380,6 +438,9 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      mountedGlbRoots.forEach((rootObj) => {
+        rootObj.parent?.remove(rootObj);
+      });
       camCtrl.dispose();
       camControllerRef.current = null;
       resourcesRef.current = null;
@@ -523,7 +584,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       {/* Minimal Corner Telemetry Pill */}
       <div className="hidden sm:block absolute top-3.5 left-3.5 bg-[#17181C]/90 backdrop-blur-sm text-white px-3.5 py-2 rounded-[10px] border border-[#25272C] pointer-events-none">
         <p className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#FFD43B]">
-          ARCHITECTURAL DIGITAL TWIN · PBR + GLSL
+          {gltfActive ? 'KINETIQ STUDIO 3D · 850 M² ARCHITECTURAL VIEW' : 'KINETIQ STUDIO 3D · 850 M²'}
         </p>
         <p className="text-xs text-[#E4E6EB] mt-0.5">
           {locale === 'vi'
