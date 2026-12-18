@@ -292,7 +292,7 @@ export const ScheduleCalendarPage: React.FC = () => {
             setPage(1);
           }}
           placeholder={locale === 'vi' ? 'Tìm lớp, HLV...' : 'Search session, coach...'}
-          className="w-full sm:w-36"
+          className="w-full sm:w-36 xl:w-40"
         />
         <SelectField
           ariaLabel={locale === 'vi' ? 'Lọc theo bộ môn' : 'Filter by discipline'}
@@ -301,7 +301,7 @@ export const ScheduleCalendarPage: React.FC = () => {
             setDiscFilter(v);
             setPage(1);
           }}
-          className="w-full sm:w-36"
+          className="w-full sm:w-32 xl:w-36"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Mọi bộ môn' : 'All disciplines' },
             ...db.disciplines.map((d) => ({
@@ -317,7 +317,7 @@ export const ScheduleCalendarPage: React.FC = () => {
             setAreaFilter(v);
             setPage(1);
           }}
-          className="w-full sm:w-36"
+          className="w-full sm:w-32 xl:w-36"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Mọi khu vực' : 'All areas' },
             ...db.areas.map((a) => ({
@@ -333,7 +333,7 @@ export const ScheduleCalendarPage: React.FC = () => {
             setStatusFilter(v);
             setPage(1);
           }}
-          className="w-full sm:w-40"
+          className="w-full sm:w-36 xl:w-44"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Mọi trạng thái' : 'All statuses' },
             { value: 'PUBLISHED', label: 'PUBLISHED' },

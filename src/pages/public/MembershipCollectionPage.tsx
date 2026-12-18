@@ -83,12 +83,24 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
   );
   const [studioModalOpen, setStudioModalOpen] = useState(false);
 
-  // Guest Pass Issuance Dialog state for eligible logged-in members
+  // Guest Pass Issuance Dialog + Tier Service Consultation Request state for logged-in members
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [guestSessionId, setGuestSessionId] = useState('OPEN_FLOOR');
   const [guestErr, setGuestErr] = useState<string | null>(null);
+
+  const [serviceTopic, setServiceTopic] = useState('');
+  const [serviceCategory, setServiceCategory] = useState<'CONSULTATION' | 'CONCIERGE_SUPPORT'>('CONSULTATION');
+  const [serviceErr, setServiceErr] = useState<string | null>(null);
+
+  const myServiceRequests = useMemo(
+    () =>
+      loggedInMember
+        ? (db.tierServiceRequests ?? []).filter((r) => r.memberId === loggedInMember.id)
+        : [],
+    [db.tierServiceRequests, loggedInMember],
+  );
 
   const studioRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -126,12 +138,12 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
       };
     }
     return {
-      holderName: 'KINETIQ SPECIMEN',
+      holderName: 'KINETIQ MEMBER',
       memberCodeDisplay: `KNTQ-000${selectedTier.rank}`,
       cardNumber: formatCardSerial(selectedTier.code, `000${selectedTier.rank}`, 1),
       issuedLabel: '01/2026',
       validUntilLabel: '12/2026',
-      qrSeed: `SPECIMEN-KNTQ-${selectedTier.code}`,
+      qrSeed: `PREVIEW-KNTQ-${selectedTier.code}`,
       isSpecimen: true,
     };
   }, [loggedInMember, memberIdentity, selectedTier, locale, isMemberOwnTier]);
@@ -790,23 +802,152 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
 
             <div className="p-4 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-2">
               <p className="font-bold text-[#17181C]">
-                {locale === 'vi' ? 'Đặc quyền & Guest Pass đã dùng' : 'Redeemed Privileges & Guest Passes'}
+                {locale === 'vi' ? 'Đặc quyền, Guest Pass & Tư vấn hạng' : 'Privileges, Guest Passes & Consultations'}
               </p>
-              {memberUsages.length === 0 && memberGuestPasses.length === 0 ? (
+              {memberGuestPasses.slice(0, 4).map((gp) => {
+                const gpSes = gp.sessionId ? db.sessions.find((s) => s.id === gp.sessionId) : null;
+                return (
+                  <div key={gp.id} className="py-1.5 border-b border-[#E9EAEE] flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#17181C] truncate">
+                        {gp.passCode} · {gp.guestFullName}
+                      </p>
+                      <p className="font-mono-tabular text-[11px] text-[#686D76] truncate">
+                        {gp.status} {gpSes ? `· ${locale === 'vi' ? gpSes.titleVi : gpSes.titleEn}` : ''}
+                        {gp.allocatedEquipmentId ? ` · ${gp.allocatedEquipmentId.toUpperCase()}` : ''}
+                      </p>
+                    </div>
+                    {(gp.status === 'ISSUED' || gp.status === 'RESERVED') && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          try {
+                            serviceGateway.cancelGuestPass(currentAccount, gp.id, 'Member cancelled guest pass');
+                            soundEngine.play('ui.toggle');
+                            pushToast({
+                              kind: 'info',
+                              title: locale === 'vi' ? 'Đã hủy Guest Pass & hoàn hạn mức tháng' : 'Guest Pass Cancelled',
+                              detail: gp.passCode,
+                            });
+                          } catch (err) {
+                            pushToast({
+                              kind: 'error',
+                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                            });
+                          }
+                        }}
+                      >
+                        {locale === 'vi' ? 'Hủy' : 'Cancel'}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+
+              {memberUsages.slice(0, 3).map((u) => (
+                <div key={u.id} className="py-1 border-b border-[#E9EAEE] last:border-0">
+                  <p className="font-semibold text-[#17181C]">
+                    {locale === 'vi' ? u.summaryVi : u.summaryEn}
+                  </p>
+                  <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                    {formatDisplayDateTime(u.usedAt, locale)}
+                  </p>
+                </div>
+              ))}
+
+              {memberUsages.length === 0 && memberGuestPasses.length === 0 && (
                 <p className="text-[#686D76]">
                   {locale === 'vi' ? 'Chưa sử dụng ưu đãi hoặc vé khách mời nào.' : 'No redeemed offers or guest passes yet.'}
                 </p>
-              ) : (
-                memberUsages.slice(0, 5).map((u) => (
-                  <div key={u.id} className="py-1 border-b border-[#E9EAEE] last:border-0">
-                    <p className="font-semibold text-[#17181C]">
-                      {locale === 'vi' ? u.summaryVi : u.summaryEn}
-                    </p>
-                    <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                      {formatDisplayDateTime(u.usedAt, locale)}
-                    </p>
-                  </div>
-                ))
+              )}
+
+              {/* Actionable Tier Consultation & Concierge Service Request (R7-11) */}
+              {(memberIdentity.standing === 'ACTIVE' || memberIdentity.standing === 'EXPIRING_SOON') && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setServiceErr(null);
+                    try {
+                      const created = serviceGateway.requestTierService(currentAccount, {
+                        memberId: loggedInMember.id,
+                        category: serviceCategory,
+                        topicVi: serviceTopic,
+                        topicEn: serviceTopic,
+                      });
+                      soundEngine.play('membership.benefit.applied');
+                      setServiceTopic('');
+                      pushToast({
+                        kind: 'success',
+                        title: locale === 'vi' ? 'Đã gửi yêu cầu tư vấn đặc quyền' : 'Tier Service Request Submitted',
+                        detail: created.topicVi,
+                      });
+                    } catch (err) {
+                      setServiceErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                    }
+                  }}
+                  className="pt-2 border-t border-[#E2E4E8] space-y-2"
+                >
+                  <p className="font-bold text-[#17181C]">
+                    {locale === 'vi' ? 'Đặt lịch Tư vấn / Đặc quyền hạng' : 'Request Tier Consultation / Concierge'}
+                  </p>
+                  {serviceErr && <ErrorState message={serviceErr} />}
+                  <SelectField
+                    ariaLabel="Tier service category"
+                    value={serviceCategory}
+                    onChange={(v) => setServiceCategory(v as 'CONSULTATION' | 'CONCIERGE_SUPPORT')}
+                    options={[
+                      {
+                        value: 'CONSULTATION',
+                        label: locale === 'vi' ? 'Tư vấn thể chất & giáo án hạng thẻ' : 'Body Assessment & Training Consultation',
+                      },
+                      {
+                        value: 'CONCIERGE_SUPPORT',
+                        label: locale === 'vi' ? 'Hỗ trợ đặc quyền & ưu tiên lịch' : 'Tier Concierge & Scheduling Support',
+                      },
+                    ]}
+                  />
+                  <Input
+                    label={locale === 'vi' ? 'Nội dung cần hỗ trợ' : 'Topic / Request Notes'}
+                    value={serviceTopic}
+                    onChange={(e) => setServiceTopic(e.target.value)}
+                    placeholder={locale === 'vi' ? 'VD: Đặt buổi đánh giá thể chất quý...' : 'e.g., Schedule 1-on-1 studio check...'}
+                    required
+                  />
+                  <Button type="submit" size="sm" variant="carbon" className="w-full">
+                    {locale === 'vi' ? 'Gửi yêu cầu đặc quyền' : 'Submit Service Request'}
+                  </Button>
+                </form>
+              )}
+
+              {myServiceRequests.length > 0 && (
+                <div className="pt-2 space-y-1.5">
+                  {myServiceRequests.slice(0, 3).map((sr) => (
+                    <div key={sr.id} className="p-2 rounded bg-white border border-[#E9EAEE] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#17181C] truncate">{locale === 'vi' ? sr.topicVi : sr.topicEn}</p>
+                        <p className="font-mono-tabular text-[10.5px] text-[#686D76]">
+                          {sr.status} {sr.resolutionNote ? `· ${sr.resolutionNote}` : ''}
+                        </p>
+                      </div>
+                      {sr.status === 'REQUESTED' && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            serviceGateway.updateTierServiceRequest(currentAccount, {
+                              requestId: sr.id,
+                              status: 'CANCELLED',
+                              resolutionNote: 'Cancelled by member',
+                            })
+                          }
+                        >
+                          {locale === 'vi' ? 'Hủy' : 'Cancel'}
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </div>

@@ -313,6 +313,62 @@ export const ReceptionCheckInPage: React.FC = () => {
                 {locale === 'vi' ? 'Xác nhận khách mời vào cửa (1 lần)' : 'Validate & Redeem Guest Pass'}
               </Button>
             </form>
+
+            {/* Open Guest Passes Queue for Reception Front-Desk Redemption */}
+            {(db.guestPasses ?? []).filter((g) => g.status === 'ISSUED' || g.status === 'RESERVED' || g.status === 'ARRIVED').length > 0 && (
+              <div className="pt-2 space-y-1.5">
+                <p className="text-[11px] font-semibold text-[#686D76]">
+                  {locale === 'vi' ? 'Guest Pass đang chờ / vừa đến:' : 'Active / Pending Guest Passes:'}
+                </p>
+                {(db.guestPasses ?? [])
+                  .filter((g) => g.status === 'ISSUED' || g.status === 'RESERVED' || g.status === 'ARRIVED')
+                  .slice(0, 5)
+                  .map((gp) => {
+                    const gpSes = gp.sessionId ? db.sessions.find((s) => s.id === gp.sessionId) : null;
+                    return (
+                      <div
+                        key={gp.id}
+                        className="p-2 rounded-[8px] bg-[#F7F8FA] border border-[#E9EAEE] flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#17181C] truncate">
+                            {gp.passCode} · {gp.guestFullName}
+                          </p>
+                          <p className="font-mono-tabular text-[#686D76] truncate">
+                            {gp.status} {gpSes ? `· ${locale === 'vi' ? gpSes.titleVi : gpSes.titleEn}` : ''}
+                            {gp.allocatedEquipmentId ? ` · ${gp.allocatedEquipmentId.toUpperCase()}` : ''}
+                          </p>
+                        </div>
+                        {(gp.status === 'ISSUED' || gp.status === 'RESERVED') && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="carbon"
+                            onClick={() => {
+                              setErrMsg(null);
+                              try {
+                                const res = serviceGateway.redeemGuestPass(account, gp.passCode);
+                                soundEngine.play('scanner.valid');
+                                pushToast({
+                                  kind: 'success',
+                                  title: `${res.passCode} -> ${res.status}`,
+                                  detail: res.guestFullName,
+                                  silent: true,
+                                });
+                              } catch (err) {
+                                soundEngine.play('scanner.invalid');
+                                setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                              }
+                            }}
+                          >
+                            {locale === 'vi' ? 'Soát vé' : 'Admit'}
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
           </div>
         </Surface>
 

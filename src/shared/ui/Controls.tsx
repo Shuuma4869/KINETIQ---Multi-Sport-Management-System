@@ -395,9 +395,9 @@ export const FilterBar: React.FC<{
   className = '',
 }) => (
   <div
-    className={`p-3.5 sm:p-4 rounded-[14px] bg-white border border-[#E2E4E8] flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 ${className}`}
+    className={`p-3.5 sm:p-4 rounded-[14px] bg-white border border-[#E2E4E8] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 ${className}`}
   >
-    <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">{children}</div>
+    <div className="flex flex-wrap xl:flex-nowrap items-center gap-2.5 flex-1 min-w-0">{children}</div>
     {(resultText || activeFilterCount > 0 || rightSlot) && (
       <div className="flex flex-wrap items-center justify-between xl:justify-end gap-2.5 shrink-0">
         {resultText && (

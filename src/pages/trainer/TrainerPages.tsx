@@ -437,6 +437,84 @@ export const TrainerClassAttendancePage: React.FC = () => {
           pageSize={pageSize}
         />
       </Surface>
+
+      {/* Sponsored Guest Passes Roster for this Session (R7-03 / R7-17) */}
+      {(db.guestPasses ?? []).filter((gp) => gp.sessionId === session.id).length > 0 && (
+        <Surface className="p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display font-bold text-sm text-[#17181C]">
+              {locale === 'vi' ? 'Khách mời Hạng thẻ (Guest Pass) trong lớp' : 'Sponsored Guest Passes in Session'}
+            </h2>
+            <span className="font-mono-tabular text-xs text-[#686D76]">
+              {(db.guestPasses ?? []).filter((gp) => gp.sessionId === session.id).length} guests
+            </span>
+          </div>
+          <div className="divide-y divide-[#E9EAEE]">
+            {(db.guestPasses ?? [])
+              .filter((gp) => gp.sessionId === session.id)
+              .map((gp) => {
+                const sponsor = db.members.find((m) => m.id === gp.sponsorMemberId);
+                return (
+                  <div key={gp.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[#17181C]">{gp.guestFullName}</span>
+                        <MembershipTierBadge tierCode={gp.tierCodeAtIssue} locale={locale} />
+                        <StatusBadge status={gp.status} locale={locale} />
+                      </div>
+                      <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                        {gp.passCode} · {locale === 'vi' ? 'Bảo lãnh:' : 'Sponsor:'} {sponsor?.fullName ?? gp.sponsorMemberId}
+                        {(gp.allocatedEquipmentId || gp.historicalEquipmentId)
+                          ? ` · ${(gp.allocatedEquipmentId ?? gp.historicalEquipmentId)!.toUpperCase()}`
+                          : ''}
+                      </p>
+                    </div>
+                    {(gp.status === 'RESERVED' || gp.status === 'ARRIVED') && (
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="solar"
+                          onClick={() => {
+                            setErrMsg(null);
+                            try {
+                              serviceGateway.markGuestPassAttendance(account, gp.id, 'COMPLETED');
+                              soundEngine.play('attendance.marked');
+                              pushToast({ kind: 'success', title: `${gp.passCode} -> COMPLETED`, silent: true });
+                            } catch (err) {
+                              soundEngine.play('action.error');
+                              setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Hoàn tất tham gia' : 'Complete'}
+                        </Button>
+                        {gp.status === 'RESERVED' && (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => {
+                              setErrMsg(null);
+                              try {
+                                serviceGateway.markGuestPassAttendance(account, gp.id, 'NO_SHOW');
+                                soundEngine.play('action.warning');
+                                pushToast({ kind: 'warning', title: `${gp.passCode} -> NO_SHOW`, silent: true });
+                              } catch (err) {
+                                soundEngine.play('action.error');
+                                setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                              }
+                            }}
+                          >
+                            {locale === 'vi' ? 'Vắng mặt' : 'No-show'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+        </Surface>
+      )}
     </div>
   );
 };

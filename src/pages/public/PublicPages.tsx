@@ -1094,7 +1094,7 @@ export const PublicFacilityPage: React.FC = () => {
         }
       />
 
-      <div className="kinetiq-container-editorial py-10">
+      <div id="facility-spatial-viewer" className="kinetiq-container-editorial py-10 scroll-mt-24">
         <FacilitySpatialViewer />
       </div>
     </div>

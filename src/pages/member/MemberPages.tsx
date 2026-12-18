@@ -1348,7 +1348,7 @@ export const MemberAppointmentsPage: React.FC = () => {
       return {
         hm,
         available: false,
-        reason: locale === 'vi' ? 'Đã qua giờ DemoClock' : 'Past DemoClock time',
+        reason: locale === 'vi' ? 'Đã qua khung giờ hiện tại' : 'Past current schedule time',
       };
     }
     const conflict = checkScheduleConflicts(db, {

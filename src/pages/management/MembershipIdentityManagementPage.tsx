@@ -688,6 +688,77 @@ export const MembershipIdentityManagementPage: React.FC = () => {
                 <span>{locale === 'vi' ? '2. Xác nhận & Ban hành v(n+1)' : '2. Publish New Policy Version'}</span>
               </Button>
             </div>
+
+            {/* Actionable Tier Service & Consultation Queue (R7-11) */}
+            <div className="pt-4 border-t border-[#E9EAEE] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="font-display font-bold text-sm text-[#17181C]">
+                  {locale === 'vi' ? 'Yêu cầu Tư vấn & Đặc quyền Concierge từ Hội viên' : 'Member Tier Consultation & Concierge Queue'}
+                </h4>
+                <span className="font-mono-tabular text-xs text-[#686D76]">
+                  {(db.tierServiceRequests ?? []).length} requests
+                </span>
+              </div>
+              {(db.tierServiceRequests ?? []).length === 0 ? (
+                <p className="text-xs text-[#686D76]">
+                  {locale === 'vi' ? 'Chưa có yêu cầu tư vấn hạng thẻ nào.' : 'No member consultation requests in queue.'}
+                </p>
+              ) : (
+                <div className="divide-y divide-[#E9EAEE] text-xs">
+                  {(db.tierServiceRequests ?? []).slice(0, 6).map((sr) => {
+                    const reqMem = db.members.find((m) => m.id === sr.memberId);
+                    return (
+                      <div key={sr.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-[#17181C]">{reqMem?.fullName ?? sr.memberId}</span>
+                            <MembershipTierBadge tierCode={sr.tierCode} locale={locale} />
+                            <span className="font-mono-tabular text-[11px] font-semibold text-[#686D76]">
+                              {sr.status}
+                            </span>
+                          </div>
+                          <p className="text-[#494D56] mt-0.5">{locale === 'vi' ? sr.topicVi : sr.topicEn}</p>
+                        </div>
+                        <div className="flex gap-1.5">
+                          {sr.status === 'REQUESTED' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                serviceGateway.updateTierServiceRequest(actor, {
+                                  requestId: sr.id,
+                                  status: 'SCHEDULED',
+                                  resolutionNote: 'Confirmed concierge appointment',
+                                });
+                                pushToast({ kind: 'info', title: 'Scheduled service request', silent: true });
+                              }}
+                            >
+                              {locale === 'vi' ? 'Xác nhận lịch' : 'Schedule'}
+                            </Button>
+                          )}
+                          {(sr.status === 'REQUESTED' || sr.status === 'SCHEDULED') && (
+                            <Button
+                              size="sm"
+                              variant="solar"
+                              onClick={() => {
+                                serviceGateway.updateTierServiceRequest(actor, {
+                                  requestId: sr.id,
+                                  status: 'COMPLETED',
+                                  resolutionNote: 'Completed by tier coordinator',
+                                });
+                                pushToast({ kind: 'success', title: 'Completed service request', silent: true });
+                              }}
+                            >
+                              {locale === 'vi' ? 'Hoàn tất' : 'Complete'}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </Surface>
         </div>
       )}
