@@ -20,6 +20,7 @@ import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
+import { MembershipTierBadge } from '../../shared/ui/MembershipIdentityBadges';
 import {
   Button,
   Dialog,
@@ -28,7 +29,6 @@ import {
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   Tabs,
@@ -229,32 +229,55 @@ export const InvoicesPage: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E9EAEE]">
-            {paged.map((inv) => {
+            {paged.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="p-6">
+                  <EmptyState
+                    title={locale === 'vi' ? 'Không có hóa đơn phù hợp bộ lọc' : 'No invoices match current filters'}
+                    description={locale === 'vi' ? 'Thử thay đổi trạng thái hoặc từ khóa tìm kiếm.' : 'Try adjusting status or search filters.'}
+                  />
+                </td>
+              </tr>
+            ) : (
+            paged.map((inv) => {
               const m = memberMap.get(inv.memberId);
               return (
                 <tr key={inv.id} className="hover:bg-[#F7F8FA]">
                   <td className="py-3 px-4 font-mono-tabular font-bold">{inv.invoiceNumber}</td>
                   <td className="py-3 px-4">
                     <p className="font-semibold text-[#17181C]">{m?.fullName ?? inv.memberId}</p>
-                    <p className="font-mono-tabular text-[11px] text-[#686D76]">{m?.memberCode}</p>
+                    <p className="font-mono-tabular text-[11px] text-[#565B64]">{m?.memberCode}</p>
                   </td>
                   <td className="py-3 px-4">{locale === 'vi' ? inv.descriptionVi : inv.descriptionEn}</td>
-                  <td className="py-3 px-4 font-mono-tabular font-bold">{formatVnd(inv.amountVnd, locale)}</td>
+                  <td className="py-3 px-4 font-mono-tabular font-bold">
+                    <div>{formatVnd(inv.amountVnd, locale)}</div>
+                    {(inv.discountAmountVnd ?? 0) > 0 && (
+                      <div className="text-[11px] text-[#15803D] font-normal">
+                        -{formatVnd(inv.discountAmountVnd!, locale)}
+                      </div>
+                    )}
+                  </td>
                   <td className="py-3 px-4 font-mono-tabular text-[#B42318]">
                     {inv.refundedAmountVnd > 0 ? `-${formatVnd(inv.refundedAmountVnd, locale)}` : '—'}
                   </td>
-                  <td className="py-3 px-4 font-mono-tabular text-[#686D76]">
+                  <td className="py-3 px-4 font-mono-tabular text-[#565B64]">
                     {formatDisplayDateTime(inv.issuedAt, locale)}
                   </td>
                   <td className="py-3 px-4"><StatusBadge status={inv.status} locale={locale} /></td>
                   <td className="py-3 px-4 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => setDetailInvoice(inv)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={locale === 'vi' ? `Xem chi tiết hóa đơn ${inv.invoiceNumber}` : `Inspect invoice ${inv.invoiceNumber}`}
+                      onClick={() => setDetailInvoice(inv)}
+                    >
                       <Eye className="w-3.5 h-3.5" />
                     </Button>
                   </td>
                 </tr>
               );
-            })}
+            })
+            )}
           </tbody>
         </table>
       </Surface>
@@ -286,6 +309,33 @@ export const InvoicesPage: React.FC = () => {
               <span className="text-[#686D76]">Order ID</span>
               <span className="font-mono-tabular">{detailInvoice.orderId}</span>
             </div>
+            {detailInvoice.memberTierSnapshot && (
+              <div className="flex justify-between items-center">
+                <span className="text-[#686D76]">{locale === 'vi' ? 'Hạng thẻ tại thời điểm xuất' : 'Tier Snapshot'}</span>
+                <MembershipTierBadge tierCode={detailInvoice.memberTierSnapshot} locale={locale} />
+              </div>
+            )}
+            {detailInvoice.originalAmountVnd !== undefined && (detailInvoice.discountAmountVnd ?? 0) > 0 && (
+              <>
+                <div className="flex justify-between">
+                  <span className="text-[#686D76]">{locale === 'vi' ? 'Giá niêm yết gốc' : 'Original Price'}</span>
+                  <span className="font-mono-tabular">{formatVnd(detailInvoice.originalAmountVnd, locale)}</span>
+                </div>
+                <div className="flex justify-between text-[#15803D]">
+                  <span>
+                    {locale === 'vi' ? 'Chiết khấu đặc quyền' : 'Privilege Discount'}{' '}
+                    {detailInvoice.appliedOfferId
+                      ? `(${detailInvoice.appliedOfferId})`
+                      : detailInvoice.appliedTierPolicyVersionId
+                        ? `(${detailInvoice.appliedTierPolicyVersionId})`
+                        : ''}
+                  </span>
+                  <span className="font-mono-tabular font-bold">
+                    -{formatVnd(detailInvoice.discountAmountVnd!, locale)}
+                  </span>
+                </div>
+              </>
+            )}
             <div className="flex justify-between">
               <span className="text-[#686D76]">{locale === 'vi' ? 'Tổng hóa đơn' : 'Invoiced'}</span>
               <span className="font-mono-tabular font-bold">{formatVnd(detailInvoice.amountVnd, locale)}</span>
@@ -666,18 +716,28 @@ export const RefundManagementPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
-              {pagedEligible.map(({ payment: p, alreadyRefunded, remaining }) => {
+              {pagedEligible.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-6">
+                    <EmptyState
+                      title={locale === 'vi' ? 'Không có giao dịch đủ điều kiện hoàn tiền' : 'No eligible payments for refund'}
+                      description={locale === 'vi' ? 'Mọi giao dịch phù hợp bộ lọc đã được hoàn hết hoặc không có kết quả.' : 'All matching payments are refunded or no filter match.'}
+                    />
+                  </td>
+                </tr>
+              ) : (
+              pagedEligible.map(({ payment: p, alreadyRefunded, remaining }) => {
                 const m = memberMap.get(p.memberId);
                 const inv = invoiceMap.get(p.invoiceId);
                 return (
                   <tr key={p.id} className="hover:bg-[#F7F8FA]">
                     <td className="py-3 px-4">
                       <p className="font-mono-tabular font-bold">{inv?.invoiceNumber ?? p.invoiceId}</p>
-                      <p className="font-mono-tabular text-[11px] text-[#686D76]">{p.method}</p>
+                      <p className="font-mono-tabular text-[11px] text-[#565B64]">{p.method}</p>
                     </td>
                     <td className="py-3 px-4">
                       <p className="font-semibold text-[#17181C]">{m?.fullName ?? p.memberId}</p>
-                      <p className="font-mono-tabular text-[11px] text-[#686D76]">{m?.memberCode}</p>
+                      <p className="font-mono-tabular text-[11px] text-[#565B64]">{m?.memberCode}</p>
                     </td>
                     <td className="py-3 px-4 font-mono-tabular">{formatVnd(p.amountVnd, locale)}</td>
                     <td className="py-3 px-4 font-mono-tabular text-[#B42318]">
@@ -709,7 +769,8 @@ export const RefundManagementPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </Surface>
@@ -726,19 +787,29 @@ export const RefundManagementPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
-              {pagedHistory.map((r) => {
+              {pagedHistory.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-6">
+                    <EmptyState
+                      title={locale === 'vi' ? 'Chưa có giao dịch hoàn tiền nào được ghi nhận' : 'No refund transactions recorded yet'}
+                      description={locale === 'vi' ? 'Mọi phiếu hoàn tiền đã phê duyệt sẽ xuất hiện bất biến tại sổ cái này.' : 'Approved refunds will appear permanently in this immutable ledger.'}
+                    />
+                  </td>
+                </tr>
+              ) : (
+              pagedHistory.map((r) => {
                 const m = memberMap.get(r.memberId);
                 const inv = invoiceMap.get(r.invoiceId);
                 const app = approvalMap.get(r.approvalId);
                 return (
                   <tr key={r.id}>
                     <td className="py-3 px-4 font-mono-tabular font-bold">{r.id}</td>
-                    <td className="py-3 px-4 font-mono-tabular text-[#686D76]">
+                    <td className="py-3 px-4 font-mono-tabular text-[#565B64]">
                       {formatDisplayDateTime(r.createdAt, locale)}
                     </td>
                     <td className="py-3 px-4">
                       <p className="font-semibold text-[#17181C]">{m?.fullName ?? r.memberId}</p>
-                      <p className="font-mono-tabular text-[11px] text-[#686D76]">{inv?.invoiceNumber}</p>
+                      <p className="font-mono-tabular text-[11px] text-[#565B64]">{inv?.invoiceNumber}</p>
                     </td>
                     <td className="py-3 px-4 font-mono-tabular font-extrabold text-[#B42318]">
                       -{formatVnd(r.amountVnd, locale)}
@@ -756,7 +827,8 @@ export const RefundManagementPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </Surface>
@@ -857,7 +929,7 @@ export const ReportsExportPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-            {locale === 'vi' ? 'Báo cáo Vận hành & Tài chính Tổng hợp (DEMO-18)' : 'Live Operational & Financial Reports'}
+            {locale === 'vi' ? 'Báo cáo Vận hành & Tài chính Tổng hợp' : 'Live Operational & Financial Reports'}
           </h1>
           <p className="text-xs text-[#686D76]">
             {locale === 'vi'
@@ -974,24 +1046,25 @@ export const ManagementAuditPage: React.FC = () => {
           placeholder={locale === 'vi' ? 'Tìm action, entity, actor, lý do...' : 'Search action, entity, actor...'}
           className="flex-1 min-w-[220px]"
         />
-        <div className="w-48">
-          <Select
-            value={roleFilter}
-            onChange={(e) => {
-              setRoleFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả vai trò' : 'All Roles'}</option>
-            <option value="MANAGER">MANAGER</option>
-            <option value="RECEPTIONIST">RECEPTIONIST</option>
-            <option value="TRAINER">TRAINER</option>
-            <option value="ACCOUNTANT">ACCOUNTANT</option>
-            <option value="MEMBER">MEMBER</option>
-            <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
-            <option value="PUBLIC">PUBLIC</option>
-          </Select>
-        </div>
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc theo vai trò' : 'Filter by role'}
+          value={roleFilter}
+          onChange={(v) => {
+            setRoleFilter(v);
+            setPage(1);
+          }}
+          className="w-48"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả vai trò' : 'All Roles' },
+            { value: 'MANAGER', label: 'MANAGER' },
+            { value: 'RECEPTIONIST', label: 'RECEPTIONIST' },
+            { value: 'TRAINER', label: 'TRAINER' },
+            { value: 'ACCOUNTANT', label: 'ACCOUNTANT' },
+            { value: 'MEMBER', label: 'MEMBER' },
+            { value: 'SYSTEM_ADMIN', label: 'SYSTEM_ADMIN' },
+            { value: 'PUBLIC', label: 'PUBLIC' },
+          ]}
+        />
       </Surface>
 
       <Surface className="overflow-x-auto">
@@ -1006,15 +1079,25 @@ export const ManagementAuditPage: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E9EAEE]">
-            {paged.map((a) => (
+            {paged.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="p-6">
+                  <EmptyState
+                    title={locale === 'vi' ? 'Không có bản ghi nhật ký kiểm toán phù hợp' : 'No matching audit log entries'}
+                  />
+                </td>
+              </tr>
+            ) : (
+            paged.map((a) => (
               <tr key={a.id} className="hover:bg-[#F7F8FA]">
                 <td className="py-2.5 px-4 font-mono-tabular">{formatDisplayDateTime(a.timestamp, locale)}</td>
                 <td className="py-2.5 px-4 font-mono-tabular">{a.actorId} ({a.actorRole})</td>
                 <td className="py-2.5 px-4 font-mono-tabular font-bold">{a.action}</td>
                 <td className="py-2.5 px-4 font-mono-tabular">{a.entityType} · {a.entityId}</td>
-                <td className="py-2.5 px-4 text-[#686D76]">{a.reason ?? `${a.previousState ?? ''} → ${a.newState ?? ''}`}</td>
+                <td className="py-2.5 px-4 text-[#565B64]">{a.reason ?? `${a.previousState ?? ''} → ${a.newState ?? ''}`}</td>
               </tr>
-            ))}
+            ))
+            )}
           </tbody>
         </table>
       </Surface>
@@ -1073,24 +1156,25 @@ export const ManagementNotificationsPage: React.FC = () => {
           placeholder={locale === 'vi' ? 'Tìm tiêu đề, nội dung, người nhận...' : 'Search notification...'}
           className="flex-1 min-w-[220px]"
         />
-        <div className="w-48">
-          <Select
-            value={catFilter}
-            onChange={(e) => {
-              setCatFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả nhóm' : 'All Categories'}</option>
-            <option value="BOOKING">BOOKING</option>
-            <option value="WAITLIST">WAITLIST</option>
-            <option value="MEMBERSHIP">MEMBERSHIP</option>
-            <option value="SCHEDULE">SCHEDULE</option>
-            <option value="MAINTENANCE">MAINTENANCE</option>
-            <option value="BILLING">BILLING</option>
-            <option value="LEAD">LEAD</option>
-          </Select>
-        </div>
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc theo nhóm thông báo' : 'Filter by category'}
+          value={catFilter}
+          onChange={(v) => {
+            setCatFilter(v);
+            setPage(1);
+          }}
+          className="w-48"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Tất cả nhóm' : 'All Categories' },
+            { value: 'BOOKING', label: 'BOOKING' },
+            { value: 'WAITLIST', label: 'WAITLIST' },
+            { value: 'MEMBERSHIP', label: 'MEMBERSHIP' },
+            { value: 'SCHEDULE', label: 'SCHEDULE' },
+            { value: 'MAINTENANCE', label: 'MAINTENANCE' },
+            { value: 'BILLING', label: 'BILLING' },
+            { value: 'LEAD', label: 'LEAD' },
+          ]}
+        />
       </Surface>
 
       <Surface className="divide-y divide-[#E9EAEE]">

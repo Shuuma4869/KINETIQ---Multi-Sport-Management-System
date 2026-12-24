@@ -1,3 +1,4 @@
+import { isTrainerEmploymentAndAccountActive } from '../identity/rbac';
 import { KinetiqBusinessError } from '../shared/errors';
 import {
   addMinutesIso,
@@ -10,10 +11,15 @@ import {
 } from '../shared/time';
 import {
   ClassSession,
-  EquipmentItem,
   KinetiqDatabaseState,
   TrainingArea,
 } from '../shared/types';
+import {
+  getOperationalEquipmentForSession,
+  isEquipmentOperationalAndAvailableInInterval,
+} from './allocation';
+
+export { getOperationalEquipmentForSession, isEquipmentOperationalAndAvailableInInterval };
 
 export interface ScheduleConflictCheckInput {
   excludeSessionId?: string;
@@ -38,67 +44,6 @@ export interface ScheduleConflictResult {
   effectiveCapacity: number;
 }
 
-export function isEquipmentOperationalAndAvailableInInterval(
-  state: KinetiqDatabaseState,
-  item: EquipmentItem,
-  startTime: string,
-  endTimeWithBuffer: string,
-  excludeSessionId?: string,
-): boolean {
-  if (item.technicalStatus !== 'OPERATIONAL') {
-    return false;
-  }
-
-  // Check active resource allocations overlapping this interval
-  const overlappingAllocation = state.resourceAllocations.some(
-    (alloc) =>
-      alloc.resourceKind === 'EQUIPMENT' &&
-      alloc.resourceId === item.id &&
-      alloc.status !== 'RELEASED' &&
-      alloc.sessionId !== excludeSessionId &&
-      intervalsOverlap(startTime, endTimeWithBuffer, alloc.startTime, alloc.bufferEndTime),
-  );
-  if (overlappingAllocation) return false;
-
-  // Also check other active sessions in same interval that explicitly hold this equipment
-  const overlappingSession = state.sessions.some((s) => {
-    if (s.id === excludeSessionId || s.status === 'CANCELLED') return false;
-    const sBufferEnd = addMinutesIso(s.endTime, s.cleaningBufferMinutes);
-    return (
-      s.allocatedEquipmentIds.includes(item.id) &&
-      intervalsOverlap(startTime, endTimeWithBuffer, s.startTime, sBufferEnd)
-    );
-  });
-
-  return !overlappingSession;
-}
-
-export function getOperationalEquipmentForSession(
-  state: KinetiqDatabaseState,
-  session: ClassSession,
-): EquipmentItem[] {
-  const service = state.services.find((sv) => sv.id === session.serviceId);
-  const discipline = state.disciplines.find((d) => d.id === session.disciplineId);
-  const eqType = service?.requiresEquipmentType ?? discipline?.requiresSpecificEquipmentType;
-  if (!eqType) return [];
-
-  const sessionEndWithBuffer = addMinutesIso(session.endTime, session.cleaningBufferMinutes);
-  return state.equipment.filter((item) => {
-    if (item.areaId !== session.areaId || item.equipmentType !== eqType) return false;
-    if (item.technicalStatus !== 'OPERATIONAL') return false;
-    // Available if either already allocated to this session OR free across this interval
-    const bookedElsewhere = state.sessions.some((other) => {
-      if (other.id === session.id || other.status === 'CANCELLED') return false;
-      const otherEnd = addMinutesIso(other.endTime, other.cleaningBufferMinutes);
-      return (
-        other.allocatedEquipmentIds.includes(item.id) &&
-        intervalsOverlap(session.startTime, sessionEndWithBuffer, other.startTime, otherEnd)
-      );
-    });
-    return !bookedElsewhere;
-  });
-}
-
 export function computeEffectiveSessionCapacity(
   state: KinetiqDatabaseState,
   session: ClassSession,
@@ -106,7 +51,10 @@ export function computeEffectiveSessionCapacity(
   effectiveCapacity: number;
   confirmedBookings: number;
   activeHolds: number;
+  trialAppointmentsCount: number;
+  guestPassesCount: number;
   remainingSpots: number;
+  rawRemainingSpots: number;
   operationalEquipmentCount: number | null;
 } {
   const area = state.areas.find((a) => a.id === session.areaId);
@@ -134,13 +82,33 @@ export function computeEffectiveSessionCapacity(
     (h) => h.sessionId === session.id && h.status === 'ACTIVE',
   ).length;
 
-  const remainingSpots = Math.max(0, effectiveCapacity - confirmedBookings - activeHolds);
+  const trialAppointmentsCount = (state.trialAppointments ?? []).filter(
+    (t) =>
+      t.sessionId === session.id &&
+      (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
+  ).length;
+
+  const guestPassesCount = (state.guestPasses ?? []).filter(
+    (gp) =>
+      gp.sessionId === session.id &&
+      (gp.status === 'RESERVED' ||
+        gp.status === 'ARRIVED' ||
+        gp.status === 'COMPLETED' ||
+        gp.status === 'USED'),
+  ).length;
+
+  const rawRemainingSpots =
+    effectiveCapacity - confirmedBookings - activeHolds - trialAppointmentsCount - guestPassesCount;
+  const remainingSpots = Math.max(0, rawRemainingSpots);
 
   return {
     effectiveCapacity,
     confirmedBookings,
     activeHolds,
+    trialAppointmentsCount,
+    guestPassesCount,
     remainingSpots,
+    rawRemainingSpots,
     operationalEquipmentCount,
   };
 }
@@ -270,6 +238,13 @@ export function checkScheduleConflicts(
       messageEn: 'Trainer not found.',
     });
   } else {
+    if (!isTrainerEmploymentAndAccountActive(state, trainer.id)) {
+      conflicts.push({
+        code: 'TRAINER_UNAVAILABLE',
+        messageVi: `HLV ${trainer.fullName} hiện đang tạm ngưng hoặc tài khoản nhân sự đã bị khóa, không thể phân công lịch mới.`,
+        messageEn: `Trainer ${trainer.fullName} is currently inactive or suspended and cannot be assigned.`,
+      });
+    }
     if (!trainer.qualifiedDisciplineIds.includes(input.disciplineId)) {
       conflicts.push({
         code: 'TRAINER_UNAVAILABLE',

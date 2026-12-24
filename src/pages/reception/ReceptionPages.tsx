@@ -1,13 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import { QrCode, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { getClassArrivalWindowMinutes } from '../../domains/bookings/specifications';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
+import { evaluateMemberIdentity } from '../../domains/membership/tierDomain';
+import { deriveEffectiveGuestPassStatus } from '../../domains/scheduling/allocation';
 import { formatDisplayDateTime, parseMs } from '../../domains/shared/time';
 import { CheckoutGatewayPanel } from '../../features/checkout/CheckoutGatewayPanel';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import {
+  MembershipStandingBadge,
+  MembershipStandingPanel,
+  MembershipTierBadge,
+} from '../../shared/ui/MembershipIdentityBadges';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -16,7 +24,6 @@ import {
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   useToastStore,
@@ -83,6 +90,7 @@ export const ReceptionCheckInPage: React.FC = () => {
     text: string;
   } | null>(null);
   const [zoneSelections, setZoneSelections] = useState<Record<string, string>>({});
+  const [guestPassCodeInput, setGuestPassCodeInput] = useState('');
   const [visitSearch, setVisitSearch] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 8;
@@ -110,18 +118,26 @@ export const ReceptionCheckInPage: React.FC = () => {
   const matchedMember = useMemo(() => {
     const key = codeInput.trim().toLowerCase();
     if (!key) return undefined;
+    const byCard = (db.membershipCards ?? []).find((c) => c.cardNumber.toLowerCase() === key);
     return db.members.find(
       (m) =>
+        m.id === byCard?.memberId ||
         m.id.toLowerCase() === key ||
         m.memberCode.toLowerCase() === key ||
         m.qrToken.toLowerCase() === key ||
         m.phone === codeInput.trim(),
     );
-  }, [db.members, codeInput]);
+  }, [db.members, db.membershipCards, codeInput]);
+
+  const matchedMemberIdentity = useMemo(
+    () => (matchedMember ? evaluateMemberIdentity(db, matchedMember.id) : null),
+    [db, matchedMember],
+  );
 
   const upcomingArrivalBookings = useMemo(() => {
     if (!matchedMember) return [];
     const nowMs = parseMs(db.demoClockIso);
+    const arrivalWindowMs = getClassArrivalWindowMinutes(db) * 60_000;
     return db.bookings
       .filter((b) => b.memberId === matchedMember.id && b.status === 'CONFIRMED')
       .map((b) => ({ booking: b, session: db.sessions.find((s) => s.id === b.sessionId) }))
@@ -129,10 +145,10 @@ export const ReceptionCheckInPage: React.FC = () => {
         (x) =>
           x.session &&
           x.session.status === 'PUBLISHED' &&
-          nowMs >= parseMs(x.session.startTime) - 60 * 60_000 &&
-          nowMs <= parseMs(x.session.endTime),
+          nowMs >= parseMs(x.session.startTime) - arrivalWindowMs &&
+          nowMs < parseMs(x.session.endTime),
       );
-  }, [db.bookings, db.sessions, db.demoClockIso, matchedMember]);
+  }, [db, matchedMember]);
 
   const handleCheckIn = (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,7 +195,7 @@ export const ReceptionCheckInPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <h1 className="kinetiq-page-title font-display font-extrabold text-[#17181C]">
-        {locale === 'vi' ? 'Check-in Cổng & Phân khu Tập luyện (DEMO-12)' : 'QR & Facility Zone Access Control'}
+        {locale === 'vi' ? 'Check-in Cổng & Phân khu Tập luyện' : 'QR & Facility Zone Access Control'}
       </h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -206,7 +222,7 @@ export const ReceptionCheckInPage: React.FC = () => {
 
           <form onSubmit={handleCheckIn} className="space-y-3">
             <Input
-              label={locale === 'vi' ? 'Mã QR / Mã KNTQ / Số điện thoại' : 'QR Token / Member Code / Phone'}
+              label={locale === 'vi' ? 'Mã QR / Số thẻ KNTQ / Mã hội viên / SĐT' : 'QR Token / Card Serial / Member Code / Phone'}
               value={codeInput}
               onChange={(e) => {
                 setCodeInput(e.target.value);
@@ -215,41 +231,157 @@ export const ReceptionCheckInPage: React.FC = () => {
               placeholder="QR-KNTQ-0001"
               required
             />
+            {matchedMember && matchedMemberIdentity && (
+              <MembershipStandingPanel
+                memberName={matchedMember.fullName}
+                memberCode={matchedMember.memberCode}
+                joinedAt={matchedMember.joinedAt}
+                identity={matchedMemberIdentity}
+                locale={locale}
+                compact
+              />
+            )}
             {upcomingArrivalBookings.length > 0 && (
-              <Select
+              <SelectField
                 label={locale === 'vi' ? 'Ghi nhận đến lớp (tùy chọn — không trừ lượt)' : 'Mark Class Arrival (Optional)'}
                 value={bookingIdToArrive}
-                onChange={(e) => setBookingIdToArrive(e.target.value)}
-              >
-                <option value="">{locale === 'vi' ? 'Chỉ vào cửa / tập Gym' : 'Facility Entry Only'}</option>
-                {upcomingArrivalBookings.map(({ booking, session }) => (
-                  <option key={booking.id} value={booking.id}>
-                    {locale === 'vi' ? session!.titleVi : session!.titleEn} ({formatDisplayDateTime(session!.startTime, locale)})
-                  </option>
-                ))}
-              </Select>
+                onChange={setBookingIdToArrive}
+                options={[
+                  { value: '', label: locale === 'vi' ? 'Chỉ vào cửa / tập Gym' : 'Facility Entry Only' },
+                  ...upcomingArrivalBookings.map(({ booking, session }) => ({
+                    value: booking.id,
+                    label: `${locale === 'vi' ? session!.titleVi : session!.titleEn} (${formatDisplayDateTime(session!.startTime, locale)})`,
+                  })),
+                ]}
+              />
             )}
             <Button type="submit" variant="solar" className="w-full">
               {locale === 'vi' ? 'Xác nhận Check-in vào trung tâm' : 'Validate & Check In'}
             </Button>
           </form>
 
-          <div className="pt-3 border-t border-[#E9EAEE] space-y-1.5">
-            <p className="text-[11px] font-semibold text-[#686D76]">
-              {locale === 'vi' ? 'Mã thử nhanh:' : 'Quick Test Tokens:'}
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {['QR-KNTQ-0001', 'QR-KNTQ-0002', 'QR-KNTQ-0003', 'QR-KNTQ-0004'].map((tok) => (
-                <button
-                  key={tok}
-                  type="button"
-                  onClick={() => setCodeInput(tok)}
-                  className="px-2 py-1 rounded bg-[#F0F1F3] font-mono-tabular text-[11px] hover:bg-[#FFD43B] cursor-pointer"
-                >
-                  {tok}
-                </button>
-              ))}
+          <div className="pt-3 border-t border-[#E9EAEE] space-y-3">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold text-[#686D76]">
+                {locale === 'vi' ? 'Mã thử nhanh:' : 'Quick Test Tokens:'}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {['QR-KNTQ-0001', 'QR-KNTQ-0002', 'QR-KNTQ-0003', 'QR-KNTQ-0004'].map((tok) => (
+                  <button
+                    key={tok}
+                    type="button"
+                    onClick={() => setCodeInput(tok)}
+                    className="px-2 py-1 rounded bg-[#F0F1F3] font-mono-tabular text-[11px] hover:bg-[#FFD43B] cursor-pointer"
+                  >
+                    {tok}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setErrMsg(null);
+                try {
+                  const redeemed = serviceGateway.redeemGuestPass(account, guestPassCodeInput);
+                  soundEngine.play('scanner.valid');
+                  setGuestPassCodeInput('');
+                  pushToast({
+                    kind: 'success',
+                    silent: true,
+                    title:
+                      locale === 'vi'
+                        ? `Xác thực Vé Khách mời hợp lệ: ${redeemed.guestFullName}`
+                        : `Guest Pass Redeemed: ${redeemed.guestFullName}`,
+                    detail: redeemed.passCode,
+                  });
+                } catch (err) {
+                  soundEngine.play('scanner.invalid');
+                  const msg = err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err);
+                  setErrMsg(msg);
+                  pushToast({ kind: 'error', silent: true, title: msg });
+                }
+              }}
+              className="pt-3 border-t border-[#E9EAEE] space-y-2"
+            >
+              <Input
+                label={locale === 'vi' ? 'Soát Vé Khách mời Hạng thẻ (Guest Pass)' : 'Redeem Tier Guest Pass'}
+                value={guestPassCodeInput}
+                onChange={(e) => setGuestPassCodeInput(e.target.value)}
+                placeholder="GP-APEX-..."
+                required
+              />
+              <Button type="submit" size="sm" variant="outline" className="w-full">
+                {locale === 'vi' ? 'Xác nhận khách mời vào cửa (1 lần)' : 'Validate & Redeem Guest Pass'}
+              </Button>
+            </form>
+
+            {/* Open Guest Passes Queue for Reception Front-Desk Redemption */}
+            {(db.guestPasses ?? []).filter((g) => {
+              const eff = deriveEffectiveGuestPassStatus(db, g);
+              return eff === 'ISSUED' || eff === 'RESERVED' || eff === 'ARRIVED' || eff === 'PARTIALLY_USED';
+            }).length > 0 && (
+              <div className="pt-2 space-y-1.5">
+                <p className="text-[11px] font-semibold text-[#565B64]">
+                  {locale === 'vi' ? 'Guest Pass đang chờ / vừa đến:' : 'Active / Pending Guest Passes:'}
+                </p>
+                {(db.guestPasses ?? [])
+                  .filter((g) => {
+                    const eff = deriveEffectiveGuestPassStatus(db, g);
+                    return eff === 'ISSUED' || eff === 'RESERVED' || eff === 'ARRIVED' || eff === 'PARTIALLY_USED';
+                  })
+                  .slice(0, 8)
+                  .map((gp) => {
+                    const effStatus = deriveEffectiveGuestPassStatus(db, gp);
+                    const gpSes = gp.sessionId ? db.sessions.find((s) => s.id === gp.sessionId) : null;
+                    return (
+                      <div
+                        key={gp.id}
+                        className="p-2 rounded-[8px] bg-[#F7F8FA] border border-[#E9EAEE] flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="font-semibold text-[#17181C] truncate">
+                              {gp.passCode} · {gp.guestFullName}
+                            </p>
+                            <StatusBadge status={effStatus} locale={locale} />
+                          </div>
+                          <p className="font-mono-tabular text-[#565B64] truncate">
+                            {gpSes ? `${locale === 'vi' ? gpSes.titleVi : gpSes.titleEn}` : locale === 'vi' ? 'Sàn Gym mở' : 'Open Floor'}
+                            {gp.allocatedEquipmentId ? ` · ${gp.allocatedEquipmentId.toUpperCase()}` : ''}
+                          </p>
+                        </div>
+                        {(effStatus === 'ISSUED' || effStatus === 'RESERVED' || effStatus === 'PARTIALLY_USED') && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="carbon"
+                            onClick={() => {
+                              setErrMsg(null);
+                              try {
+                                const res = serviceGateway.redeemGuestPass(account, gp.passCode);
+                                soundEngine.play('scanner.valid');
+                                pushToast({
+                                  kind: 'success',
+                                  title: `${res.passCode} -> ${res.status}`,
+                                  detail: res.guestFullName,
+                                  silent: true,
+                                });
+                              } catch (err) {
+                                soundEngine.play('scanner.invalid');
+                                setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                              }
+                            }}
+                          >
+                            {locale === 'vi' ? 'Soát vé' : 'Admit'}
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
           </div>
         </Surface>
 
@@ -278,6 +410,7 @@ export const ReceptionCheckInPage: React.FC = () => {
               <div className="divide-y divide-[#E9EAEE]">
                 {pagedVisits.map((v) => {
                   const m = db.members.find((mem) => mem.id === v.memberId);
+                  const visitIdentity = m ? evaluateMemberIdentity(db, m.id) : null;
                   const activeZones = db.zoneAccesses.filter(
                     (z) => z.visitId === v.id && z.status !== 'EXITED',
                   );
@@ -286,13 +419,25 @@ export const ReceptionCheckInPage: React.FC = () => {
                     <div key={v.id} className="py-3.5 space-y-2.5 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <Link
-                            to={`/reception/members/${v.memberId}`}
-                            className="font-semibold text-[#17181C] hover:underline"
-                          >
-                            {m?.fullName ?? v.memberId}{' '}
-                            <span className="font-mono-tabular text-[#686D76]">({m?.memberCode})</span>
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              to={`/reception/members/${v.memberId}`}
+                              className="font-semibold text-[#17181C] hover:underline"
+                            >
+                              {m?.fullName ?? v.memberId}{' '}
+                              <span className="font-mono-tabular text-[#686D76]">({m?.memberCode})</span>
+                            </Link>
+                            {visitIdentity && (
+                              <>
+                                <MembershipTierBadge tierCode={visitIdentity.effectiveTier?.code} locale={locale} />
+                                <MembershipStandingBadge
+                                  standing={visitIdentity.standing}
+                                  daysRemaining={visitIdentity.daysRemaining}
+                                  locale={locale}
+                                />
+                              </>
+                            )}
+                          </div>
                           <p className="font-mono-tabular text-[11px] text-[#686D76]">
                             In: {formatDisplayDateTime(v.checkedInAt, locale)} · {v.method}
                           </p>
@@ -317,20 +462,20 @@ export const ReceptionCheckInPage: React.FC = () => {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <select
-                          aria-label="Zone selection"
+                        <SelectField
+                          ariaLabel={locale === 'vi' ? 'Chọn phân khu vào tập' : 'Zone selection'}
                           value={chosenAreaId}
-                          onChange={(e) =>
-                            setZoneSelections((prev) => ({ ...prev, [v.id]: e.target.value }))
+                          onChange={(val) =>
+                            setZoneSelections((prev) => ({ ...prev, [v.id]: val }))
                           }
-                          className="h-8 px-2 rounded-[8px] border border-[#D8DBE2] bg-white text-[11px]"
-                        >
-                          {db.areas.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {locale === 'vi' ? a.nameVi : a.nameEn}
-                            </option>
-                          ))}
-                        </select>
+                          className="w-52"
+                          triggerClassName="h-9 text-xs"
+                          options={db.areas.map((a) => ({
+                            value: a.id,
+                            label: locale === 'vi' ? a.nameVi : a.nameEn,
+                            badge: a.code,
+                          }))}
+                        />
                         <Button
                           size="sm"
                           variant="carbon"
@@ -373,6 +518,11 @@ export const ReceptionCheckInPage: React.FC = () => {
                               <span>{locale === 'vi' ? area?.nameVi ?? za.areaId : area?.nameEn ?? za.areaId}</span>
                               <button
                                 type="button"
+                                aria-label={
+                                  locale === 'vi'
+                                    ? `Ghi nhận rời khỏi khu ${area?.nameVi ?? za.areaId}`
+                                    : `Record exit from ${area?.nameEn ?? za.areaId}`
+                                }
                                 onClick={() => {
                                   try {
                                     serviceGateway.exitZone(account, za.id);
@@ -384,7 +534,7 @@ export const ReceptionCheckInPage: React.FC = () => {
                                     });
                                   }
                                 }}
-                                className="font-bold text-[#B42318] hover:underline cursor-pointer"
+                                className="inline-flex items-center justify-center min-w-[22px] min-h-[22px] rounded-full font-bold text-[#B42318] hover:bg-[#B42318]/10 cursor-pointer"
                               >
                                 ×
                               </button>
@@ -422,7 +572,12 @@ export const ReceptionMembersPage: React.FC = () => {
   const matches = useMemo(() => {
     const query = q.trim().toLowerCase();
     return db.members.filter((m) => {
-      if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
+      if (statusFilter === 'FROZEN') {
+        const hasFrozenContract = db.memberships.some((ms) => ms.memberId === m.id && ms.status === 'FROZEN');
+        if (!hasFrozenContract) return false;
+      } else if (statusFilter !== 'ALL' && m.status !== statusFilter) {
+        return false;
+      }
       if (!query) return true;
       return (
         m.fullName.toLowerCase().includes(query) ||
@@ -431,7 +586,7 @@ export const ReceptionMembersPage: React.FC = () => {
         m.qrToken.toLowerCase().includes(query)
       );
     });
-  }, [db.members, q, statusFilter]);
+  }, [db.members, db.memberships, q, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -608,7 +763,7 @@ export const ReceptionSalesPage: React.FC = () => {
         </div>
         <div className="lg:col-span-4">
           <Input
-            label={locale === 'vi' ? 'Ngày bắt đầu hiệu lực (tùy chọn — DEMO-02)' : 'Effective Start Date (Optional)'}
+            label={locale === 'vi' ? 'Ngày bắt đầu hiệu lực (tùy chọn)' : 'Effective Start Date (Optional)'}
             type="date"
             value={customStartDate}
             onChange={(e) => setCustomStartDate(e.target.value)}
@@ -655,57 +810,122 @@ export const ReceptionBookingsPage: React.FC = () => {
     ? sessionId
     : upcoming[0]?.id ?? '';
 
+  const selectedMember = db.members.find((m) => m.id === memberId);
+  const selectedMemberIdentity = useMemo(
+    () => (selectedMember ? evaluateMemberIdentity(db, selectedMember.id) : null),
+    [db, selectedMember],
+  );
+  const memberUpcomingBookings = useMemo(() => {
+    if (!selectedMember) return [];
+    const nowMs = parseMs(db.demoClockIso);
+    return db.bookings
+      .filter((b) => b.memberId === selectedMember.id && b.status === 'CONFIRMED')
+      .map((b) => ({ booking: b, session: db.sessions.find((s) => s.id === b.sessionId) }))
+      .filter((x) => x.session && parseMs(x.session.startTime) >= nowMs)
+      .sort((a, b) => parseMs(a.session!.startTime) - parseMs(b.session!.startTime));
+  }, [db.bookings, db.sessions, db.demoClockIso, selectedMember]);
+
   return (
-    <div className="max-w-2xl space-y-5">
-      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-        {locale === 'vi' ? 'Đặt hộ lịch tập cho Hội viên' : 'Assisted Member Booking'}
-      </h1>
-      <Surface className="p-6 space-y-4">
-        {errMsg && <ErrorState message={errMsg} />}
-        <SearchableMemberPicker selectedMemberId={memberId} onSelect={setMemberId} />
+    <div className="space-y-6">
+      <PageHeader
+        overline="FRONT DESK ASSISTED BOOKING"
+        title={locale === 'vi' ? 'Đặt hộ lịch tập cho Hội viên' : 'Assisted Member Booking'}
+        subtitle={
+          locale === 'vi'
+            ? 'Kiểm tra hạng thẻ, quyền lợi gói và lịch tập sắp tới của hội viên trước khi xác nhận giữ chỗ.'
+            : 'Verify live membership standing, entitlements, and upcoming schedule before reserving.'
+        }
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <Surface className="lg:col-span-6 p-6 space-y-4">
+          {errMsg && <ErrorState message={errMsg} />}
+          <SearchableMemberPicker selectedMemberId={memberId} onSelect={setMemberId} />
 
-        <div className="space-y-2 pt-2 border-t border-[#E9EAEE]">
-          <SearchField
-            value={sessionSearch}
-            onChange={setSessionSearch}
-            placeholder={locale === 'vi' ? 'Lọc buổi tập theo tên...' : 'Filter classes by name...'}
-          />
-          <SelectField
-            label={locale === 'vi' ? `Buổi tập (${upcoming.length} khả dụng)` : `Session (${upcoming.length} upcoming)`}
-            value={resolvedSessionId}
-            onChange={setSessionId}
-            searchable
-            options={upcoming.slice(0, 80).map((s) => ({
-              value: s.id,
-              label: `${locale === 'vi' ? s.titleVi : s.titleEn} · ${formatDisplayDateTime(s.startTime, locale)}`,
-              badge: s.disciplineId.replace('disc_', '').toUpperCase(),
-            }))}
-          />
+          <div className="space-y-2 pt-2 border-t border-[#E9EAEE]">
+            <SearchField
+              value={sessionSearch}
+              onChange={setSessionSearch}
+              placeholder={locale === 'vi' ? 'Lọc buổi tập theo tên...' : 'Filter classes by name...'}
+            />
+            <SelectField
+              label={locale === 'vi' ? `Buổi tập (${upcoming.length} khả dụng)` : `Session (${upcoming.length} upcoming)`}
+              value={resolvedSessionId}
+              onChange={setSessionId}
+              searchable
+              options={upcoming.slice(0, 80).map((s) => ({
+                value: s.id,
+                label: `${locale === 'vi' ? s.titleVi : s.titleEn} · ${formatDisplayDateTime(s.startTime, locale)}`,
+                badge: s.disciplineId.replace('disc_', '').toUpperCase(),
+              }))}
+            />
+          </div>
+
+          <Button
+            variant="solar"
+            className="w-full"
+            disabled={!resolvedSessionId}
+            onClick={() => {
+              setErrMsg(null);
+              try {
+                serviceGateway.createBooking(account, { memberId, sessionId: resolvedSessionId });
+                soundEngine.play('booking.confirmed');
+                pushToast({
+                  kind: 'success',
+                  silent: true,
+                  title: locale === 'vi' ? 'Đã đặt chỗ hộ hội viên' : 'Assisted booking confirmed',
+                });
+              } catch (err) {
+                soundEngine.play('action.error');
+                setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+              }
+            }}
+          >
+            {locale === 'vi' ? 'Đặt chỗ ngay' : 'Reserve Spot'}
+          </Button>
+        </Surface>
+
+        <div className="lg:col-span-6 space-y-4">
+          {selectedMember && selectedMemberIdentity && (
+            <MembershipStandingPanel
+              memberName={selectedMember.fullName}
+              memberCode={selectedMember.memberCode}
+              joinedAt={selectedMember.joinedAt}
+              identity={selectedMemberIdentity}
+              locale={locale}
+              compact
+            />
+          )}
+          <Surface className="p-5 space-y-3">
+            <h2 className="font-display font-bold text-sm text-[#17181C]">
+              {locale === 'vi'
+                ? `Lịch đã đặt sắp tới (${memberUpcomingBookings.length})`
+                : `Upcoming Confirmed Bookings (${memberUpcomingBookings.length})`}
+            </h2>
+            {memberUpcomingBookings.length === 0 ? (
+              <EmptyState
+                title={locale === 'vi' ? 'Hội viên chưa có lịch đặt sắp tới' : 'No upcoming bookings for this member'}
+              />
+            ) : (
+              <div className="divide-y divide-[#E9EAEE]">
+                {memberUpcomingBookings.slice(0, 6).map(({ booking, session }) => (
+                  <div key={booking.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#17181C] truncate">
+                        {locale === 'vi' ? session!.titleVi : session!.titleEn}
+                      </p>
+                      <p className="font-mono-tabular text-[#565B64]">
+                        {formatDisplayDateTime(session!.startTime, locale)}
+                        {booking.allocatedEquipmentId ? ` · ${booking.allocatedEquipmentId.toUpperCase()}` : ''}
+                      </p>
+                    </div>
+                    <StatusBadge status={booking.status} locale={locale} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </Surface>
         </div>
-
-        <Button
-          variant="solar"
-          className="w-full"
-          disabled={!resolvedSessionId}
-          onClick={() => {
-            setErrMsg(null);
-            try {
-              serviceGateway.createBooking(account, { memberId, sessionId: resolvedSessionId });
-              soundEngine.play('booking.confirmed');
-              pushToast({
-                kind: 'success',
-                silent: true,
-                title: locale === 'vi' ? 'Đã đặt chỗ hộ hội viên' : 'Assisted booking confirmed',
-              });
-            } catch (err) {
-              soundEngine.play('action.error');
-              setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
-            }
-          }}
-        >
-          {locale === 'vi' ? 'Đặt chỗ ngay' : 'Reserve Spot'}
-        </Button>
-      </Surface>
+      </div>
     </div>
   );
 };

@@ -1,14 +1,28 @@
 # KINETIQ — Continuation Checkpoint & Session Status
 
+- **Project:** KINETIQ — Multi-Sport Management System (Solar Velocity Edition)
 - **Author & Developer:** Nguyen Trong Tuan (Nguyễn Trọng Tuấn) · [github.com/Shuuma4869](https://github.com/Shuuma4869)
-- **Branch:** `nguyen-trong-tuan/frontend-demo`
-- **Previous Baseline:** `b712cd1227cffb938bee0aef565258513ee8956e`
-- **Status:** **`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`** (Not frozen; open for manual Owner UAT feedback and iterative improvements)
-- **Completed Phase 4 Work Packages (`nguyen-trong-tuan/frontend-demo`):**
-  1. **Domain & Business Hardening:** Fixed `enterZone` `bookingId` arrival/closure/hours bypass & single-zone live occupancy; enforced active catalog rules across purchases, trials, sessions & PT; added explicit CRM trial slot scheduling + capacity validation; tightened idempotency keys (`startsAt`, `preferredMembershipId`, `reason`); added last-admin & role-profile protections; built `updateCenterSettings`, `previewCenterSettingsImpact`, `previewFacilityClosureImpact`, `createFacilityClosure`, and `deleteFacilityClosure`.
-  2. **Operational Governance & Clean Workspace Shell:** Created dedicated Manager `CenterSettingsPage` at `/management/settings` (separating DemoClock/`DEMO-01..24`/Snapshot solely under `/admin`); streamlined `WorkspaceLayout` header & consolidated density/audio sliders into a Preferences popover.
-  3. **Accessible Control Library & Layout Standardization:** Fixed `Select` wrapper width; implemented portal `SelectField`, `FilterBar`, `PageHeader`, and `ConfirmDialog` across public & internal workspaces.
-  4. **Commercial Hero System & Natural Copywriting:** Added `CommercialPhotoHero` / `MinimalPageHeader` with 3 new bespoke architectural photography assets (`timetableHero`, `trainersHero`, `plansHero`) and removed developer jargon from customer-facing copy.
-  5. **Spatial Facility Twin 3.0 & GLSL Shaders:** Modularized into `src/widgets/facility-viewer/spatial/` (`shaders.ts`, `CameraController.ts`, `geometryBuilders.ts`), fixed selection overwriting overlay metric color, unified 5-mode selector + single dynamic legend, and separated Public vs Staff inspector details.
-  6. **Motion 3.0, Audio Deduplication & Verification:** Wired `AnimatePresence` transitions across dialogs/drawers/dropdowns/toasts, prevented duplicate toast+handler sound triggers, documented [`ACTION_INTEGRITY_MATRIX.md`](./ACTION_INTEGRITY_MATRIX.md) & [`PHASE_4_REFINEMENT_REPORT.md`](./PHASE_4_REFINEMENT_REPORT.md), verified **7 Vitest files / 74 tests** and **29 interactive headless Chromium CDP assertions (`390..2560px`)** with `0` console/page/network errors. See `docs/screenshots/phase-4/after/`.
-- **Next Recommended Action After Owner Manual UAT:** Collect owner feedback entries in `docs/UAT_CHECKLIST.md` & `docs/PRODUCT_IMPROVEMENT_BACKLOG.md` before scheduling any further frontend refinements or backend Stage 4 handoff.
+- **Current Phase:** Phase 8 — Precision, Prestige & Operational Integrity (`S0`–`S12`)
+- **Working Branch:** `nguyen-trong-tuan/frontend-demo`
+- **Development Status:** **`ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`**
+
+- **Reference Baseline (Start of Phase 8):** `d9a92d0999b5051af62755237eb2ae5d34aa6680`
+- **Current Workstream:** Phase 8 Stages `S0–S12` Completed & Verified (`R7-01..R7-24`)
+
+- **Completed Phase 8 Upgrades:**
+  - **Domain & Application Hardening (`R7-01`..`R7-11`):** Unified resource allocator (`src/domains/scheduling/allocation.ts`) spanning bookings, active holds, trial appointments, guest passes, and maintenance; half-open `[start, end)` point-in-time closure helper `isPointInHalfOpenInterval`; full `FACILITY_VISIT` vs `SESSION_PASS` Guest Pass lifecycle (`RESERVED -> ARRIVED -> COMPLETED | NO_SHOW | CANCELLED | EXPIRED`) w/ waitlist promotion and maintenance/closure propagation; `guestPassesCount` parity in `computeEffectiveSessionCapacity` & `spatialAnalytics.ts`; `linkedAccount.status` check inside `evaluateBookingEligibility`; terminal `REVOKED` guard + idempotency on `manageMemberCardCmd`; clean `TierAssignment.effectiveUntil` closing; distinct-plan + `>= ELITE` threshold for `APEX` portfolio tier; immutable `AppliedDiscountSnapshot` persisted on `Order`, `Invoice` & `BenefitUsageRecord`; actionable `TierServiceRequest` lifecycle.
+  - **Unblocked Blender 5.3.0 & `GLTFLoader` Spatial Pipeline (`R7-12`, `R7-13`, `R7-20`):** Exported canonical meter coordinates (`scripts/blender/export-canonical.ts`), generated `scripts/blender/kinetiq_dollhouse_master.blend`, `7` `.glb` assets under `public/assets/spatial/glb/`, and `3` Cycles reference renders (`docs/screenshots/phase-8/blender-renders/`). Integrated `THREE.GLTFLoader` caching (`gltfLoaderCache.ts`) + procedural fallback in `ThreeFacilityScene.tsx` (`gltfHydrated=true`, `82,534` triangles) with dynamic mobile FOV and sticky header scroll clearance (`#facility-spatial-viewer`).
+  - **3D Metal Cards, Coverflow Parity, Cross-Role UX & Copy (`R7-14`..`R7-19`):** Synchronized `MembershipCoverflow` 1:1 with `CardStudio360` surfaces (`renderCardFaceDataUrl`), fixed `absolute` stacking & removed overlapping badges, refined precision 6-pad chip & clean back-plate copy, eliminated customer-facing technical strings (`SPECIMEN`, `GLSL`, `DemoClock`, `ART_`), exposed Reception/Trainer Guest Pass class roster + attendance UI, Member Guest Pass cancel + `TierServiceRequest` controls, and aligned Schedule `FilterBar` on a single unclipped row at 1440px.
+  - **Full `N10-KINETIQ-FRS` Traceability & UML Models (`R7-23`):** Traced all `285` FRs (`FR-1.1..18.16`), `BR-01..32`, `AC-01..18`, and `DEC-01..08`, registered Phase 7/8 additions (`CR-P8-01..05`) with `Chờ xử lý / Pending`, and authored `docs/architecture/PHASE_8_UML_MODELS.md`.
+
+- **Actual Observed Verification Results (Post-Final Edit):**
+  - `npm run typecheck`: PASS (`0` errors)
+  - `npm run lint`: PASS (`0` errors, `0` warnings)
+  - `npm run test`: PASS (`11/11` files · `104/104` tests)
+  - `npm run build`: PASS (`835ms`, `2,849` modules)
+  - `npm run test:browser`: PASS (`60/60` assertions, `0` console/page/network errors, `54` PNGs in `docs/screenshots/phase-8/after/`, Blender `gltfHydrated=true`)
+
+- **Next Exact Task:**
+  - Await manual Owner UAT from Nguyen Trong Tuan (`docs/UAT_CHECKLIST.md`) and Group 10 confirmation on `DEC-01..08` / `CR-P8-01..05`.
+
+- **Owner UAT Status:** `PENDING OWNER UAT`

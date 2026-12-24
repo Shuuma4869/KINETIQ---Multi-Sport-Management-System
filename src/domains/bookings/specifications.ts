@@ -1,7 +1,16 @@
+import { evaluateMemberIdentity } from '../membership/tierDomain';
+import { findClosureCoveringPoint } from '../scheduling/allocation';
 import { computeEffectiveSessionCapacity } from '../scheduling/conflicts';
 import { KinetiqBusinessError } from '../shared/errors';
-import { formatVnIso, intervalsOverlap, isWithinAccessWindow, parseMs } from '../shared/time';
 import {
+  addMinutesIso,
+  formatVnIso,
+  intervalsOverlap,
+  isWithinAccessWindow,
+  parseMs,
+} from '../shared/time';
+import {
+  Booking,
   BusinessErrorCode,
   ClassSession,
   CreditBucket,
@@ -30,9 +39,31 @@ export interface FacilityAccessEvaluation {
   selectedBucket?: CreditBucket;
 }
 
+export interface UnifiedArrivalEvaluation {
+  allowed: boolean;
+  arrivalWindowMinutes: number;
+  matchedBooking?: Booking;
+  matchedSession?: ClassSession;
+  membershipIdUsed?: string;
+  reasons: Array<{ code: BusinessErrorCode; messageVi: string; messageEn: string }>;
+}
+
+/**
+ * Independent class arrival window policy from CenterSettings (R6-B01),
+ * shared across explicit booking arrival and auto-matched zone entry.
+ */
+export function getClassArrivalWindowMinutes(state: KinetiqDatabaseState): number {
+  const explicit = state.settings.classArrivalOpenBeforeMinutes;
+  if (Number.isInteger(explicit) && explicit >= 0) {
+    return explicit;
+  }
+  return 45;
+}
+
 /**
  * Evaluates facility/zone OPEN_ACCESS eligibility at check-in or zone entry time,
- * respecting member status, opening hours, zone closure, accessWindow (e.g. Off-Peak), and discipline.
+ * respecting member/account status, opening hours, BOTH global & zone closures,
+ * accessWindow (e.g. Off-Peak), and discipline.
  */
 export function evaluateFacilityAccessEligibility(
   state: KinetiqDatabaseState,
@@ -44,7 +75,8 @@ export function evaluateFacilityAccessEligibility(
   if (!member) {
     throw new KinetiqBusinessError('NOT_FOUND');
   }
-  if (member.status !== 'ACTIVE') {
+  const linkedAccount = state.accounts.find((a) => a.memberId === member.id);
+  if (member.status !== 'ACTIVE' || (linkedAccount && linkedAccount.status !== 'ACTIVE')) {
     reasons.push({
       code: 'PERMISSION_DENIED',
       messageVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng.',
@@ -68,15 +100,24 @@ export function evaluateFacilityAccessEligibility(
   }
 
   const area = options?.areaId ? state.areas.find((a) => a.id === options.areaId) : undefined;
+  const globalClosure = findClosureCoveringPoint(state, atIso);
+  if (globalClosure) {
+    reasons.push({
+      code: 'RESOURCE_UNAVAILABLE',
+      messageVi: `Toàn trung tâm hiện đang đóng cửa: ${globalClosure.titleVi}.`,
+      messageEn: `Facility is currently closed: ${globalClosure.titleEn}.`,
+    });
+  }
+
   if (area) {
-    const closed = state.closures.find(
-      (c) => (!c.areaId || c.areaId === area.id) && intervalsOverlap(atIso, accessEndIso, c.startTime, c.endTime),
+    const zoneClosure = state.closures.find(
+      (c) => c.areaId === area.id && findClosureCoveringPoint(state, atIso, area.id)?.id === c.id,
     );
-    if (closed) {
+    if (zoneClosure) {
       reasons.push({
         code: 'RESOURCE_UNAVAILABLE',
-        messageVi: `Khu vực ${area.nameVi} hiện đang đóng cửa: ${closed.titleVi}.`,
-        messageEn: `Area ${area.nameEn} is currently closed: ${closed.titleEn}.`,
+        messageVi: `Khu vực ${area.nameVi} hiện đang đóng cửa: ${zoneClosure.titleVi}.`,
+        messageEn: `Area ${area.nameEn} is currently closed: ${zoneClosure.titleEn}.`,
       });
     }
   }
@@ -172,11 +213,12 @@ export function evaluateBookingEligibility(
     throw new KinetiqBusinessError('NOT_FOUND');
   }
 
-  if (member.status !== 'ACTIVE') {
+  const linkedAccount = state.accounts.find((a) => a.memberId === member.id);
+  if (member.status !== 'ACTIVE' || (linkedAccount && linkedAccount.status !== 'ACTIVE')) {
     reasons.push({
       code: 'PERMISSION_DENIED',
       messageVi: 'Tài khoản hội viên hiện không ở trạng thái hoạt động.',
-      messageEn: 'Member account is not active.',
+      messageEn: 'Member account is suspended or inactive.',
     });
   }
 
@@ -188,7 +230,7 @@ export function evaluateBookingEligibility(
     });
   }
 
-  // Booking window validation (cannot book past sessions)
+  // Booking window & facility closure validation
   const nowMs = parseMs(state.demoClockIso);
   const sessionStartMs = parseMs(session.startTime);
   if (sessionStartMs <= nowMs) {
@@ -196,6 +238,19 @@ export function evaluateBookingEligibility(
       code: 'VALIDATION_ERROR',
       messageVi: 'Buổi tập đã bắt đầu hoặc đã kết thúc.',
       messageEn: 'Session has already started or completed.',
+    });
+  }
+
+  const overlappingClosure = state.closures.find(
+    (c) =>
+      (!c.areaId || c.areaId === session.areaId) &&
+      intervalsOverlap(session.startTime, session.endTime, c.startTime, c.endTime),
+  );
+  if (overlappingClosure) {
+    reasons.push({
+      code: 'RESOURCE_UNAVAILABLE',
+      messageVi: `Trung tâm hoặc khu vực đóng cửa trong khung giờ lớp: ${overlappingClosure.titleVi}.`,
+      messageEn: `Facility or zone is closed during this session: ${overlappingClosure.titleEn}.`,
     });
   }
 
@@ -278,6 +333,8 @@ export function evaluateBookingEligibility(
     let blockedByAccessWindow: { start: string; end: string } | null = null;
     let blockedByAdvanceDays: number | null = null;
 
+    const tierAdvanceDays = evaluateMemberIdentity(state, memberId).bookingAdvanceDays;
+
     for (const ms of validAtSessionTime) {
       const buckets = state.creditBuckets.filter((b) => b.membershipId === ms.id);
       for (const b of buckets) {
@@ -292,9 +349,13 @@ export function evaluateBookingEligibility(
           continue;
         }
 
-        const advanceLimitMs = nowMs + (ms.policySnapshot.bookingAdvanceDays ?? 14) * 86_400_000;
+        const effectiveAdvanceDays = Math.max(
+          ms.policySnapshot.bookingAdvanceDays ?? 7,
+          tierAdvanceDays,
+        );
+        const advanceLimitMs = nowMs + effectiveAdvanceDays * 86_400_000;
         if (sessionStartMs > advanceLimitMs) {
-          blockedByAdvanceDays = ms.policySnapshot.bookingAdvanceDays ?? 14;
+          blockedByAdvanceDays = effectiveAdvanceDays;
           continue;
         }
 
@@ -370,7 +431,10 @@ export function evaluateBookingEligibility(
                   : 'Selected membership is outside permitted hours.',
               });
             } else {
-              const advDays = explicitMs.policySnapshot.bookingAdvanceDays ?? 14;
+              const advDays = Math.max(
+                explicitMs.policySnapshot.bookingAdvanceDays ?? 7,
+                tierAdvanceDays,
+              );
               if (sessionStartMs > nowMs + advDays * 86_400_000) {
                 reasons.push({
                   code: 'VALIDATION_ERROR',
@@ -467,5 +531,153 @@ export function evaluateBookingEligibility(
     remainingSpots: capacity.remainingSpots,
     canJoinWaitlist,
     activeOfferId: activeOffer?.id,
+  };
+}
+
+/**
+ * Unified Access & Arrival Eligibility Engine shared by checkInMember and enterZone.
+ * Prevents bookingId bypass of closures/hours/member suspension and enforces one uniform
+ * class arrival window across both explicit bookingId and auto-matched zone entry.
+ */
+export function evaluateClassArrivalEligibility(
+  state: KinetiqDatabaseState,
+  input: { memberId: string; areaId?: string; bookingId?: string; atIso?: string },
+): UnifiedArrivalEvaluation {
+  const arrivalWindowMinutes = getClassArrivalWindowMinutes(state);
+  const atIso = input.atIso ?? state.demoClockIso;
+  const nowMs = parseMs(atIso);
+  const reasons: UnifiedArrivalEvaluation['reasons'] = [];
+
+  const member = state.members.find((m) => m.id === input.memberId);
+  const linkedAccount = member ? state.accounts.find((a) => a.memberId === member.id) : undefined;
+  if (!member || member.status !== 'ACTIVE' || (linkedAccount && linkedAccount.status !== 'ACTIVE')) {
+    reasons.push({
+      code: 'PERMISSION_DENIED',
+      messageVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng.',
+      messageEn: 'Member account is inactive or suspended.',
+    });
+    return { allowed: false, arrivalWindowMinutes, reasons };
+  }
+
+  const accessEndIso = formatVnIso(nowMs + 1000);
+  if (
+    !isWithinAccessWindow(atIso, accessEndIso, {
+      allowedStartHm: state.settings.openHour,
+      allowedEndHm: state.settings.closeHour,
+    })
+  ) {
+    reasons.push({
+      code: 'RESOURCE_UNAVAILABLE',
+      messageVi: `Trung tâm chỉ mở cửa từ ${state.settings.openHour} đến ${state.settings.closeHour}.`,
+      messageEn: `Facility operating hours are ${state.settings.openHour}–${state.settings.closeHour}.`,
+    });
+    return { allowed: false, arrivalWindowMinutes, reasons };
+  }
+
+  const closure = findClosureCoveringPoint(state, atIso, input.areaId);
+  if (closure) {
+    reasons.push({
+      code: 'RESOURCE_UNAVAILABLE',
+      messageVi: `Khu vực hoặc toàn trung tâm đang đóng cửa: ${closure.titleVi}.`,
+      messageEn: `Facility or zone is currently closed: ${closure.titleEn}.`,
+    });
+    return { allowed: false, arrivalWindowMinutes, reasons };
+  }
+
+  const area = input.areaId ? state.areas.find((a) => a.id === input.areaId) : undefined;
+  const openAccessEval = evaluateFacilityAccessEligibility(state, member.id, {
+    areaId: input.areaId,
+    atIso,
+  });
+
+  if (input.bookingId) {
+    const bk = state.bookings.find(
+      (b) => b.id === input.bookingId && b.memberId === member.id && b.status === 'CONFIRMED',
+    );
+    const ses = bk
+      ? state.sessions.find((s) => s.id === bk.sessionId && (!input.areaId || s.areaId === input.areaId))
+      : undefined;
+    if (!bk || !ses || ses.status !== 'PUBLISHED') {
+      reasons.push({
+        code: 'DISCIPLINE_NOT_ALLOWED',
+        messageVi: area
+          ? `Đặt chỗ không hợp lệ cho phân khu ${area.nameVi}.`
+          : 'Đặt chỗ lớp học không hợp lệ hoặc không còn ở trạng thái xác nhận.',
+        messageEn: area
+          ? `Booking is not valid for zone ${area.nameEn}.`
+          : 'Class booking is invalid or no longer confirmed.',
+      });
+      return { allowed: false, arrivalWindowMinutes, reasons };
+    }
+    const sesClosure = findClosureCoveringPoint(state, atIso, ses.areaId);
+    if (sesClosure) {
+      reasons.push({
+        code: 'RESOURCE_UNAVAILABLE',
+        messageVi: `Khu vực lớp ${ses.titleVi} hiện đang đóng cửa: ${sesClosure.titleVi}.`,
+        messageEn: `Class zone is closed: ${sesClosure.titleEn}.`,
+      });
+      return { allowed: false, arrivalWindowMinutes, reasons };
+    }
+    const bkMs = state.memberships.find((m) => m.id === bk.membershipId);
+    if (!bkMs || bkMs.status !== 'ACTIVE' || parseMs(bkMs.startsAt) > nowMs || nowMs > parseMs(bkMs.endsAt)) {
+      reasons.push({
+        code: bkMs?.status === 'FROZEN' ? 'MEMBERSHIP_FROZEN' : 'MEMBERSHIP_EXPIRED',
+        messageVi: 'Gói hội viên gắn với đặt chỗ không còn hiệu lực để check-in.',
+        messageEn: 'Membership attached to this booking is not active at arrival time.',
+      });
+      return { allowed: false, arrivalWindowMinutes, reasons };
+    }
+    if (nowMs < parseMs(addMinutesIso(ses.startTime, -arrivalWindowMinutes)) || nowMs > parseMs(ses.endTime)) {
+      reasons.push({
+        code: 'VALIDATION_ERROR',
+        messageVi: `Đặt chỗ lớp ${ses.titleVi} chỉ mở xác nhận đến lớp trong ${arrivalWindowMinutes} phút trước giờ tập.`,
+        messageEn: `Class ${ses.titleEn} arrival window opens ${arrivalWindowMinutes} minutes before start.`,
+      });
+      return { allowed: false, arrivalWindowMinutes, reasons };
+    }
+    return {
+      allowed: true,
+      arrivalWindowMinutes,
+      matchedBooking: bk,
+      matchedSession: ses,
+      membershipIdUsed: bk.membershipId,
+      reasons: [],
+    };
+  }
+
+  if (openAccessEval.allowed && openAccessEval.selectedMembership) {
+    return {
+      allowed: true,
+      arrivalWindowMinutes,
+      membershipIdUsed: openAccessEval.selectedMembership.id,
+      reasons: [],
+    };
+  }
+
+  const autoMatchedBk = state.bookings.find((b) => {
+    if (b.memberId !== member.id || b.status !== 'CONFIRMED') return false;
+    const ses = state.sessions.find((s) => s.id === b.sessionId && (!input.areaId || s.areaId === input.areaId));
+    if (!ses || ses.status !== 'PUBLISHED') return false;
+    const ms = state.memberships.find((m) => m.id === b.membershipId);
+    if (!ms || ms.status !== 'ACTIVE' || parseMs(ms.startsAt) > nowMs || nowMs > parseMs(ms.endsAt)) return false;
+    return nowMs >= parseMs(addMinutesIso(ses.startTime, -arrivalWindowMinutes)) && nowMs <= parseMs(ses.endTime);
+  });
+
+  if (autoMatchedBk) {
+    const matchedSession = state.sessions.find((s) => s.id === autoMatchedBk.sessionId)!;
+    return {
+      allowed: true,
+      arrivalWindowMinutes,
+      matchedBooking: autoMatchedBk,
+      matchedSession,
+      membershipIdUsed: autoMatchedBk.membershipId,
+      reasons: [],
+    };
+  }
+
+  return {
+    allowed: false,
+    arrivalWindowMinutes,
+    reasons: openAccessEval.reasons,
   };
 }

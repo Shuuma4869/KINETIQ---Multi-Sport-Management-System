@@ -1,0 +1,56 @@
+name: Frontend Verification
+
+on:
+  push:
+    branches:
+      - nguyen-trong-tuan/frontend-demo
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Typecheck, Lint, Domain Tests, Build & Browser E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Clean install dependencies
+        run: npm ci
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run Vitest domain, adversarial & graphics suites
+        run: npm run test
+
+      - name: Build production frontend bundle
+        run: npm run build
+
+      - name: Run Headless Chromium Browser E2E, WebGL & Responsive Verification
+        env:
+          KINETIQ_PREVIEW_PORT: '4173'
+          KINETIQ_CDP_PORT: '9229'
+        run: |
+          CHROME_BIN=$(which google-chrome || which chromium-browser || which chromium)
+          echo "Using browser: $CHROME_BIN"
+          CHROME_PATH="$CHROME_BIN" npm run test:browser
+
+      - name: Upload Phase 9 Browser Verification Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kinetiq-phase9-browser-verification
+          path: |
+            docs/screenshots/phase-9/after/
+            docs/audit/phase-9-browser-metrics.json
+          retention-days: 14

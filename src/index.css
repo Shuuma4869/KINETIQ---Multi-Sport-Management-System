@@ -3,25 +3,27 @@
 :root {
   color-scheme: light;
 
-  --background: #F7F8FA;
+  --background: #F8F7F4;
   --surface: #FFFFFF;
-  --surface-secondary: #F0F1F3;
+  --surface-secondary: #F2F1ED;
   --surface-elevated: #FFFFFF;
 
   --brand-primary: #FFD43B;
   --brand-hover: #F5B700;
   --brand-pressed: #E9AE00;
   --brand-soft: #FFF7D6;
+  --brand-champagne: #F5EFE2;
+  --brand-gold: #C6A15B;
   --brand-foreground: #17181C;
 
   --text-primary: #17181C;
-  --text-secondary: #686D76;
-  --text-muted: #858A93;
+  --text-secondary: #565B64;
+  --text-muted: #5C616B;
 
   --carbon: #17181C;
   --graphite: #25272C;
-  --border: #E2E4E8;
-  --divider: #E9EAEE;
+  --border: #E5E3DD;
+  --divider: #ECEAE4;
 
   --success: #15803D;
   --success-soft: #E8F5EB;

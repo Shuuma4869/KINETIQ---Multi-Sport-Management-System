@@ -214,7 +214,7 @@ export const AdminAndDemoControlPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display font-bold text-base text-[#17181C]">
-              {locale === 'vi' ? 'Lưu trữ Trình duyệt & Quản lý Snapshot (AUD-34/35)' : 'Browser Persistence & Snapshot Recovery'}
+              {locale === 'vi' ? 'Lưu trữ Trình duyệt & Quản lý Snapshot' : 'Browser Persistence & Snapshot Recovery'}
             </h2>
             <p className="text-xs text-[#686D76]">
               Driver: <span className="font-mono-tabular font-bold text-[#17181C]">{driver}</span> · Status:{' '}

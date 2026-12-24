@@ -15,6 +15,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
+import {
+  evaluateMemberIdentity,
+  evaluatePurchaseBenefitDiscount,
+} from '../../domains/membership/tierDomain';
 import { formatDisplayDateTime, formatVnd, getVnDateKey } from '../../domains/shared/time';
 import {
   Invoice,
@@ -26,13 +30,19 @@ import {
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
-import { Button, ErrorState, Input, Select, StatusBadge, Surface, useToastStore } from '../../shared/ui/Primitives';
+import { SelectField } from '../../shared/ui/Controls';
+import {
+  MembershipStandingBadge,
+  MembershipTierBadge,
+} from '../../shared/ui/MembershipIdentityBadges';
+import { Button, ErrorState, Input, StatusBadge, Surface, useToastStore } from '../../shared/ui/Primitives';
 
 type GatewayTab = 'VIETQR' | 'CARD_VNPAY' | 'CASH_POS';
 
 interface CheckoutGatewayPanelProps {
   memberId: string;
   initialPlanId?: string;
+  initialOfferId?: string;
   startsAt?: string;
   posMode?: boolean;
   allowPlanSwitch?: boolean;
@@ -44,6 +54,7 @@ interface CheckoutGatewayPanelProps {
 export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
   memberId,
   initialPlanId,
+  initialOfferId,
   startsAt,
   posMode = false,
   allowPlanSwitch = true,
@@ -80,6 +91,9 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [termsAccepted, setTermsAccepted] = useState(true);
   const [gatewayTab, setGatewayTab] = useState<GatewayTab>(posMode ? 'CASH_POS' : 'VIETQR');
+  const [benefitSelection, setBenefitSelection] = useState<string>(
+    initialOfferId ? `OFFER:${initialOfferId}` : 'NONE',
+  );
 
   // Stable attempt identity (AUD-21): NEVER generate Date.now() on retries of the same attempt!
   const [orderToken, setOrderToken] = useState(
@@ -98,9 +112,41 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('123456');
 
+  const memberIdentity = useMemo(
+    () => (member ? evaluateMemberIdentity(db, member.id) : null),
+    [db, member],
+  );
+
+  const selectedOfferId = benefitSelection.startsWith('OFFER:')
+    ? benefitSelection.slice('OFFER:'.length)
+    : undefined;
+  const applyTierRenewalPrivilege = benefitSelection === 'TIER_RENEWAL';
+
+  const discountEval = useMemo(() => {
+    if (!member || !plan || !pv) {
+      return {
+        eligible: false,
+        explanationVi: '',
+        explanationEn: '',
+        originalAmountVnd: 0,
+        discountAmountVnd: 0,
+        finalAmountVnd: 0,
+      };
+    }
+    return evaluatePurchaseBenefitDiscount(db, {
+      memberId: member.id,
+      planId: plan.id,
+      basePriceVnd: pv.priceVnd,
+      offerId: selectedOfferId,
+      applyTierRenewalPrivilege,
+    });
+  }, [db, member, plan, pv, selectedOfferId, applyTierRenewalPrivilege]);
+
+  const finalPayableVnd = discountEval.eligible ? discountEval.finalAmountVnd : (pv?.priceVnd ?? 0);
+
   // POS Cash state
   const [cashTenderedOverride, setCashTenderedOverride] = useState<number | null>(null);
-  const cashTendered = cashTenderedOverride ?? (pv?.priceVnd ?? 0);
+  const cashTendered = cashTenderedOverride ?? finalPayableVnd;
   const setCashTendered = (val: number) => setCashTenderedOverride(val);
 
   // Outcome state
@@ -155,8 +201,8 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
     );
   }
 
-  const subtotalBeforeVat = Math.round(pv.priceVnd / 1.08);
-  const vatAmount = pv.priceVnd - subtotalBeforeVat;
+  const subtotalBeforeVat = Math.round(finalPayableVnd / 1.08);
+  const vatAmount = finalPayableVnd - subtotalBeforeVat;
   const countdownText = `${String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:${String(
     secondsLeft % 60,
   ).padStart(2, '0')}`;
@@ -193,6 +239,8 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
           planId: plan.id,
           paymentMethod: method,
           startsAt,
+          offerId: discountEval.eligible ? selectedOfferId : undefined,
+          applyTierRenewalPrivilege: discountEval.eligible ? applyTierRenewalPrivilege : false,
           idempotencyKey: stableAttemptKey,
         });
         soundEngine.play('payment.success');
@@ -223,7 +271,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
     }, 550);
   };
 
-  const changeDue = Math.max(0, cashTendered - pv.priceVnd);
+  const changeDue = Math.max(0, cashTendered - finalPayableVnd);
 
   return (
     <div className="space-y-5">
@@ -283,21 +331,19 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
             </div>
 
             {allowPlanSwitch && (
-              <Select
+              <SelectField
                 label={locale === 'vi' ? 'Đổi gói muốn thanh toán' : 'Change selected plan'}
                 value={plan.id}
-                onChange={(e) => setSelectedPlanId(e.target.value)}
-              >
-                {activePlans.map((p) => {
+                onChange={setSelectedPlanId}
+                options={activePlans.map((p) => {
                   const v = p.versions.find((x) => x.id === p.currentVersionId) ?? p.versions[0];
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {locale === 'vi' ? p.nameVi : p.nameEn} — {formatVnd(v.priceVnd)} ({v.durationDays}{' '}
-                      {locale === 'vi' ? 'ngày' : 'days'})
-                    </option>
-                  );
+                  return {
+                    value: p.id,
+                    label: `${locale === 'vi' ? p.nameVi : p.nameEn} — ${formatVnd(v.priceVnd)} (${v.durationDays} ${locale === 'vi' ? 'ngày' : 'days'})`,
+                    badge: p.code,
+                  };
                 })}
-              </Select>
+              />
             )}
 
             <div className="space-y-2.5">
@@ -373,15 +419,81 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
               <h3 className="font-display font-bold text-base text-[#17181C]">
                 {locale === 'vi' ? 'Tóm tắt thanh toán' : 'Order Summary'}
               </h3>
-              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E9EAEE] text-xs space-y-1">
+              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E9EAEE] text-xs space-y-1.5">
                 <p className="text-[#686D76]">{locale === 'vi' ? 'Hội viên thụ hưởng' : 'Beneficiary Member'}</p>
                 <p className="font-semibold text-[#17181C]">
                   {member.fullName} · <span className="font-mono-tabular">{member.memberCode}</span>
                 </p>
                 <p className="font-mono-tabular text-[11px] text-[#686D76]">{member.email} · {member.phone}</p>
+                {memberIdentity && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <MembershipTierBadge tierCode={memberIdentity.effectiveTier?.code} locale={locale} />
+                    <MembershipStandingBadge
+                      standing={memberIdentity.standing}
+                      daysRemaining={memberIdentity.daysRemaining}
+                      locale={locale}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Tier Privilege & Promotional Offer Selector */}
+              <div className="space-y-1.5">
+                <SelectField
+                  label={
+                    locale === 'vi'
+                      ? 'Đặc quyền hạng thẻ / Ưu đãi khuyến mãi'
+                      : 'Tier Privilege / Promotional Offer'
+                  }
+                  value={benefitSelection}
+                  onChange={setBenefitSelection}
+                  options={[
+                    {
+                      value: 'NONE',
+                      label: locale === 'vi' ? 'Không áp dụng ưu đãi' : 'Standard List Price',
+                    },
+                    ...(memberIdentity && memberIdentity.addonDiscountPercent > 0
+                      ? [
+                          {
+                            value: 'TIER_RENEWAL',
+                            label:
+                              locale === 'vi'
+                                ? `Đặc quyền hạng ${memberIdentity.effectiveTier?.code} (-${memberIdentity.addonDiscountPercent}%)`
+                                : `${memberIdentity.effectiveTier?.code} Tier Privilege (-${memberIdentity.addonDiscountPercent}%)`,
+                          },
+                        ]
+                      : []),
+                    ...(db.promotionalOffers ?? [])
+                      .filter((o) => o.status === 'ACTIVE')
+                      .map((o) => ({
+                        value: `OFFER:${o.id}`,
+                        label: `${o.code} — ${locale === 'vi' ? o.titleVi : o.titleEn}`,
+                      })),
+                  ]}
+                />
+                {benefitSelection !== 'NONE' && !discountEval.eligible && (
+                  <p className="text-[11px] text-[#B42318] font-medium">
+                    {locale === 'vi' ? discountEval.explanationVi : discountEval.explanationEn}
+                  </p>
+                )}
+                {benefitSelection !== 'NONE' && discountEval.eligible && discountEval.discountAmountVnd > 0 && (
+                  <p className="text-[11px] text-[#15803D] font-medium">
+                    {locale === 'vi' ? discountEval.explanationVi : discountEval.explanationEn}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2 text-xs pt-2">
+                <div className="flex justify-between">
+                  <span className="text-[#686D76]">{locale === 'vi' ? 'Giá niêm yết gói' : 'Original Plan Price'}</span>
+                  <span className="font-mono-tabular text-[#17181C]">{formatVnd(pv.priceVnd)}</span>
+                </div>
+                {discountEval.eligible && discountEval.discountAmountVnd > 0 && (
+                  <div className="flex justify-between text-[#15803D] font-semibold">
+                    <span>{locale === 'vi' ? 'Chiết khấu đặc quyền hạng' : 'Privilege Discount'}</span>
+                    <span className="font-mono-tabular">-{formatVnd(discountEval.discountAmountVnd)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-[#686D76]">{locale === 'vi' ? 'Giá trước thuế (ước tính)' : 'Subtotal (excl. VAT)'}</span>
                   <span className="font-mono-tabular text-[#17181C]">{formatVnd(subtotalBeforeVat)}</span>
@@ -391,7 +503,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                   <span className="font-mono-tabular text-[#17181C]">{formatVnd(vatAmount)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#686D76]">{locale === 'vi' ? 'Phí kích hoạt thẻ QR' : 'Digital QR issuance fee'}</span>
+                  <span className="text-[#686D76]">{locale === 'vi' ? 'Phí kích hoạt thẻ QR & 3D' : 'Card & QR issuance fee'}</span>
                   <span className="font-mono-tabular text-[#15803D] font-semibold">0 VND</span>
                 </div>
                 <div className="pt-3 border-t border-[#E9EAEE] flex items-baseline justify-between">
@@ -399,7 +511,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                     {locale === 'vi' ? 'Tổng thanh toán' : 'Total Due'}
                   </span>
                   <span className="font-mono-tabular text-2xl font-extrabold text-[#17181C]">
-                    {formatVnd(pv.priceVnd)}
+                    {formatVnd(finalPayableVnd)}
                   </span>
                 </div>
               </div>
@@ -585,7 +697,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                     </div>
                     <div className="flex justify-between gap-2">
                       <span className="text-[#686D76]">{locale === 'vi' ? 'Số tiền chính xác' : 'Exact Amount'}</span>
-                      <span className="font-mono-tabular font-bold text-[#17181C]">{formatVnd(pv.priceVnd)}</span>
+                      <span className="font-mono-tabular font-bold text-[#17181C]">{formatVnd(finalPayableVnd)}</span>
                     </div>
                     <div className="flex justify-between items-center gap-2 pt-1 border-t border-[#E9EAEE]">
                       <span className="text-[#686D76]">{locale === 'vi' ? 'Nội dung CK' : 'Transfer Memo'}</span>
@@ -720,7 +832,13 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                     </div>
                     <Button
                       variant="solar"
-                      disabled={processing}
+                      disabled={
+                        processing ||
+                        secondsLeft === 0 ||
+                        !cardNumber.trim() ||
+                        !cardExpiry.trim() ||
+                        !cardCvv.trim()
+                      }
                       onClick={() =>
                         executePayment(otpCode.trim() === '123456' ? 'ONLINE_DEMO_SUCCESS' : 'ONLINE_DEMO_FAIL')
                       }
@@ -731,13 +849,13 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                             ? 'Đang xử lý giao dịch...'
                             : 'Processing...'
                           : locale === 'vi'
-                            ? `Thanh toán ${formatVnd(pv.priceVnd)}`
-                            : `Authorize ${formatVnd(pv.priceVnd)}`}
+                            ? `Thanh toán ${formatVnd(finalPayableVnd)}`
+                            : `Authorize ${formatVnd(finalPayableVnd)}`}
                       </span>
                     </Button>
                     <Button
                       variant="outline"
-                      disabled={processing}
+                      disabled={processing || secondsLeft === 0}
                       onClick={() => executePayment('ONLINE_DEMO_FAIL')}
                     >
                       {locale === 'vi' ? 'Giả lập thẻ bị từ chối' : 'Simulate Card Decline'}
@@ -766,7 +884,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {[pv.priceVnd, 2000000, 3000000, 5000000].map((amt) => (
+                  {Array.from(new Set([finalPayableVnd, 2000000, 3000000, 5000000])).map((amt) => (
                     <Button
                       key={amt}
                       size="sm"
@@ -780,7 +898,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
 
                 <Button
                   variant="solar"
-                  disabled={processing || cashTendered < pv.priceVnd}
+                  disabled={processing || secondsLeft === 0 || cashTendered < finalPayableVnd}
                   onClick={() => executePayment('CASH')}
                 >
                   <Banknote className="w-4 h-4" />
@@ -827,7 +945,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
               <div className="flex justify-between pt-2 border-t border-[#E9EAEE]">
                 <span className="font-semibold">{locale === 'vi' ? 'Số tiền cần thu' : 'Amount Due'}</span>
                 <span className="font-mono-tabular text-base font-extrabold text-[#17181C]">
-                  {formatVnd(pv.priceVnd)}
+                  {formatVnd(finalPayableVnd)}
                 </span>
               </div>
             </div>

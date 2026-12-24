@@ -1,3 +1,4 @@
+import { ensureMembershipIdentityHydrated } from '../../domains/membership/tierDomain';
 import { isValidIso } from '../../domains/shared/time';
 import { KinetiqDatabaseState, PersistenceStatus } from '../../domains/shared/types';
 import { CURRENT_SCHEMA_VERSION, createSeedDatabase } from '../fixtures/seedData';
@@ -35,6 +36,7 @@ const REQUIRED_COLLECTION_KEYS: Array<keyof KinetiqDatabaseState> = [
   'scheduleSeries',
   'sessions',
   'bookings',
+  'trialAppointments',
   'bookingHolds',
   'waitlistEntries',
   'waitlistOffers',
@@ -48,6 +50,7 @@ const REQUIRED_COLLECTION_KEYS: Array<keyof KinetiqDatabaseState> = [
   'refunds',
   'notifications',
   'auditLogs',
+  'commandRecords',
 ];
 
 export function validateSnapshotState(candidate: unknown): {
@@ -67,6 +70,16 @@ export function validateSnapshotState(candidate: unknown): {
   }
   if (!s.settings || typeof s.settings.centerName !== 'string') {
     return { valid: false, reason: 'Missing center settings' };
+  }
+  // Forward-compatible Phase 5/6 collection & policy hydration on valid v1 snapshots
+  if (!Number.isInteger(s.settings.classArrivalOpenBeforeMinutes)) {
+    s.settings.classArrivalOpenBeforeMinutes = 45;
+  }
+  if (!Array.isArray(s.trialAppointments)) {
+    s.trialAppointments = [];
+  }
+  if (!Array.isArray(s.commandRecords)) {
+    s.commandRecords = [];
   }
   for (const key of REQUIRED_COLLECTION_KEYS) {
     if (!Array.isArray(s[key])) {
@@ -95,7 +108,10 @@ export function validateSnapshotState(candidate: unknown): {
       return { valid: false, reason: `Negative credit balance on bucket ${bkt.id}` };
     }
   }
-  return { valid: true, state: candidate as KinetiqDatabaseState };
+  return {
+    valid: true,
+    state: ensureMembershipIdentityHydrated(candidate as KinetiqDatabaseState),
+  };
 }
 
 export function isValidSnapshot(candidate: unknown): candidate is KinetiqDatabaseState {

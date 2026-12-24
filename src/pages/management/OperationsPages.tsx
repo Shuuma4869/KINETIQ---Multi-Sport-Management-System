@@ -28,7 +28,6 @@ import {
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   useToastStore,
@@ -46,6 +45,7 @@ export const ScheduleCalendarPage: React.FC = () => {
   const pushToast = useToastStore((s) => s.push);
 
   const [viewMode, setViewMode] = useState<'LIST' | 'WEEK'>('LIST');
+  const [timeHorizon, setTimeHorizon] = useState<'UPCOMING' | 'ALL'>('UPCOMING');
   const [discFilter, setDiscFilter] = useState('ALL');
   const [areaFilter, setAreaFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -114,8 +114,10 @@ export const ScheduleCalendarPage: React.FC = () => {
 
   const sessions = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const todayStartMs = parseMs(buildVnIso(getVnDateKey(db.demoClockIso), '00:00'));
     return db.sessions
       .filter((s) => {
+        if (timeHorizon === 'UPCOMING' && parseMs(s.endTime) < todayStartMs) return false;
         if (discFilter !== 'ALL' && s.disciplineId !== discFilter) return false;
         if (areaFilter !== 'ALL' && s.areaId !== areaFilter) return false;
         if (statusFilter !== 'ALL' && s.status !== statusFilter) return false;
@@ -129,7 +131,7 @@ export const ScheduleCalendarPage: React.FC = () => {
         );
       })
       .sort((a, b) => parseMs(a.startTime) - parseMs(b.startTime));
-  }, [db.sessions, db.trainers, discFilter, areaFilter, statusFilter, search]);
+  }, [db.sessions, db.trainers, db.demoClockIso, timeHorizon, discFilter, areaFilter, statusFilter, search]);
 
   const totalPages = Math.max(1, Math.ceil(sessions.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -193,12 +195,12 @@ export const ScheduleCalendarPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        overline="MULTI-RESOURCE SCHEDULING"
-        title={locale === 'vi' ? 'Lịch trình đa tài nguyên & Kiểm tra xung đột' : 'Multi-Resource Scheduling'}
+        overline={locale === 'vi' ? 'ĐIỀU PHỐI LỚP TẬP' : 'CLASS OPERATIONS'}
+        title={locale === 'vi' ? 'Lịch tập và điều phối lớp' : 'Class Scheduling & Coordination'}
         subtitle={
           locale === 'vi'
-            ? 'Kiểm tra đồng thời phòng tập, thời gian dọn phòng, bằng cấp & ca làm HLV và thiết bị khả dụng.'
-            : 'Conflict validation checks room capacity, cleaning buffers, trainer qualifications, shifts, and equipment.'
+            ? 'Kiểm soát sức chứa phòng, bằng cấp & ca làm HLV, thời gian vệ sinh và thiết bị khả dụng.'
+            : 'Coordinates studio capacity, trainer availability, turnaround buffers, and equipment status.'
         }
         actions={
           <>
@@ -217,39 +219,69 @@ export const ScheduleCalendarPage: React.FC = () => {
           (search.trim() ? 1 : 0) +
           (discFilter !== 'ALL' ? 1 : 0) +
           (areaFilter !== 'ALL' ? 1 : 0) +
-          (statusFilter !== 'ALL' ? 1 : 0)
+          (statusFilter !== 'ALL' ? 1 : 0) +
+          (timeHorizon !== 'UPCOMING' ? 1 : 0)
         }
         onResetFilters={() => {
           setSearch('');
           setDiscFilter('ALL');
           setAreaFilter('ALL');
           setStatusFilter('ALL');
+          setTimeHorizon('UPCOMING');
           setPage(1);
         }}
         resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
         resultText={
-          locale === 'vi' ? `${sessions.length} / ${db.sessions.length} buổi` : `${sessions.length} / ${db.sessions.length}`
+          locale === 'vi' ? `${sessions.length} buổi` : `${sessions.length} sessions`
         }
         rightSlot={
-          <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
-            <button
-              type="button"
-              onClick={() => setViewMode('LIST')}
-              className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
-                viewMode === 'LIST' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
-              }`}
-            >
-              {locale === 'vi' ? 'Danh sách / Agenda' : 'Agenda List'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('WEEK')}
-              className={`h-8 px-3 rounded-[7px] text-xs font-semibold cursor-pointer ${
-                viewMode === 'WEEK' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
-              }`}
-            >
-              {locale === 'vi' ? 'Lưới khu vực' : 'Zone Matrix'}
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeHorizon('UPCOMING');
+                  setPage(1);
+                }}
+                className={`h-8 px-2.5 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                  timeHorizon === 'UPCOMING' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+                }`}
+              >
+                {locale === 'vi' ? 'Hôm nay & Tới' : 'Upcoming'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeHorizon('ALL');
+                  setPage(1);
+                }}
+                className={`h-8 px-2.5 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                  timeHorizon === 'ALL' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+                }`}
+              >
+                {locale === 'vi' ? 'Lịch sử' : 'All History'}
+              </button>
+            </div>
+            <div className="inline-flex p-1 bg-[#F0F1F3] rounded-[10px]">
+              <button
+                type="button"
+                onClick={() => setViewMode('LIST')}
+                className={`h-8 px-2.5 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                  viewMode === 'LIST' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+                }`}
+              >
+                {locale === 'vi' ? 'Danh sách' : 'List'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('WEEK')}
+                className={`h-8 px-2.5 rounded-[7px] text-xs font-semibold cursor-pointer ${
+                  viewMode === 'WEEK' ? 'bg-white text-[#17181C]' : 'text-[#686D76]'
+                }`}
+              >
+                {locale === 'vi' ? 'Theo khu' : 'Zones'}
+              </button>
+            </div>
           </div>
         }
       >
@@ -259,8 +291,8 @@ export const ScheduleCalendarPage: React.FC = () => {
             setSearch(val);
             setPage(1);
           }}
-          placeholder={locale === 'vi' ? 'Tìm lớp, ID, HLV...' : 'Search session, ID, trainer...'}
-          className="w-full sm:w-44"
+          placeholder={locale === 'vi' ? 'Tìm lớp, HLV...' : 'Search session, coach...'}
+          className="w-full sm:w-36 xl:w-40"
         />
         <SelectField
           ariaLabel={locale === 'vi' ? 'Lọc theo bộ môn' : 'Filter by discipline'}
@@ -269,7 +301,7 @@ export const ScheduleCalendarPage: React.FC = () => {
             setDiscFilter(v);
             setPage(1);
           }}
-          className="w-full sm:w-40"
+          className="w-full sm:w-32 xl:w-36"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Mọi bộ môn' : 'All disciplines' },
             ...db.disciplines.map((d) => ({
@@ -285,9 +317,9 @@ export const ScheduleCalendarPage: React.FC = () => {
             setAreaFilter(v);
             setPage(1);
           }}
-          className="w-full sm:w-44"
+          className="w-full sm:w-32 xl:w-36"
           options={[
-            { value: 'ALL', label: locale === 'vi' ? 'Mọi khu vực' : 'All rooms/areas' },
+            { value: 'ALL', label: locale === 'vi' ? 'Mọi khu vực' : 'All areas' },
             ...db.areas.map((a) => ({
               value: a.id,
               label: locale === 'vi' ? a.nameVi : a.nameEn,
@@ -301,7 +333,7 @@ export const ScheduleCalendarPage: React.FC = () => {
             setStatusFilter(v);
             setPage(1);
           }}
-          className="w-full sm:w-40"
+          className="w-full sm:w-36 xl:w-44"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Mọi trạng thái' : 'All statuses' },
             { value: 'PUBLISHED', label: 'PUBLISHED' },
@@ -408,27 +440,33 @@ export const ScheduleCalendarPage: React.FC = () => {
       >
         <form onSubmit={handleCreateSession} className="space-y-4">
           {errMsg && <ErrorState message={errMsg} />}
-          <Select label={locale === 'vi' ? 'Dịch vụ' : 'Service'} value={srvId} onChange={(e) => setSrvId(e.target.value)}>
-            {db.services.map((s) => (
-              <option key={s.id} value={s.id}>
-                {locale === 'vi' ? s.nameVi : s.nameEn} ({s.durationMinutes}m)
-              </option>
-            ))}
-          </Select>
-          <Select label={locale === 'vi' ? 'Phòng / Khu vực' : 'Area / Room'} value={areaId} onChange={(e) => setAreaId(e.target.value)}>
-            {db.areas.map((a) => (
-              <option key={a.id} value={a.id}>
-                {locale === 'vi' ? a.nameVi : a.nameEn} (Cap {a.capacity})
-              </option>
-            ))}
-          </Select>
-          <Select label={locale === 'vi' ? 'Huấn luyện viên' : 'Trainer'} value={trainerId} onChange={(e) => setTrainerId(e.target.value)}>
-            {db.trainers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.fullName}
-              </option>
-            ))}
-          </Select>
+          <SelectField
+            label={locale === 'vi' ? 'Dịch vụ' : 'Service'}
+            value={srvId}
+            onChange={setSrvId}
+            options={db.services.map((s) => ({
+              value: s.id,
+              label: `${locale === 'vi' ? s.nameVi : s.nameEn} (${s.durationMinutes}m)`,
+            }))}
+          />
+          <SelectField
+            label={locale === 'vi' ? 'Phòng / Khu vực' : 'Area / Room'}
+            value={areaId}
+            onChange={setAreaId}
+            options={db.areas.map((a) => ({
+              value: a.id,
+              label: `${locale === 'vi' ? a.nameVi : a.nameEn} (Cap ${a.capacity})`,
+            }))}
+          />
+          <SelectField
+            label={locale === 'vi' ? 'Huấn luyện viên' : 'Trainer'}
+            value={trainerId}
+            onChange={setTrainerId}
+            options={db.trainers.map((t) => ({
+              value: t.id,
+              label: t.fullName,
+            }))}
+          />
           <div className="grid grid-cols-2 gap-3">
             <Input label={locale === 'vi' ? 'Ngày' : 'Date'} type="date" value={dateStr} onChange={(e) => setDateStr(e.target.value)} />
             <Input label={locale === 'vi' ? 'Giờ bắt đầu' : 'Start Time'} type="time" value={timeStr} onChange={(e) => setTimeStr(e.target.value)} />
@@ -476,27 +514,33 @@ export const ScheduleCalendarPage: React.FC = () => {
       >
         <form onSubmit={handleCreateSeries} className="space-y-4">
           {errMsg && <ErrorState message={errMsg} />}
-          <Select label={locale === 'vi' ? 'Dịch vụ' : 'Service'} value={srvId} onChange={(e) => setSrvId(e.target.value)}>
-            {db.services.map((s) => (
-              <option key={s.id} value={s.id}>
-                {locale === 'vi' ? s.nameVi : s.nameEn}
-              </option>
-            ))}
-          </Select>
-          <Select label={locale === 'vi' ? 'Phòng / Khu vực' : 'Area'} value={areaId} onChange={(e) => setAreaId(e.target.value)}>
-            {db.areas.map((a) => (
-              <option key={a.id} value={a.id}>
-                {locale === 'vi' ? a.nameVi : a.nameEn}
-              </option>
-            ))}
-          </Select>
-          <Select label={locale === 'vi' ? 'Huấn luyện viên' : 'Trainer'} value={trainerId} onChange={(e) => setTrainerId(e.target.value)}>
-            {db.trainers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.fullName}
-              </option>
-            ))}
-          </Select>
+          <SelectField
+            label={locale === 'vi' ? 'Dịch vụ' : 'Service'}
+            value={srvId}
+            onChange={setSrvId}
+            options={db.services.map((s) => ({
+              value: s.id,
+              label: locale === 'vi' ? s.nameVi : s.nameEn,
+            }))}
+          />
+          <SelectField
+            label={locale === 'vi' ? 'Phòng / Khu vực' : 'Area'}
+            value={areaId}
+            onChange={setAreaId}
+            options={db.areas.map((a) => ({
+              value: a.id,
+              label: locale === 'vi' ? a.nameVi : a.nameEn,
+            }))}
+          />
+          <SelectField
+            label={locale === 'vi' ? 'Huấn luyện viên' : 'Trainer'}
+            value={trainerId}
+            onChange={setTrainerId}
+            options={db.trainers.map((t) => ({
+              value: t.id,
+              label: t.fullName,
+            }))}
+          />
           <div className="space-y-1.5">
             <p className="text-xs font-semibold text-[#4C5057]">
               {locale === 'vi' ? 'Chọn các thứ trong tuần' : 'Recurring Weekdays'}
@@ -655,36 +699,32 @@ export const SessionDetailPage: React.FC = () => {
 
         <div className="pt-4 border-t border-[#E9EAEE] space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 items-end">
-            <Select
+            <SelectField
               label={locale === 'vi' ? 'Đổi HLV phụ trách' : 'Trainer'}
               value={newTrainerId}
-              onChange={(e) => {
-                setNewTrainerId(e.target.value);
+              onChange={(val) => {
+                setNewTrainerId(val);
                 setConfirmAffected(false);
               }}
-            >
-              {db.trainers
+              options={db.trainers
                 .filter((t) => t.qualifiedDisciplineIds.includes(session.disciplineId))
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.fullName}
-                  </option>
-                ))}
-            </Select>
-            <Select
+                .map((t) => ({
+                  value: t.id,
+                  label: t.fullName,
+                }))}
+            />
+            <SelectField
               label={locale === 'vi' ? 'Đổi Phòng / Khu' : 'Area'}
               value={newAreaId}
-              onChange={(e) => {
-                setNewAreaId(e.target.value);
+              onChange={(val) => {
+                setNewAreaId(val);
                 setConfirmAffected(false);
               }}
-            >
-              {db.areas.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {locale === 'vi' ? a.nameVi : a.nameEn}
-                </option>
-              ))}
-            </Select>
+              options={db.areas.map((a) => ({
+                value: a.id,
+                label: locale === 'vi' ? a.nameVi : a.nameEn,
+              }))}
+            />
             <Input
               label={locale === 'vi' ? 'Ngày bắt đầu' : 'Start Date'}
               type="date"
@@ -830,6 +870,11 @@ export const SessionDetailPage: React.FC = () => {
           <h2 className="font-bold text-sm text-[#17181C]">
             {locale === 'vi' ? 'Danh sách đặt chỗ' : 'Session Roster'} ({bookings.length})
           </h2>
+          {bookings.length === 0 ? (
+            <EmptyState
+              title={locale === 'vi' ? 'Chưa có học viên nào đặt lớp này' : 'No member bookings yet'}
+            />
+          ) : (
           <div className="divide-y divide-[#E9EAEE]">
             {bookings.map((bk) => {
               const m = db.members.find((mem) => mem.id === bk.memberId);
@@ -839,7 +884,7 @@ export const SessionDetailPage: React.FC = () => {
                     <Link to={`/management/members/${bk.memberId}`} className="font-semibold hover:underline">
                       {m?.fullName ?? bk.memberId}
                     </Link>
-                    <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                    <p className="font-mono-tabular text-[11px] text-[#565B64]">
                       {bk.allocatedEquipmentId ? `Station: ${bk.allocatedEquipmentId.toUpperCase()} · ` : ''}
                       {bk.attendanceStatus}
                     </p>
@@ -899,6 +944,42 @@ export const SessionDetailPage: React.FC = () => {
               );
             })}
           </div>
+          )}
+          {(() => {
+            const sesTrials = (db.trialAppointments ?? []).filter((t) => t.sessionId === session.id);
+            const sesGuests = (db.guestPasses ?? []).filter((gp) => gp.sessionId === session.id);
+            if (sesTrials.length === 0 && sesGuests.length === 0) return null;
+            return (
+              <div className="pt-3 mt-3 border-t border-[#E9EAEE] space-y-2 text-xs">
+                <p className="font-bold text-[#17181C]">
+                  {locale === 'vi'
+                    ? `Khách tập thử (${sesTrials.length}) & Guest Pass (${sesGuests.length})`
+                    : `Trial Visitors (${sesTrials.length}) & Guest Passes (${sesGuests.length})`}
+                </p>
+                {sesTrials.map((t) => {
+                  const lead = db.leads.find((l) => l.id === t.leadId);
+                  return (
+                    <div key={t.id} className="flex items-center justify-between gap-2 py-1 border-b border-[#F0F1F3]">
+                      <span>
+                        [TRIAL] {lead?.fullName ?? t.leadId}
+                        {t.allocatedEquipmentId ? ` · ${t.allocatedEquipmentId.toUpperCase()}` : ''}
+                      </span>
+                      <StatusBadge status={t.status} locale={locale} />
+                    </div>
+                  );
+                })}
+                {sesGuests.map((gp) => (
+                  <div key={gp.id} className="flex items-center justify-between gap-2 py-1 border-b border-[#F0F1F3]">
+                    <span>
+                      [GUEST] {gp.guestFullName} ({gp.passCode})
+                      {gp.allocatedEquipmentId ? ` · ${gp.allocatedEquipmentId.toUpperCase()}` : ''}
+                    </span>
+                    <StatusBadge status={gp.status} locale={locale} />
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </Surface>
 
         <Surface className="lg:col-span-5 p-5 space-y-3">
@@ -1283,19 +1364,21 @@ export const EquipmentManagementPage: React.FC = () => {
             placeholder={locale === 'vi' ? 'Tìm mã máy, tên...' : 'Search code, name...'}
             className="w-52"
           />
-          <Select
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Lọc trạng thái thiết bị' : 'Filter equipment status'}
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onChange={(v) => {
+              setStatusFilter(v);
               setPage(1);
             }}
-            className="w-44"
-          >
-            <option value="ALL">ALL</option>
-            <option value="OPERATIONAL">OPERATIONAL</option>
-            <option value="UNDER_MAINTENANCE">UNDER_MAINTENANCE</option>
-            <option value="OUT_OF_SERVICE">OUT_OF_SERVICE</option>
-          </Select>
+            className="w-48"
+            options={[
+              { value: 'ALL', label: 'ALL' },
+              { value: 'OPERATIONAL', label: 'OPERATIONAL' },
+              { value: 'UNDER_MAINTENANCE', label: 'UNDER_MAINTENANCE' },
+              { value: 'OUT_OF_SERVICE', label: 'OUT_OF_SERVICE' },
+            ]}
+          />
         </div>
       </div>
 
@@ -1412,18 +1495,24 @@ export const MaintenanceImpactPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-        {locale === 'vi' ? 'Bảo trì Thiết bị & Xử lý Tác động Lịch tập (DEMO-11)' : 'Maintenance & Impact Resolution'}
+        {locale === 'vi' ? 'Bảo trì Thiết bị & Xử lý Tác động Lịch tập' : 'Maintenance & Impact Resolution'}
       </h1>
 
       <Surface className="p-5">
         <form onSubmit={handleOpenMaint} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
-          <Select label={locale === 'vi' ? 'Chọn thiết bị' : 'Equipment'} value={eqId} onChange={(e) => setEqId(e.target.value)}>
-            {db.equipment.filter((e) => e.technicalStatus === 'OPERATIONAL').map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.code} — {locale === 'vi' ? e.nameVi : e.nameEn}
-              </option>
-            ))}
-          </Select>
+          <SelectField
+            label={locale === 'vi' ? 'Chọn thiết bị' : 'Equipment'}
+            value={eqId}
+            onChange={setEqId}
+            searchable
+            options={db.equipment
+              .filter((e) => e.technicalStatus === 'OPERATIONAL')
+              .map((e) => ({
+                value: e.id,
+                label: `${e.code} — ${locale === 'vi' ? e.nameVi : e.nameEn}`,
+                badge: e.areaId.replace('area_', '').toUpperCase(),
+              }))}
+          />
           <Input label={locale === 'vi' ? 'Mô tả sự cố' : 'Issue Title'} value={title} onChange={(e) => setTitle(e.target.value)} required />
           <Button type="submit" variant="carbon">
             {locale === 'vi' ? 'Mở phiếu bảo trì & Tính tác động' : 'Report Maintenance & Check Impact'}
@@ -1580,19 +1669,21 @@ export const AttendanceManagementPage: React.FC = () => {
             placeholder={locale === 'vi' ? 'Tìm hội viên, lớp...' : 'Search member, class...'}
             className="w-56"
           />
-          <Select
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Lọc trạng thái điểm danh' : 'Filter attendance status'}
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onChange={(v) => {
+              setStatusFilter(v);
               setPage(1);
             }}
-            className="w-44"
-          >
-            <option value="ALL">ALL</option>
-            <option value="PRESENT">PRESENT</option>
-            <option value="NO_SHOW">NO_SHOW</option>
-            <option value="EXCUSED_ABSENCE">EXCUSED_ABSENCE</option>
-          </Select>
+            className="w-48"
+            options={[
+              { value: 'ALL', label: 'ALL' },
+              { value: 'PRESENT', label: 'PRESENT' },
+              { value: 'NO_SHOW', label: 'NO_SHOW' },
+              { value: 'EXCUSED_ABSENCE', label: 'EXCUSED_ABSENCE' },
+            ]}
+          />
         </div>
       </div>
 

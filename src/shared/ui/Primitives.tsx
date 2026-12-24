@@ -115,7 +115,7 @@ export const Input: React.FC<InputProps> = ({
         aria-invalid={Boolean(error)}
         aria-describedby={errId}
         {...rest}
-        className={`h-11 px-3.5 rounded-[10px] border bg-white text-sm sm:text-[15px] text-[#17181C] placeholder:text-[#858A93] transition-colors focus:border-[#17181C] ${
+        className={`h-11 px-3.5 rounded-[10px] border bg-white text-sm sm:text-[15px] text-[#17181C] placeholder:text-[#5C616B] transition-colors focus:border-[#17181C] ${
           error ? 'border-[#B42318]' : 'border-[#E2E4E8]'
         } ${className}`}
       />
@@ -183,14 +183,14 @@ export const SearchField: React.FC<{
   className?: string;
 }> = ({ value, onChange, placeholder, className = '' }) => (
   <div className={`relative flex items-center ${className}`}>
-    <Search className="w-4 h-4 text-[#858A93] absolute left-3.5 pointer-events-none" />
+    <Search className="w-4 h-4 text-[#5C616B] absolute left-3.5 pointer-events-none" />
     <input
       type="search"
       aria-label={placeholder ?? 'Search'}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="w-full h-11 pl-10 pr-3.5 rounded-[10px] border border-[#E2E4E8] bg-white text-sm sm:text-[15px] text-[#17181C] placeholder:text-[#858A93] focus:border-[#17181C]"
+      className="w-full h-11 pl-10 pr-3.5 rounded-[10px] border border-[#E2E4E8] bg-white text-sm sm:text-[15px] text-[#17181C] placeholder:text-[#5C616B] focus:border-[#17181C]"
     />
   </div>
 );
@@ -207,25 +207,25 @@ export const StatusBadge: React.FC<{
   let palette = 'bg-[#F0F1F3] text-[#17181C] border-[#E2E4E8]';
 
   if (
-    ['ACTIVE', 'CONFIRMED', 'ATTENDED', 'PRESENT', 'SUCCEEDED', 'PAID', 'OPERATIONAL', 'PUBLISHED', 'CONVERTED', 'ACCEPTED', 'RESOLVED'].includes(
+    ['ACTIVE', 'CONFIRMED', 'ATTENDED', 'PRESENT', 'SUCCEEDED', 'PAID', 'OPERATIONAL', 'PUBLISHED', 'CONVERTED', 'ACCEPTED', 'RESOLVED', 'ISSUED', 'RESERVED', 'AUTO_REASSIGNED'].includes(
       status,
     )
   ) {
     palette = 'bg-[#E8F5EB] text-[#15803D] border-[#15803D]/20';
   } else if (
-    ['PENDING_PAYMENT', 'SCHEDULED', 'FROZEN', 'WAITING', 'OFFERED', 'UNDER_MAINTENANCE', 'TRIAL_SCHEDULED', 'TRIAL_COMPLETED', 'PARTIALLY_REFUNDED', 'IN_PROGRESS', 'PENDING_MANAGER_DECISION', 'ARRIVED'].includes(
+    ['PENDING_PAYMENT', 'SCHEDULED', 'FROZEN', 'WAITING', 'OFFERED', 'UNDER_MAINTENANCE', 'TRIAL_SCHEDULED', 'TRIAL_COMPLETED', 'PARTIALLY_REFUNDED', 'IN_PROGRESS', 'PENDING_MANAGER_DECISION', 'ARRIVED', 'REQUESTED', 'PAUSED', 'PARTIALLY_USED', 'UNACTIVATED', 'RESCHEDULED'].includes(
       status,
     )
   ) {
-    palette = 'bg-[#FFF4D5] text-[#A16207] border-[#A16207]/25';
+    palette = 'bg-[#FFF4D5] text-[#8F5400] border-[#A16207]/25';
   } else if (
-    ['EXPIRED', 'TERMINATED', 'CANCELLED', 'CANCELLED_LATE', 'CANCELLED_BY_CENTER', 'NO_SHOW', 'FAILED', 'OUT_OF_SERVICE', 'SUSPENDED', 'RETIRED', 'ABSENT'].includes(
+    ['EXPIRED', 'TERMINATED', 'CANCELLED', 'CANCELLED_LATE', 'CANCELLED_BY_CENTER', 'NO_SHOW', 'FAILED', 'OUT_OF_SERVICE', 'SUSPENDED', 'RETIRED', 'ABSENT', 'REVOKED'].includes(
       status,
     )
   ) {
     palette = 'bg-[#FDECE9] text-[#B42318] border-[#B42318]/20';
-  } else if (['NEW', 'CONTACTED', 'IN_FACILITY', 'COMPLETED', 'REFUNDED'].includes(status)) {
-    palette = 'bg-[#EDF2F8] text-[#526F9B] border-[#526F9B]/20';
+  } else if (['NEW', 'CONTACTED', 'IN_FACILITY', 'COMPLETED', 'REFUNDED', 'USED', 'OPEN'].includes(status)) {
+    palette = 'bg-[#EDF2F8] text-[#3B5984] border-[#526F9B]/20';
   }
 
   return (
@@ -256,13 +256,28 @@ export const Tabs: React.FC<{
     className={`inline-flex items-center gap-1 p-1 bg-[#F0F1F3] rounded-[10px] overflow-x-auto max-w-full ${className}`}
     role="tablist"
   >
-    {items.map((item) => {
+    {items.map((item, idx) => {
       const active = item.id === activeId;
       return (
         <button
           key={item.id}
+          type="button"
           role="tab"
           aria-selected={active}
+          tabIndex={active ? 0 : -1}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              const next = items[(idx + 1) % items.length];
+              soundEngine.play('ui.toggle');
+              onChange(next.id);
+            } else if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              const prev = items[(idx - 1 + items.length) % items.length];
+              soundEngine.play('ui.toggle');
+              onChange(prev.id);
+            }
+          }}
           onClick={() => {
             soundEngine.play('ui.toggle');
             onChange(item.id);
@@ -270,12 +285,12 @@ export const Tabs: React.FC<{
           className={`h-8 px-3 rounded-[7px] text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             active
               ? 'bg-white text-[#17181C] shadow-xs border border-[#E2E4E8]'
-              : 'text-[#686D76] hover:text-[#17181C]'
+              : 'text-[#565B64] hover:text-[#17181C]'
           }`}
         >
           {item.label}
           {item.count !== undefined && (
-            <span className="ml-1.5 font-mono-tabular text-[11px] text-[#686D76]">
+            <span className="ml-1.5 font-mono-tabular text-[11px] text-[#565B64]">
               ({item.count})
             </span>
           )}
@@ -300,11 +315,19 @@ export const Dialog: React.FC<{
   const previousFocusRef = React.useRef<HTMLElement | null>(null);
   const panelRef = React.useRef<HTMLDivElement | null>(null);
 
-  // AUD-30: Play open sound ONLY on closed -> open transition, never on parent rerenders or typing
+  // AUD-30 & Phase 9 A11y: Play open sound + move initial focus into dialog + restore focus on close
   useEffect(() => {
     if (open && !prevOpenRef.current) {
       previousFocusRef.current = document.activeElement as HTMLElement | null;
       soundEngine.play('ui.open');
+      requestAnimationFrame(() => {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const first = panel.querySelector<HTMLElement>(
+          'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        );
+        (first ?? panel).focus();
+      });
     } else if (!open && prevOpenRef.current) {
       previousFocusRef.current?.focus?.();
     }
@@ -356,6 +379,7 @@ export const Dialog: React.FC<{
         >
           <motion.div
             ref={panelRef}
+            tabIndex={-1}
             initial={reduced ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.985 }}
@@ -396,9 +420,23 @@ export const Drawer: React.FC<{
   children: React.ReactNode;
 }> = ({ open, onClose, title, subtitle, widthClass = 'max-w-lg', children }) => {
   const prevOpenRef = React.useRef(false);
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
+  const drawerPanelRef = React.useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (open && !prevOpenRef.current) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
       soundEngine.play('ui.open');
+      requestAnimationFrame(() => {
+        const panel = drawerPanelRef.current;
+        if (!panel) return;
+        const first = panel.querySelector<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        (first ?? panel).focus();
+      });
+    } else if (!open && prevOpenRef.current) {
+      previousFocusRef.current?.focus?.();
     }
     prevOpenRef.current = open;
   }, [open]);
@@ -409,6 +447,22 @@ export const Drawer: React.FC<{
       if (e.key === 'Escape') {
         soundEngine.play('ui.close');
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && drawerPanelRef.current) {
+        const focusables = drawerPanelRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -431,6 +485,8 @@ export const Drawer: React.FC<{
           aria-label={title}
         >
           <motion.div
+            ref={drawerPanelRef}
+            tabIndex={-1}
             initial={reduced ? { opacity: 1 } : { x: 40, opacity: 0.85 }}
             animate={{ x: 0, opacity: 1 }}
             exit={reduced ? { opacity: 0 } : { x: 40, opacity: 0 }}
@@ -547,21 +603,25 @@ export const Pagination: React.FC<{
             : `${safePage} / ${totalPages}${totalItems !== undefined ? ` · ${totalItems}` : ''}`}
         </span>
         {onPageSizeChange && pageSize !== undefined && (
-          <select
-            aria-label="Rows per page"
-            value={pageSize}
-            onChange={(e) => {
-              soundEngine.play('ui.toggle');
-              onPageSizeChange(Number(e.target.value));
-            }}
-            className="h-8 px-2 rounded-[8px] border border-[#E2E4E8] bg-white text-xs text-[#17181C] font-mono-tabular cursor-pointer"
-          >
+          <div className="inline-flex items-center gap-1 rounded-[8px] border border-[#E2E4E8] bg-[#F7F8FA] p-0.5" role="group" aria-label="Rows per page">
             {pageSizeOptions.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt} / trang
-              </option>
+              <button
+                key={opt}
+                type="button"
+                onClick={() => {
+                  soundEngine.play('ui.toggle');
+                  onPageSizeChange(opt);
+                }}
+                className={`h-7 px-2 rounded-[6px] font-mono-tabular text-[11px] font-semibold transition-colors cursor-pointer ${
+                  opt === pageSize
+                    ? 'bg-[#17181C] text-white'
+                    : 'text-[#686D76] hover:text-[#17181C]'
+                }`}
+              >
+                {opt}
+              </button>
             ))}
-          </select>
+          </div>
         )}
       </div>
 

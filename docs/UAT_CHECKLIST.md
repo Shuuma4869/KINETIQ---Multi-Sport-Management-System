@@ -23,6 +23,7 @@ Hướng dẫn chi tiết thao tác từng mã kiểm thử xem tại [`docs/UAT
 | `UAT-MEM-04` | Waitlist | `MEMBER` | Tham gia waitlist (0 credit), chấp nhận hoặc từ chối Offer | Join 0 trừ lượt; Accept đặt chỗ; Decline đẩy ngay ứng viên FIFO kế tiếp | `NOT TESTED` | |
 | `UAT-MEM-05` | Personal Training | `MEMBER` | Đặt lịch PT 1-1, kiểm tra xung đột & Hủy lịch PT 1-1 | Đặt không trùng HLV/hội viên; Hủy trước hạn hoàn 100% lượt | `NOT TESTED` | |
 | `UAT-MEM-06` | Checkout | `MEMBER` | Thanh toán 3 bước: Fail Simulation & Success (VietQR/VNPAY OTP) | Fail không cấp lượt (`FAILED`); Success cấp gói + hóa đơn `PAID` + ledger `ISSUE` | `NOT TESTED` | |
+| `UAT-MEM-07` | Membership Identity | `MEMBER` | Coverflow + Card Studio 360°, phát hành/hủy Guest Pass & gửi `TierServiceRequest` | Thẻ hiển thị đúng hạng hợp đồng; Guest Pass lớp giữ máy thực tế & hoàn hạn mức khi hủy | `NOT TESTED` | |
 | `UAT-MGT-01` | Management | `MANAGER` | Dashboard, Trung tâm tác vụ & Audit Logs | Tách bạch occupancy vật lý vs bookings, KPI khớp dữ liệu store | `NOT TESTED` | |
 | `UAT-MGT-02` | CRM & Members | `MANAGER` | Xử lý Lead, Hồ sơ 360, Bảo lưu (Freeze) & Mở lại (Resume) | Convert Lead tránh trùng; Freeze nhả booking; Resume cộng đúng số ngày | `NOT TESTED` | |
 | `UAT-MGT-03` | Plan Versioning | `MANAGER` | Phát hành phiên bản gói `v2` | Hợp đồng `v1` cũ giữ nguyên lượt & giá snapshot, không bị ghi đè | `NOT TESTED` | |

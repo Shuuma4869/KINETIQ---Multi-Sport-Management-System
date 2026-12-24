@@ -213,6 +213,8 @@ export interface MaintenanceImpactCase {
   equipmentId: string;
   sessionId: string;
   impactedBookingIds: string[];
+  impactedTrialIds?: string[];
+  impactedGuestPassIds?: string[];
   previousEffectiveCapacity: number;
   newEffectiveCapacity: number;
   autoReassignedCount: number;
@@ -274,6 +276,7 @@ export interface TrainerProfile {
   avatarCode: string;
   ratingDemo: number;
   isFeatured: boolean;
+  status?: AccountStatus;
 }
 
 export interface StaffMember {
@@ -602,11 +605,30 @@ export interface AttendanceRecord {
   note?: string;
 }
 
+export interface AppliedDiscountSnapshot {
+  offerCode?: string;
+  offerTitleVi?: string;
+  offerTitleEn?: string;
+  discountType?: 'PERCENT' | 'FIXED_VND';
+  discountValue?: number;
+  maxDiscountVnd?: number;
+  stackableWithTierDiscount?: boolean;
+  addonDiscountPercent?: number;
+  explanationVi: string;
+  explanationEn: string;
+}
+
 export interface Order {
   id: string;
   memberId: string;
   planId: string;
   planVersionId: string;
+  originalAmountVnd?: number;
+  discountAmountVnd?: number;
+  appliedOfferId?: string;
+  appliedTierPolicyVersionId?: string;
+  memberTierSnapshot?: MembershipTierCode;
+  appliedDiscountSnapshot?: AppliedDiscountSnapshot;
   amountVnd: number;
   status: 'OPEN' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   createdByActorId: string;
@@ -618,6 +640,12 @@ export interface Invoice {
   invoiceNumber: string;
   orderId: string;
   memberId: string;
+  originalAmountVnd?: number;
+  discountAmountVnd?: number;
+  appliedOfferId?: string;
+  appliedTierPolicyVersionId?: string;
+  memberTierSnapshot?: MembershipTierCode;
+  appliedDiscountSnapshot?: AppliedDiscountSnapshot;
   amountVnd: number;
   collectedAmountVnd: number;
   refundedAmountVnd: number;
@@ -696,6 +724,55 @@ export interface AuditLogEntry {
   timestamp: string;
 }
 
+export type TrialAppointmentStatus =
+  | 'REQUESTED'
+  | 'SCHEDULED'
+  | 'ARRIVED'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'NO_SHOW'
+  | 'RESCHEDULED';
+
+export interface TrialAppointment {
+  id: string;
+  leadId: string;
+  sessionId?: string;
+  serviceId?: string;
+  disciplineId: string;
+  areaId?: string;
+  trainerId?: string;
+  allocatedEquipmentId?: string;
+  historicalEquipmentId?: string;
+  startTime: string;
+  endTime: string;
+  status: TrialAppointmentStatus;
+  attendanceOutcome?: 'ARRIVED' | 'COMPLETED' | 'NO_SHOW';
+  arrivedAt?: string;
+  completedAt?: string;
+  noShowMarkedAt?: string;
+  createdByActorId: string;
+  convertedMemberId?: string;
+  cancellationReason?: string;
+  rescheduledToId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CommandIdempotencyRecord {
+  key: string;
+  command: string;
+  actorId: string;
+  payloadDigest: string;
+  status: 'SUCCEEDED' | 'FAILED';
+  resultSummary?: {
+    entityId?: string;
+    secondaryId?: string;
+    tertiaryId?: string;
+    errorCode?: BusinessErrorCode;
+  };
+  createdAt: string;
+}
+
 export interface CenterSettings {
   centerName: string;
   addressVi: string;
@@ -705,11 +782,284 @@ export interface CenterSettings {
   closeHour: string;
   cancellationDeadlineHours: number;
   waitlistOfferDurationMinutes: number;
+  classArrivalOpenBeforeMinutes: number;
   attendanceOpenBeforeMinutes: number;
+  attendanceCloseAfterMinutes?: number;
   noShowFinalizeAfterMinutes: number;
   cleaningBufferDefaultMinutes: number;
+  expiringSoonThresholdDays?: number;
   contactEmail?: string;
   contactPhone?: string;
+}
+
+// ============================================================================
+// PHASE 7 — KINETIQ MEMBERSHIP IDENTITY, TIER, CARD & BENEFIT DOMAIN
+// ============================================================================
+
+export type MembershipTierCode = 'CORE' | 'PRO' | 'ELITE' | 'APEX';
+
+export type MembershipCollectionId = 'PLATINUM_COLLECTION' | 'BLACK_GOLD_COLLECTION';
+
+export type MembershipStanding =
+  | 'REGISTERED'
+  | 'ACTIVE'
+  | 'EXPIRING_SOON'
+  | 'FROZEN'
+  | 'EXPIRED'
+  | 'SUSPENDED'
+  | 'TERMINATED';
+
+export type MembershipCardStatus =
+  | 'PENDING_ISSUANCE'
+  | 'ACTIVE'
+  | 'SUSPENDED'
+  | 'EXPIRED'
+  | 'REVOKED'
+  | 'REPLACED';
+
+export type PromotionalOfferStatus =
+  | 'DRAFT'
+  | 'SCHEDULED'
+  | 'ACTIVE'
+  | 'PAUSED'
+  | 'EXPIRED'
+  | 'ARCHIVED';
+
+export type GuestPassStatus =
+  | 'UNACTIVATED'
+  | 'ISSUED'
+  | 'RESERVED'
+  | 'ARRIVED'
+  | 'PARTIALLY_USED'
+  | 'COMPLETED'
+  | 'USED'
+  | 'CANCELLED'
+  | 'REVOKED'
+  | 'NO_SHOW'
+  | 'EXPIRED';
+
+export type GuestPassMode = 'FACILITY_VISIT' | 'SESSION_PASS';
+
+export type CardFinishPreset =
+  | 'SATIN_PLATINUM'
+  | 'BRUSHED_TITANIUM'
+  | 'CARBON_BRUSHED_GOLD'
+  | 'OBSIDIAN_MIRROR_GOLD';
+
+export type CardEmblemVariant =
+  | 'MINIMAL_BAR'
+  | 'TWIN_CHEVRON'
+  | 'HEX_CREST'
+  | 'SOVEREIGN_APEX';
+
+export type CardEngravingPattern =
+  | 'LINEAR_PRECISION'
+  | 'ANISOTROPIC_GRID'
+  | 'RADIAL_STRATA'
+  | 'GUILLOCHE_WAVE';
+
+export interface MembershipTier {
+  id: string;
+  code: MembershipTierCode;
+  rank: number;
+  collection: MembershipCollectionId;
+  nameVi: string;
+  nameEn: string;
+  subtitleVi: string;
+  subtitleEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  activeArtworkVersionId: string;
+  isActive: boolean;
+}
+
+export interface MembershipTierPolicyVersion {
+  id: string;
+  tierId: string;
+  tierCode: MembershipTierCode;
+  versionNumber: number;
+  eligiblePlanIds: string[];
+  requiresMultiContractCount?: number;
+  requiresMultiContractMinTierCode?: MembershipTierCode;
+  bookingAdvanceDays: number;
+  addonDiscountPercent: number;
+  monthlyGuestPassAllowance: number;
+  consultationVi: string;
+  consultationEn: string;
+  supportVi: string;
+  supportEn: string;
+  freezePolicyVi?: string;
+  freezePolicyEn?: string;
+  renewalPolicyVi?: string;
+  renewalPolicyEn?: string;
+  upgradePolicyVi?: string;
+  upgradePolicyEn?: string;
+  cancellationPolicyVi?: string;
+  cancellationPolicyEn?: string;
+  effectiveFrom: string;
+  effectiveUntil?: string;
+  isCurrent: boolean;
+  createdByActorId: string;
+  changeReason: string;
+}
+
+export interface CardArtworkVersion {
+  id: string;
+  tierId: string;
+  tierCode: MembershipTierCode;
+  versionNumber: number;
+  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  finishPreset: CardFinishPreset;
+  emblemVariant: CardEmblemVariant;
+  engravingPattern: CardEngravingPattern;
+  showMemberCode: boolean;
+  showValidUntil: boolean;
+  showQrOnBack: boolean;
+  accentHex: string;
+  note: string;
+  createdByActorId: string;
+  createdAt: string;
+  publishedAt?: string;
+}
+
+export interface MembershipCard {
+  id: string;
+  cardNumber: string;
+  memberId: string;
+  tierId: string;
+  tierCode: MembershipTierCode;
+  status: MembershipCardStatus;
+  issuedAt: string;
+  validUntil?: string;
+  artworkVersionId: string;
+  replacesCardId?: string;
+  statusReason?: string;
+  updatedAt: string;
+}
+
+export interface TierAssignment {
+  id: string;
+  memberId: string;
+  tierId: string;
+  tierCode: MembershipTierCode;
+  policyVersionId: string;
+  sourceMembershipIds: string[];
+  effectiveFrom: string;
+  effectiveUntil?: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface PromotionalOffer {
+  id: string;
+  code: string;
+  titleVi: string;
+  titleEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  eligibleTierCodes: MembershipTierCode[];
+  applicablePlanIds: string[];
+  discountType: 'PERCENT' | 'FIXED_VND';
+  discountValue: number;
+  maxDiscountVnd?: number;
+  usageLimitPerMember: number;
+  totalRedemptionCap?: number;
+  totalRedeemedCount: number;
+  stackableWithTierDiscount: boolean;
+  validFrom: string;
+  validUntil: string;
+  status: PromotionalOfferStatus;
+  createdByActorId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BenefitUsageRecord {
+  id: string;
+  memberId: string;
+  tierCode: MembershipTierCode;
+  benefitKind: 'TIER_DISCOUNT' | 'PROMO_OFFER' | 'GUEST_PASS' | 'PRIORITY_BOOKING';
+  policyVersionId?: string;
+  offerId?: string;
+  guestPassId?: string;
+  orderId?: string;
+  invoiceId?: string;
+  bookingId?: string;
+  originalAmountVnd?: number;
+  discountAmountVnd?: number;
+  finalAmountVnd?: number;
+  appliedDiscountSnapshot?: AppliedDiscountSnapshot;
+  summaryVi: string;
+  summaryEn: string;
+  usedAt: string;
+}
+
+export interface GuestPass {
+  id: string;
+  passCode: string;
+  passMode?: GuestPassMode;
+  sponsorMemberId: string;
+  tierCodeAtIssue: MembershipTierCode;
+  guestFullName: string;
+  guestPhone: string;
+  guestEmail?: string;
+  sessionId?: string;
+  targetAreaId?: string;
+  allowedDisciplineIds?: string[];
+  allocatedEquipmentId?: string;
+  historicalEquipmentId?: string;
+  status: GuestPassStatus;
+  validFrom?: string;
+  issuedAt: string;
+  expiresAt: string;
+  maxUses?: number;
+  usedCount?: number;
+  usedAt?: string;
+  arrivedAt?: string;
+  completedAt?: string;
+  noShowMarkedAt?: string;
+  cancelledAt?: string;
+  cancelledReason?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+  rescheduledFromPassId?: string;
+  rescheduledToPassId?: string;
+  updatedAt?: string;
+}
+
+export type TierServiceCategory = 'CONSULTATION' | 'CONCIERGE_SUPPORT';
+export type TierServiceRequestStatus = 'REQUESTED' | 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
+
+export interface TierServiceAmendment {
+  id: string;
+  actorId: string;
+  reason: string;
+  previousStatus: TierServiceRequestStatus;
+  newStatus: TierServiceRequestStatus;
+  previousResolutionNote?: string;
+  newResolutionNote: string;
+  amendedAt: string;
+}
+
+export interface TierServiceRequest {
+  id: string;
+  memberId: string;
+  tierCode: MembershipTierCode;
+  policyVersionId?: string;
+  category: TierServiceCategory;
+  preferredSlotIso?: string;
+  topicVi: string;
+  topicEn: string;
+  notes?: string;
+  assignedStaffId?: string;
+  status: TierServiceRequestStatus;
+  resolutionNote?: string;
+  completedAt?: string;
+  cancelledAt?: string;
+  lockedAt?: string;
+  amendments?: TierServiceAmendment[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type PersistenceStatus =
@@ -749,6 +1099,7 @@ export interface KinetiqDatabaseState {
   scheduleSeries: ScheduleSeries[];
   sessions: ClassSession[];
   bookings: Booking[];
+  trialAppointments: TrialAppointment[];
   bookingHolds: BookingHold[];
   waitlistEntries: WaitlistEntry[];
   waitlistOffers: WaitlistOffer[];
@@ -762,4 +1113,14 @@ export interface KinetiqDatabaseState {
   refunds: RefundTransaction[];
   notifications: NotificationItem[];
   auditLogs: AuditLogEntry[];
+  commandRecords: CommandIdempotencyRecord[];
+  membershipTiers?: MembershipTier[];
+  tierPolicies?: MembershipTierPolicyVersion[];
+  cardArtworks?: CardArtworkVersion[];
+  membershipCards?: MembershipCard[];
+  tierAssignments?: TierAssignment[];
+  promotionalOffers?: PromotionalOffer[];
+  benefitUsages?: BenefitUsageRecord[];
+  guestPasses?: GuestPass[];
+  tierServiceRequests?: TierServiceRequest[];
 }

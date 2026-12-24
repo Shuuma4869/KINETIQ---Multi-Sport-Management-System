@@ -29,6 +29,7 @@ export interface SelectFieldProps {
   triggerClassName?: string;
   ariaLabel?: string;
   id?: string;
+  allowClosedTypeahead?: boolean;
 }
 
 export const SelectField: React.FC<SelectFieldProps> = ({
@@ -46,6 +47,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
   triggerClassName = '',
   ariaLabel,
   id,
+  allowClosedTypeahead = false,
 }) => {
   const reactId = useId();
   const fieldId = id ?? `selfield_${reactId}`;
@@ -187,7 +189,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
         e.preventDefault();
         soundEngine.play('ui.tap');
         openMenu();
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      } else if (allowClosedTypeahead && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const ch = e.key.toLowerCase();
         const found = options.find((o) => !o.disabled && o.label.toLowerCase().startsWith(ch));
         if (found) {
@@ -257,7 +259,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
               : 'border-[#E2E4E8] hover:border-[#C7CAD1]'
         } ${triggerClassName}`}
       >
-        <span className={`truncate ${selectedOption ? 'text-[#17181C] font-medium' : 'text-[#858A93]'}`}>
+        <span className={`truncate ${selectedOption ? 'text-[#17181C] font-medium' : 'text-[#5C616B]'}`}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
@@ -294,7 +296,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
                 {useSearch && (
                   <div className="p-2 border-b border-[#E9EAEE] bg-[#F7F8FA]">
                     <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-[#858A93] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Search className="w-3.5 h-3.5 text-[#5C616B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         ref={searchInputRef}
                         type="text"
@@ -304,7 +306,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
                           setHighlightIdx(0);
                         }}
                         placeholder={searchPlaceholder}
-                        className="w-full h-9 pl-8 pr-7 rounded-[8px] border border-[#E2E4E8] bg-white text-xs text-[#17181C] placeholder:text-[#858A93] focus:outline-none focus:border-[#17181C]"
+                        className="w-full h-9 pl-8 pr-7 rounded-[8px] border border-[#E2E4E8] bg-white text-xs text-[#17181C] placeholder:text-[#5C616B] focus:outline-none focus:border-[#17181C]"
                       />
                       {query && (
                         <button
@@ -393,9 +395,9 @@ export const FilterBar: React.FC<{
   className = '',
 }) => (
   <div
-    className={`p-3.5 sm:p-4 rounded-[14px] bg-white border border-[#E2E4E8] flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 ${className}`}
+    className={`p-3.5 sm:p-4 rounded-[14px] bg-white border border-[#E2E4E8] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 ${className}`}
   >
-    <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">{children}</div>
+    <div className="flex flex-wrap xl:flex-nowrap items-center gap-2.5 flex-1 min-w-0">{children}</div>
     {(resultText || activeFilterCount > 0 || rightSlot) && (
       <div className="flex flex-wrap items-center justify-between xl:justify-end gap-2.5 shrink-0">
         {resultText && (
@@ -457,6 +459,8 @@ export const ConfirmDialog: React.FC<{
   cancelLabel?: string;
   variant?: 'danger' | 'carbon' | 'solar';
   busy?: boolean;
+  confirmDisabled?: boolean;
+  children?: React.ReactNode;
 }> = ({
   open,
   onClose,
@@ -469,6 +473,8 @@ export const ConfirmDialog: React.FC<{
   cancelLabel = 'Hủy',
   variant = 'danger',
   busy = false,
+  confirmDisabled = false,
+  children,
 }) => (
   <Dialog open={open} onClose={onClose} title={title} subtitle={subtitle}>
     <div className="space-y-4">
@@ -486,11 +492,12 @@ export const ConfirmDialog: React.FC<{
           ))}
         </ul>
       )}
+      {children}
       <div className="flex justify-end gap-2.5 pt-2">
         <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
           {cancelLabel}
         </Button>
-        <Button type="button" variant={variant} onClick={onConfirm} disabled={busy}>
+        <Button type="button" variant={variant} onClick={onConfirm} disabled={busy || confirmDisabled}>
           {confirmLabel}
         </Button>
       </div>

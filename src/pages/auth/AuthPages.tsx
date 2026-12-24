@@ -151,6 +151,7 @@ export const LoginPage: React.FC = () => {
         <Surface className="overflow-hidden">
           <button
             type="button"
+            aria-expanded={drawerOpen}
             onClick={() => {
               soundEngine.play('ui.toggle');
               setDrawerOpen((v) => !v);

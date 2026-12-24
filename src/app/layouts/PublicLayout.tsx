@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
-import { useCurrentAccount, useLocale } from '../../shared/api/clientStore';
+import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { t, translateRole } from '../../shared/i18n/translations';
 import { KinetiqLogo } from '../../shared/ui/KinetiqLogo';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
@@ -30,15 +30,26 @@ function getWorkspaceHome(role?: string) {
 export const PublicLayout: React.FC = () => {
   const locale = useLocale();
   const copy = t(locale);
+  const { db } = useKinetiqStore();
   const currentAccount = useCurrentAccount();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen]);
 
   const navItems = [
     { to: '/disciplines', label: copy.navDisciplines },
     { to: '/timetable', label: copy.navTimetable },
     { to: '/trainers', label: copy.navTrainers },
     { to: '/membership-plans', label: copy.navPlans },
+    { to: '/membership-collection', label: locale === 'vi' ? 'Hạng thẻ' : 'Card Tiers' },
     { to: '/facility', label: copy.navFacility },
   ];
 
@@ -51,13 +62,13 @@ export const PublicLayout: React.FC = () => {
             <KinetiqLogo size="md" />
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-8" aria-label="Primary navigation">
+          <nav className="hidden lg:flex items-center gap-4 xl:gap-7" aria-label="Primary navigation">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `text-[15px] font-semibold whitespace-nowrap shrink-0 transition-colors pb-1 border-b-2 ${
+                  `text-[14px] xl:text-[15px] font-semibold whitespace-nowrap shrink-0 transition-colors pb-1 border-b-2 ${
                     isActive
                       ? 'text-[#17181C] border-[#FFD43B]'
                       : 'text-[#686D76] hover:text-[#17181C] border-transparent'
@@ -90,6 +101,7 @@ export const PublicLayout: React.FC = () => {
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
+              aria-expanded={mobileOpen}
               aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
               className="lg:hidden w-10 h-10 rounded-[10px] border border-[#E2E4E8] bg-white flex items-center justify-center text-[#17181C]"
             >
@@ -193,8 +205,8 @@ export const PublicLayout: React.FC = () => {
             </p>
             <p className="font-mono-tabular text-xs text-[#FFD43B]">
               {locale === 'vi'
-                ? '88 Nguyễn Đình Chiểu, Q.1, TP.HCM · 06:00 – 22:00'
-                : '88 Nguyen Dinh Chieu, D1, HCMC · 06:00 – 22:00'}
+                ? `${db.settings.addressVi} · ${db.settings.openHour} – ${db.settings.closeHour}`
+                : `${db.settings.addressEn} · ${db.settings.openHour} – ${db.settings.closeHour}`}
             </p>
           </div>
 
@@ -217,6 +229,7 @@ export const PublicLayout: React.FC = () => {
             </p>
             <ul className="space-y-2 text-[#D2D5DC]">
               <li><Link to="/membership-plans" className="hover:text-[#FFD43B]">{copy.navPlans}</Link></li>
+              <li><Link to="/membership-collection" className="hover:text-[#FFD43B]">{locale === 'vi' ? 'Bộ sưu tập Thẻ 3D & Hạng đặc quyền' : '3D Card Tiers & Privileges'}</Link></li>
               <li><Link to="/trial" className="hover:text-[#FFD43B]">{copy.navTrial}</Link></li>
               <li><Link to="/about" className="hover:text-[#FFD43B]">{locale === 'vi' ? 'Về KINETIQ' : 'About KINETIQ'}</Link></li>
               <li><Link to="/faq" className="hover:text-[#FFD43B]">FAQ</Link></li>

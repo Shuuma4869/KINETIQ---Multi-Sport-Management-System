@@ -82,6 +82,7 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/management/leads', labelVi: 'CRM & Tập thử', labelEn: 'CRM Leads', group: 'CUSTOMERS', icon: UserPlus },
     { to: '/management/members', labelVi: 'Hội viên (360)', labelEn: 'Members 360', group: 'CUSTOMERS', icon: Users },
     { to: '/management/memberships', labelVi: 'Thẻ hội viên', labelEn: 'Memberships', group: 'CUSTOMERS', icon: CreditCard },
+    { to: '/management/membership-identity', labelVi: 'Hạng thẻ & Đặc quyền 3D', labelEn: 'Tiers & 3D Cards', group: 'CUSTOMERS', icon: Award },
     { to: '/management/schedule', labelVi: 'Lịch đa tài nguyên', labelEn: 'Scheduling', group: 'OPERATIONS', icon: Calendar },
     { to: '/management/bookings', labelVi: 'Đặt chỗ', labelEn: 'Bookings', group: 'OPERATIONS', icon: CheckSquare },
     { to: '/management/waitlist', labelVi: 'Danh sách chờ', labelEn: 'Waitlist', group: 'OPERATIONS', icon: Clock },
@@ -96,6 +97,9 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/management/trainers', labelVi: 'Huấn luyện viên', labelEn: 'Trainers', group: 'PEOPLE', icon: UserCheck },
     { to: '/management/staff', labelVi: 'Nhân sự', labelEn: 'Staff', group: 'PEOPLE', icon: Users },
     { to: '/management/finance', labelVi: 'Tổng hợp tài chính', labelEn: 'Finance Summary', group: 'FINANCE', icon: Receipt },
+    { to: '/management/invoices', labelVi: 'Hóa đơn', labelEn: 'Invoices', group: 'FINANCE', icon: FileText },
+    { to: '/management/payments', labelVi: 'Giao dịch thu', labelEn: 'Collections', group: 'FINANCE', icon: Receipt },
+    { to: '/management/refunds', labelVi: 'Hoàn tiền & Duyệt', labelEn: 'Refunds & Approvals', group: 'FINANCE', icon: RefreshCcw },
     { to: '/management/reports', labelVi: 'Báo cáo vận hành', labelEn: 'Operational Reports', group: 'REPORTS', icon: BarChart3 },
     { to: '/management/notifications', labelVi: 'Thông báo', labelEn: 'Notifications', group: 'SYSTEM', icon: Bell },
     { to: '/management/audit', labelVi: 'Nhật ký kiểm toán', labelEn: 'Audit Log', group: 'SYSTEM', icon: FileText },
@@ -143,8 +147,29 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const prefsRef = React.useRef<HTMLDivElement | null>(null);
   const [audioPrefs, setAudioPrefs] = useState(() => soundEngine.getPrefs());
   React.useEffect(() => soundEngine.subscribe(setAudioPrefs), []);
+  React.useEffect(() => {
+    if (!prefsOpen && !mobileSidebarOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPrefsOpen(false);
+        setMobileSidebarOpen(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (prefsOpen && prefsRef.current && !prefsRef.current.contains(e.target as Node)) {
+        setPrefsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [prefsOpen, mobileSidebarOpen]);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof localStorage !== 'undefined') {
       return localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === 'true';
@@ -242,7 +267,7 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
           {groupedNav.map(({ group, items }) => (
             <div key={group} className="space-y-1">
               {!isNarrow && (
-                <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-[#858A93]">
+                <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-[#565B64]">
                   {locale === 'vi' ? GROUP_LABELS[group].vi : GROUP_LABELS[group].en}
                 </p>
               )}
@@ -297,8 +322,9 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
                 logout();
                 navigate('/login');
               }}
+              aria-label={locale === 'vi' ? 'Đăng xuất tài khoản' : 'Sign out of workspace'}
               title={locale === 'vi' ? 'Đăng xuất' : 'Sign out'}
-              className="w-9 h-9 rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center text-[#686D76] hover:text-[#17181C] shrink-0 cursor-pointer"
+              className="w-9 h-9 rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] flex items-center justify-center text-[#565B64] hover:text-[#17181C] shrink-0 cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -339,13 +365,17 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
             <button
               type="button"
               onClick={() => setMobileSidebarOpen((v) => !v)}
+              aria-expanded={mobileSidebarOpen}
               aria-label="Toggle workspace sidebar"
               className="lg:hidden w-10 h-10 rounded-[10px] border border-[#E2E4E8] bg-white flex items-center justify-center shrink-0 cursor-pointer"
             >
               {mobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[#686D76] min-w-0">
-              <span className="font-semibold text-[#17181C] whitespace-nowrap truncate max-w-[180px] xl:max-w-none">
+              <span className="font-display font-bold text-[#17181C] sm:hidden whitespace-nowrap">
+                KINETIQ
+              </span>
+              <span className="hidden sm:inline font-semibold text-[#17181C] whitespace-nowrap truncate max-w-[220px] xl:max-w-none">
                 {db.settings.centerName}
               </span>
               <span aria-hidden="true" className="hidden sm:inline shrink-0 text-[#C7CAD1]">·</span>
@@ -375,9 +405,11 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
           </div>
 
           <div className="flex items-center gap-2 shrink-0 relative">
-            <SoundLocaleBar compact />
+            <div className="hidden sm:flex items-center">
+              <SoundLocaleBar compact />
+            </div>
 
-            <div className="relative">
+            <div className="relative" ref={prefsRef}>
               <button
                 type="button"
                 onClick={() => setPrefsOpen((v) => !v)}
@@ -520,40 +552,49 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
               {locale === 'vi' ? 'Đánh dấu tất cả đã đọc' : 'Mark all as read'}
             </button>
           )}
-          {myNotifs.slice(0, 30).map((n) => (
-            <div
-              key={n.id}
-              onClick={() => {
-                serviceGateway.markNotificationRead(currentAccount, n.id);
-                setNotifOpen(false);
-                if (
-                  (mode === 'ADMIN' && n.linkTo.startsWith('/admin')) ||
-                  (mode === 'MANAGEMENT' && n.linkTo.startsWith('/management')) ||
-                  (mode === 'RECEPTION' && n.linkTo.startsWith('/reception')) ||
-                  (mode === 'TRAINER' && n.linkTo.startsWith('/trainer')) ||
-                  (mode === 'FINANCE' && n.linkTo.startsWith('/finance'))
-                ) {
-                  navigate(n.linkTo);
-                }
-              }}
-              className={`p-3.5 rounded-[12px] border cursor-pointer transition-colors ${
-                n.isRead
-                  ? 'bg-white border-[#E9EAEE]'
-                  : 'bg-[#FFF7D6]/45 border-[#FFD43B]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 text-xs text-[#686D76]">
-                <span className="font-mono-tabular">{n.category}</span>
-                <span className="font-mono-tabular">{formatDisplayDateTime(n.createdAt, locale)}</span>
-              </div>
-              <p className="text-sm font-semibold text-[#17181C] mt-1">
-                {locale === 'vi' ? n.titleVi : n.titleEn}
-              </p>
-              <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">
-                {locale === 'vi' ? n.bodyVi : n.bodyEn}
-              </p>
+          {myNotifs.length === 0 ? (
+            <div className="py-10 px-4 text-center rounded-[12px] border border-dashed border-[#E2E4E8] text-xs text-[#565B64]">
+              {locale === 'vi'
+                ? 'Hiện chưa có thông báo hệ thống nào.'
+                : 'No system notifications yet.'}
             </div>
-          ))}
+          ) : (
+            myNotifs.slice(0, 30).map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => {
+                  serviceGateway.markNotificationRead(currentAccount, n.id);
+                  setNotifOpen(false);
+                  if (
+                    (mode === 'ADMIN' && n.linkTo.startsWith('/admin')) ||
+                    (mode === 'MANAGEMENT' && n.linkTo.startsWith('/management')) ||
+                    (mode === 'RECEPTION' && n.linkTo.startsWith('/reception')) ||
+                    (mode === 'TRAINER' && n.linkTo.startsWith('/trainer')) ||
+                    (mode === 'FINANCE' && n.linkTo.startsWith('/finance'))
+                  ) {
+                    navigate(n.linkTo);
+                  }
+                }}
+                className={`w-full text-left p-3.5 rounded-[12px] border cursor-pointer transition-colors ${
+                  n.isRead
+                    ? 'bg-white border-[#E9EAEE]'
+                    : 'bg-[#FFF7D6]/45 border-[#FFD43B]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs text-[#565B64]">
+                  <span className="font-mono-tabular">{n.category}</span>
+                  <span className="font-mono-tabular">{formatDisplayDateTime(n.createdAt, locale)}</span>
+                </div>
+                <p className="text-sm font-semibold text-[#17181C] mt-1">
+                  {locale === 'vi' ? n.titleVi : n.titleEn}
+                </p>
+                <p className="text-xs sm:text-sm text-[#565B64] mt-0.5">
+                  {locale === 'vi' ? n.bodyVi : n.bodyEn}
+                </p>
+              </button>
+            ))
+          )}
         </div>
       </Drawer>
     </div>

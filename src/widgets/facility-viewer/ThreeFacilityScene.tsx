@@ -1,24 +1,33 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Eye, Maximize2, Minimize2, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Crosshair, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { computeSpatialAreaMetrics, SpatialOverlayMode } from '../../domains/reporting/spatialAnalytics';
 import { EquipmentItem, Locale, TrainingArea } from '../../domains/shared/types';
 import { useKinetiqStore } from '../../shared/api/clientStore';
 import { prefersReducedMotion } from '../../shared/motion/presets';
-import { areaIdToPreset, CAMERA_PRESETS, CameraPresetKey, SpatialCameraController } from './spatial/CameraController';
+import { areaIdToPreset, CameraPresetKey, SpatialCameraController } from './spatial/CameraController';
+import {
+  cloneGlbTemplate,
+  getGlbUrlForAssetId,
+  loadFacilityGlbTemplate,
+  mergeGlbHierarchyByMaterial,
+} from './spatial/assets/gltfLoaderCache';
 import { buildArchitecturalFacility, BuiltFacilityResources } from './spatial/geometryBuilders';
+import {
+  buildCanonicalSpatialFacility,
+  CanonicalCameraPresetKey,
+} from './spatial/model/canonicalFacility';
 
 interface ThreeFacilitySceneProps {
   selectedAreaId: string | null;
+  selectedAreaFlyNonce?: number;
   selectedEquipmentId: string | null;
   onSelectArea: (area: TrainingArea) => void;
   onSelectEquipment: (eq: EquipmentItem) => void;
   overlayMode: SpatialOverlayMode;
   onFallbackTo2D: () => void;
-  isFullscreen?: boolean;
-  onToggleFullscreen?: () => void;
   locale: Locale;
 }
 
@@ -39,15 +48,19 @@ function detectSoftwareWebGL(canvas: HTMLCanvasElement): {
   }
 }
 
+function computeResponsiveFov(aspect: number): number {
+  if (aspect >= 1.35) return 35;
+  return Math.min(54, Math.max(35, Math.round(35 * (1.35 / Math.max(0.68, aspect)))));
+}
+
 export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   selectedAreaId,
+  selectedAreaFlyNonce = 0,
   selectedEquipmentId,
   onSelectArea,
   onSelectEquipment,
   overlayMode,
   onFallbackTo2D,
-  isFullscreen = false,
-  onToggleFullscreen,
   locale,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -57,18 +70,51 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     return !detectSoftwareWebGL(document.createElement('canvas')).supported;
   });
   const [dockOpen, setDockOpen] = useState(true);
-  const [presetView, setPresetView] = useState<CameraPresetKey>('OVERVIEW');
+  const [gltfActive, setGltfActive] = useState(false);
+  const [manualPresetState, setManualPresetState] = useState<{
+    preset: CameraPresetKey | null;
+    flyNonce: number;
+  }>({ preset: 'OVERVIEW', flyNonce: 0 });
+  const presetView: CameraPresetKey | null =
+    selectedAreaFlyNonce > manualPresetState.flyNonce && selectedAreaId
+      ? areaIdToPreset(selectedAreaId)
+      : manualPresetState.preset;
+  const [cameraCmd, setCameraCmd] = useState<{
+    preset?: CameraPresetKey;
+    eqId?: string;
+    nonce: number;
+  } | null>(null);
+
+  const canonical = useMemo(
+    () => buildCanonicalSpatialFacility(db.areas, db.equipment),
+    [db.areas, db.equipment],
+  );
+
+  const structuralKey = useMemo(
+    () =>
+      `${db.areas.map((a) => `${a.id}:${a.spatial3D.x}:${a.spatial3D.z}`).join(',')}::${db.equipment.map((e) => `${e.id}:${e.spatialPos.x}:${e.spatialPos.z}:${e.spatialPos.rotY ?? 0}`).join(',')}`,
+    [db.areas, db.equipment],
+  );
 
   const camControllerRef = useRef<SpatialCameraController | null>(null);
-  const requestRenderRef = useRef<() => void>(() => {});
+  const requestRenderRef = useRef<(() => void) & { kickShader?: () => void; triggerOverlayTransition?: () => void }>(() => {});
   const resourcesRef = useRef<BuiltFacilityResources | null>(null);
-
+  const shaderActiveRef = useRef<boolean>(false);
+  const areasRef = useRef(db.areas);
+  const equipmentRef = useRef(db.equipment);
+  const canonicalRef = useRef(canonical);
   const onSelectAreaRef = useRef(onSelectArea);
   const onSelectEqRef = useRef(onSelectEquipment);
+  const flyNonceRef = useRef(selectedAreaFlyNonce);
+
   useEffect(() => {
     onSelectAreaRef.current = onSelectArea;
     onSelectEqRef.current = onSelectEquipment;
-  }, [onSelectArea, onSelectEquipment]);
+    areasRef.current = db.areas;
+    equipmentRef.current = db.equipment;
+    canonicalRef.current = canonical;
+    flyNonceRef.current = selectedAreaFlyNonce;
+  }, [onSelectArea, onSelectEquipment, db.areas, db.equipment, canonical, selectedAreaFlyNonce]);
 
   useEffect(() => {
     if (webglFailed) return;
@@ -104,81 +150,214 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1.5 : 2));
     renderer.setSize(width, height);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 0.94;
     renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#EEF0F4');
+    scene.background = new THREE.Color('#E8E6E0');
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+    const envTarget = pmremGenerator.fromScene(roomEnv, 0.045);
     scene.environment = envTarget.texture;
     roomEnv.dispose();
 
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 200);
-    camera.position.copy(CAMERA_PRESETS.OVERVIEW.position);
+    const camera = new THREE.PerspectiveCamera(
+      computeResponsiveFov(width / Math.max(1, height)),
+      width / Math.max(1, height),
+      0.15,
+      220,
+    );
+    const overview = canonicalRef.current.cameraAnchors.OVERVIEW;
+    camera.position.set(...overview.position);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    controls.dampingFactor = 0.085;
     controls.maxPolarAngle = Math.PI / 2.12;
-    controls.minDistance = 7;
-    controls.maxDistance = 52;
-    controls.target.copy(CAMERA_PRESETS.OVERVIEW.target);
+    controls.minPolarAngle = 0.14;
+    controls.minDistance = 4.6;
+    controls.maxDistance = 48;
+    controls.target.set(...overview.target);
+    const clampControlsTarget = () => {
+      controls.target.x = Math.max(-15, Math.min(13, controls.target.x));
+      controls.target.y = Math.max(0.0, Math.min(3.5, controls.target.y));
+      controls.target.z = Math.max(-14, Math.min(14, controls.target.z));
+    };
+    controls.addEventListener('change', clampControlsTarget);
     controls.update();
 
-    const hemi = new THREE.HemisphereLight('#FFFFFF', '#D2D5DC', 1.15);
+    // Balanced warm daylight architectural lighting (preserves oak, travertine & dark rubber contrast)
+    const hemi = new THREE.HemisphereLight('#FFFDF8', '#9FA6B5', 0.68);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#FFF7E0', 1.6);
-    sun.position.set(16, 28, 14);
+    const sun = new THREE.DirectionalLight('#FFF5E0', 1.25);
+    sun.position.set(16, 26, 15);
     if (!isSoftwareGl) {
       sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.camera.left = -20;
+      sun.shadow.camera.right = 18;
+      sun.shadow.camera.top = 18;
+      sun.shadow.camera.bottom = -18;
+      sun.shadow.bias = -0.0003;
     }
     scene.add(sun);
 
-    const built = buildArchitecturalFacility(scene, db.areas, db.equipment, isSoftwareGl);
+    const rimFill = new THREE.DirectionalLight('#D2E0F7', 0.38);
+    rimFill.position.set(-18, 12, -16);
+    scene.add(rimFill);
+
+    const receptionWarmLight = new THREE.PointLight('#FFE7B8', 1.8, 11);
+    receptionWarmLight.position.set(-6.5, 2.5, -9.8);
+    scene.add(receptionWarmLight);
+
+    const pilatesWarmLight = new THREE.PointLight('#FFECD0', 1.45, 11);
+    pilatesWarmLight.position.set(4.0, 2.7, 3.0);
+    scene.add(pilatesWarmLight);
+
+    const built = buildArchitecturalFacility(
+      scene,
+      canonicalRef.current,
+      areasRef.current,
+      equipmentRef.current,
+      isSoftwareGl,
+    );
     resourcesRef.current = built;
 
     let rafId = 0;
+    let shaderLoopId = 0;
+    let transitionRafId = 0;
     let renderRequested = false;
+    let isIntersecting = true;
     const startMs = performance.now();
     const reduced = prefersReducedMotion();
+
+    const renderFrame = () => {
+      const elapsedSec = reduced ? 0 : (performance.now() - startMs) * 0.001;
+      built.areaSurfaceMats.forEach((m) => {
+        m.uniforms.uTime.value = elapsedSec;
+      });
+      built.areaRimMats.forEach((m) => {
+        m.uniforms.uTime.value = elapsedSec;
+      });
+      built.stripeMats.forEach((m) => {
+        m.uniforms.uTime.value = elapsedSec;
+      });
+
+      const dampingActive = controls.update();
+      renderer.render(scene, camera);
+      container.dataset.drawCalls = String(renderer.info.render.calls);
+      container.dataset.triangles = String(renderer.info.render.triangles);
+      return dampingActive;
+    };
 
     const requestRender = () => {
       if (renderRequested) return;
       renderRequested = true;
       rafId = requestAnimationFrame(() => {
         renderRequested = false;
-        const elapsedSec = reduced ? 0 : (performance.now() - startMs) * 0.001;
-        built.areaSurfaceMats.forEach((m) => {
-          m.uniforms.uTime.value = elapsedSec;
-        });
-        built.areaRimMats.forEach((m) => {
-          m.uniforms.uTime.value = elapsedSec;
-        });
-        built.stripeMats.forEach((m) => {
-          m.uniforms.uTime.value = elapsedSec;
-        });
-
-        const dampingActive = controls.update();
-        renderer.render(scene, camera);
+        const dampingActive = renderFrame();
         if (dampingActive) requestRender();
       });
     };
-    requestRenderRef.current = requestRender;
+
+    // Finite-duration overlay transition (400ms crossfade, then stops)
+    const triggerOverlayTransition = () => {
+      if (transitionRafId) cancelAnimationFrame(transitionRafId);
+      if (reduced) {
+        built.areaSurfaceMats.forEach((m) => {
+          m.uniforms.uTransition.value = 1;
+        });
+        requestRender();
+        return;
+      }
+      const begin = performance.now();
+      const dur = 400;
+      const step = (now: number) => {
+        const raw = Math.min(1, (now - begin) / dur);
+        const eased = 1 - Math.pow(1 - raw, 3);
+        built.areaSurfaceMats.forEach((m) => {
+          m.uniforms.uTransition.value = eased;
+        });
+        requestRender();
+        if (raw < 1) {
+          transitionRafId = requestAnimationFrame(step);
+        } else {
+          transitionRafId = 0;
+        }
+      };
+      transitionRafId = requestAnimationFrame(step);
+    };
+
+    // Bounded throttled shader pulse (~18fps) ONLY when an active highlight/hazard strip is visible AND viewer is visible
+    let lastShaderTick = 0;
+    const shaderTick = (now: number) => {
+      if (reduced || document.hidden || !isIntersecting || !shaderActiveRef.current) {
+        shaderLoopId = 0;
+        return;
+      }
+      if (now - lastShaderTick >= 55) {
+        lastShaderTick = now;
+        requestRender();
+      }
+      shaderLoopId = requestAnimationFrame(shaderTick);
+    };
+
+    const ensureShaderLoop = () => {
+      if (!reduced && !document.hidden && isIntersecting && shaderActiveRef.current && !shaderLoopId) {
+        shaderLoopId = requestAnimationFrame(shaderTick);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden && shaderLoopId) {
+        cancelAnimationFrame(shaderLoopId);
+        shaderLoopId = 0;
+      } else {
+        ensureShaderLoop();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    let intObs: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intObs = new IntersectionObserver((entries) => {
+        isIntersecting = entries.some((e) => e.isIntersecting);
+        if (isIntersecting) {
+          requestRender();
+          ensureShaderLoop();
+        } else if (shaderLoopId) {
+          cancelAnimationFrame(shaderLoopId);
+          shaderLoopId = 0;
+        }
+      });
+      intObs.observe(container);
+    }
+
+    requestRenderRef.current = Object.assign(requestRender, {
+      kickShader: ensureShaderLoop,
+      triggerOverlayTransition,
+    });
     controls.addEventListener('change', requestRender);
 
-    const camCtrl = new SpatialCameraController(camera, controls, requestRender, reduced);
+    const camCtrl = new SpatialCameraController(
+      camera,
+      controls,
+      canonicalRef.current,
+      requestRender,
+      reduced,
+    );
     camControllerRef.current = camCtrl;
     requestRender();
 
     const raycaster = new THREE.Raycaster();
+    raycaster.layers.enableAll();
     const pointerDownPos = { x: 0, y: 0 };
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos.x = e.clientX;
@@ -195,223 +374,336 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       raycaster.setFromCamera(ndc, camera);
       const hits = raycaster.intersectObjects(built.interactiveMeshes, false);
       if (hits.length > 0) {
-        const hitData = hits[0].object.userData;
-        if (hitData.kind === 'EQUIPMENT') {
-          onSelectEqRef.current(hitData.equipment);
-        } else if (hitData.kind === 'AREA') {
-          onSelectAreaRef.current(hitData.area);
+        const hit = hits[0].object;
+        const kind = hit.userData?.kind as string | undefined;
+        if (kind === 'EQUIPMENT' && hit.userData.equipment) {
+          const eq = hit.userData.equipment as EquipmentItem;
+          onSelectEqRef.current(eq);
+        } else if (kind === 'AREA' && hit.userData.area) {
+          const area = hit.userData.area as TrainingArea;
+          onSelectAreaRef.current(area);
+          const nextPreset = areaIdToPreset(area.id);
+          setManualPresetState({ preset: nextPreset, flyNonce: flyNonceRef.current });
+          camCtrl.flyTo(nextPreset);
         }
       }
     };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
-    const handleResize = () => {
-      if (!container) return;
-      const w = container.clientWidth || 960;
-      const h = container.clientHeight || 560;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+    const resizeObs = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const nw = Math.max(300, entry.contentRect.width);
+        const nh = Math.max(320, entry.contentRect.height);
+        const nextAspect = nw / nh;
+        camera.aspect = nextAspect;
+        camera.fov = computeResponsiveFov(nextAspect);
+        camera.updateProjectionMatrix();
+        renderer.setSize(nw, nh);
+        requestRender();
+      }
+    });
+    resizeObs.observe(container);
+
+    // Async Blender 5.3 GLB runtime hydration (GLTFLoader with graceful procedural fallback)
+    let isDisposed = false;
+    const mountedGlbRoots: THREE.Object3D[] = [];
+    const glbOwnedGeos: THREE.BufferGeometry[] = [];
+    const shellAssetId = 'kinetiq-architectural-shell';
+    const eqAssetIds = Array.from(new Set(canonicalRef.current.equipment.map((n) => n.assetId)));
+
+    void (async () => {
+      const shellTplPromise = loadFacilityGlbTemplate(getGlbUrlForAssetId(shellAssetId));
+      const eqTplEntries = await Promise.all(
+        eqAssetIds.map(async (id) => [id, await loadFacilityGlbTemplate(getGlbUrlForAssetId(id))] as const),
+      );
+      const shellTpl = await shellTplPromise;
+      if (isDisposed || !shellTpl) return;
+
+      const eqTplMap = new Map<string, THREE.Group>();
+      for (const [id, tpl] of eqTplEntries) {
+        if (!tpl) return; // Require full synchronized kit before swapping fallback group
+        eqTplMap.set(id, tpl);
+      }
+
+      const glbShell = cloneGlbTemplate(shellTpl, isSoftwareGl);
+      scene.add(glbShell);
+      mountedGlbRoots.push(glbShell);
+
+      // Assemble all 28 positioned Blender equipment models and batch by PBR material into ~12 draw calls
+      const stagingEqGroup = new THREE.Group();
+      stagingEqGroup.name = 'GlbEquipmentStaging';
+      canonicalRef.current.equipment.forEach((node) => {
+        const tpl = eqTplMap.get(node.assetId);
+        if (!tpl) return;
+        const placed = cloneGlbTemplate(tpl, isSoftwareGl);
+        placed.position.set(node.x, 0.08, node.z);
+        placed.rotation.y = node.rotY;
+        stagingEqGroup.add(placed);
+      });
+      const batchedEquipment = mergeGlbHierarchyByMaterial(stagingEqGroup, isSoftwareGl);
+      batchedEquipment.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          glbOwnedGeos.push((obj as THREE.Mesh).geometry);
+        }
+      });
+      scene.add(batchedEquipment);
+      mountedGlbRoots.push(batchedEquipment);
+
+      built.fallbackStaticGroup.visible = false;
+      container.dataset.gltfHydrated = 'true';
+      setGltfActive(true);
       requestRender();
-    };
-    window.addEventListener('resize', handleResize);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
-    ro?.observe(container);
+    })();
 
     return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', handleResize);
-      ro?.disconnect();
-      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      isDisposed = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (shaderLoopId) cancelAnimationFrame(shaderLoopId);
+      if (transitionRafId) cancelAnimationFrame(transitionRafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      intObs?.disconnect();
+      resizeObs.disconnect();
+      controls.removeEventListener('change', clampControlsTarget);
+      controls.removeEventListener('change', requestRender);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      controls.removeEventListener('change', requestRender);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      mountedGlbRoots.forEach((rootObj) => {
+        rootObj.parent?.remove(rootObj);
+      });
+      glbOwnedGeos.forEach((g) => g.dispose());
       camCtrl.dispose();
+      camControllerRef.current = null;
+      resourcesRef.current = null;
       controls.dispose();
+      built.dispose();
       envTarget.dispose();
       pmremGenerator.dispose();
-      built.geometries.forEach((g) => g.dispose());
-      built.materials.forEach((m) => m.dispose());
       renderer.dispose();
-      resourcesRef.current = null;
-      camControllerRef.current = null;
     };
-  }, [db.areas, db.equipment, webglFailed]);
+  }, [structuralKey, webglFailed]);
 
-  // Synchronize GLSL overlay metrics & non-overwriting selection rim highlight
+  // Incremental domain state -> GLSL uniforms & equipment indicator updates (zero scene teardown)
   useEffect(() => {
     const built = resourcesRef.current;
     if (!built) return;
-    const isOverlay = overlayMode !== 'STANDARD';
+
+    const byId = new Map(
+      db.areas.map((a) => [a.id, computeSpatialAreaMetrics(db, a, overlayMode)]),
+    );
 
     built.areaSurfaceMats.forEach((shaderMat, areaId) => {
-      const area = db.areas.find((a) => a.id === areaId);
-      if (!area) return;
-      shaderMat.uniforms.uBaseColor.value.set(area.spatial3D.color || '#F7F8FA');
-      if (isOverlay) {
-        const metric = computeSpatialAreaMetrics(db, area, overlayMode);
-        shaderMat.uniforms.uOverlayColor.value.set(metric.colorHex);
-        shaderMat.uniforms.uOverlayMix.value = metric.hasData ? 0.92 : 0.35;
-        shaderMat.uniforms.uRatio.value = Math.max(0, Math.min(1, metric.ratioPercent / 100));
-      } else {
-        shaderMat.uniforms.uOverlayMix.value = 0;
-        shaderMat.uniforms.uRatio.value = 0;
-      }
+      const m = byId.get(areaId);
+      if (!m) return;
+      // Preserve previous target color/mix before transitioning
+      (shaderMat.uniforms.uPrevOverlayColor.value as THREE.Color).copy(
+        shaderMat.uniforms.uOverlayColor.value as THREE.Color,
+      );
+      shaderMat.uniforms.uPrevOverlayMix.value = shaderMat.uniforms.uOverlayMix.value;
+
+      (shaderMat.uniforms.uOverlayColor.value as THREE.Color).set(m.colorHex);
+      shaderMat.uniforms.uOverlayMix.value = overlayMode === 'STANDARD' ? 0.0 : m.hasData ? 0.72 : 0.2;
+      shaderMat.uniforms.uRatio.value = Math.min(1.5, m.ratioPercent / 100);
+      shaderMat.uniforms.uOverCapacity.value = m.isOverCapacity ? 1.0 : 0.0;
+      shaderMat.uniforms.uTransition.value = 0.0;
     });
 
+    let hasActiveRim = false;
     built.areaRimMats.forEach((rimMat, areaId) => {
-      rimMat.uniforms.uActive.value = areaId === selectedAreaId ? 1.0 : 0.0;
+      const isSelected = areaId === selectedAreaId;
+      rimMat.uniforms.uActive.value = isSelected ? 1.0 : 0.0;
+      if (isSelected) hasActiveRim = true;
     });
 
-    built.eqMeshes.forEach((mesh, eqId) => {
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      const eq = db.equipment.find((e) => e.id === eqId);
-      if (!eq) return;
-      if (eqId === selectedEquipmentId) {
-        mat.color.set('#FFD43B');
-      } else if (eq.technicalStatus !== 'OPERATIONAL') {
-        mat.color.set('#B42318');
-      } else if (eq.equipmentType === 'PILATES_REFORMER') {
-        mat.color.set('#17181C');
-      } else {
-        mat.color.set('#353840');
+    let hasMaintHazard = false;
+    db.equipment.forEach((eq) => {
+      const isMaint = eq.technicalStatus !== 'OPERATIONAL';
+      if (isMaint) hasMaintHazard = true;
+
+      const stripMat = built.eqStripMats.get(eq.id);
+      if (stripMat) {
+        const isSelectedEq = eq.id === selectedEquipmentId;
+        stripMat.color.set(
+          isSelectedEq
+            ? '#FFD43B'
+            : isMaint
+              ? '#B42318'
+              : eq.allocationStatus === 'RESERVED'
+                ? '#F5B700'
+                : '#15803D',
+        );
+        stripMat.emissive.set(isMaint ? '#B42318' : isSelectedEq ? '#F5B700' : '#000000');
+        stripMat.emissiveIntensity = isMaint ? 0.45 : isSelectedEq ? 0.35 : 0;
       }
+
+      const hazard = built.eqHazardPlanes.get(eq.id);
+      if (hazard) hazard.visible = isMaint;
     });
 
-    requestRenderRef.current();
-  }, [selectedAreaId, selectedEquipmentId, overlayMode, db]);
+    shaderActiveRef.current = hasActiveRim || hasMaintHazard;
+    if (containerRef.current) {
+      containerRef.current.dataset.overlayMode = overlayMode;
+      containerRef.current.dataset.overlayActive = overlayMode !== 'STANDARD' ? 'true' : 'false';
+      containerRef.current.dataset.selectedArea = selectedAreaId ?? '';
+    }
+    requestRenderRef.current.triggerOverlayTransition?.();
+    requestRenderRef.current.kickShader?.();
+  }, [db, overlayMode, selectedAreaId, selectedEquipmentId]);
+
+  // Synchronize imperative Three.js camera flight when user clicks a zone pill in top toolbar
+  useEffect(() => {
+    if (!selectedAreaFlyNonce || !selectedAreaId) return;
+    const preset = areaIdToPreset(selectedAreaId);
+    if (containerRef.current) {
+      containerRef.current.dataset.activePreset = preset;
+    }
+    camControllerRef.current?.flyTo(preset);
+  }, [selectedAreaFlyNonce, selectedAreaId]);
+
+  useEffect(() => {
+    if (!cameraCmd) return;
+    if (cameraCmd.preset) {
+      if (containerRef.current) {
+        containerRef.current.dataset.activePreset = cameraCmd.preset;
+      }
+      camControllerRef.current?.flyTo(cameraCmd.preset);
+    } else if (cameraCmd.eqId && resourcesRef.current) {
+      const eqRoot = resourcesRef.current.eqMeshes.get(cameraCmd.eqId);
+      if (eqRoot) {
+        const target = eqRoot.position.clone().add(new THREE.Vector3(0, 0.35, 0));
+        camControllerRef.current?.focusPoint(target);
+      }
+    }
+  }, [cameraCmd]);
 
   const applyCameraPreset = (preset: CameraPresetKey) => {
-    setPresetView(preset);
-    camControllerRef.current?.flyTo(preset);
+    setManualPresetState({ preset, flyNonce: selectedAreaFlyNonce });
+    setCameraCmd((prev) => ({ preset, nonce: (prev?.nonce ?? 0) + 1 }));
+    // Bidirectional sync: clicking a zone camera preset also updates Inspector & top toolbar selection!
+    const anchor = canonical.cameraAnchors[preset];
+    if (anchor?.areaId && anchor.areaId !== selectedAreaId) {
+      const matchedArea = db.areas.find((a) => a.id === anchor.areaId);
+      if (matchedArea) onSelectArea(matchedArea);
+    }
+  };
+
+  const focusSelectedEquipment = () => {
+    if (!selectedEquipmentId) return;
+    setManualPresetState({ preset: null, flyNonce: selectedAreaFlyNonce });
+    setCameraCmd((prev) => ({ eqId: selectedEquipmentId, nonce: (prev?.nonce ?? 0) + 1 }));
   };
 
   if (webglFailed) {
     return (
-      <div className="bg-white border border-[#E2E4E8] rounded-[16px] p-10 text-center space-y-4">
-        <p className="text-base font-semibold text-[#17181C]">
+      <div className="h-[520px] rounded-[16px] border border-[#E2E4E8] bg-[#F7F8FA] p-6 flex flex-col items-center justify-center text-center space-y-3">
+        <p className="font-display font-bold text-lg text-[#17181C]">
           {locale === 'vi'
-            ? 'Trình duyệt hiện chưa hỗ trợ WebGL 3D. Đang sẵn sàng chế độ Mặt bằng 2D.'
-            : 'WebGL 3D context is unavailable on this browser. Switch to the interactive 2D floorplan.'}
+            ? 'Trình duyệt không khả dụng WebGL 3D tăng tốc phần cứng'
+            : 'WebGL 3D context unavailable on this device'}
+        </p>
+        <p className="text-sm text-[#686D76] max-w-md">
+          {locale === 'vi'
+            ? 'Chuyển sang Sơ đồ Kiến trúc 2D đồng bộ hình học để tiếp tục giám sát sức chứa và bảo trì thiết bị.'
+            : 'Switch to the synchronized canonical 2D Blueprint for full interactive inspection.'}
         </p>
         <button
           type="button"
           onClick={onFallbackTo2D}
-          className="px-5 py-2.5 rounded-[10px] bg-[#FFD43B] text-[#17181C] text-sm font-semibold cursor-pointer"
+          className="h-10 px-5 rounded-[10px] bg-[#17181C] text-white text-sm font-semibold cursor-pointer"
         >
-          {locale === 'vi' ? 'Chuyển sang Sơ đồ 2D' : 'Open 2D Floorplan'}
+          {locale === 'vi' ? 'Mở Sơ đồ Kiến trúc 2D' : 'Open 2D Architectural Plan'}
         </button>
       </div>
     );
   }
 
-  return (
-    <div className="relative rounded-[16px] overflow-hidden border border-[#E2E4E8] bg-[#EEF0F4]">
-      <div
-        ref={containerRef}
-        className={`w-full cursor-grab active:cursor-grabbing ${
-          isFullscreen ? 'h-[78vh] min-h-[540px]' : 'h-[480px] sm:h-[580px] xl:h-[640px]'
-        }`}
-        aria-label={locale === 'vi' ? 'Mô hình 3D trung tâm KINETIQ' : 'KINETIQ 3D Facility Scene'}
-      />
+  const cameraAnchorList: CanonicalCameraPresetKey[] = [
+    'OVERVIEW',
+    'ISOMETRIC',
+    'TOP_DOWN',
+    'RECEPTION',
+    'GYM',
+    'YOGA',
+    'PILATES',
+    'DANCE',
+    'PT',
+  ];
 
-      {/* Minimal Orientation Pill */}
-      <div className="absolute top-3.5 left-3.5 bg-[#17181C]/92 backdrop-blur-sm text-white px-3.5 py-2 rounded-[10px] border border-[#25272C] pointer-events-none">
-        <p className="font-mono-tabular text-xs font-semibold text-[#FFD43B]">
-          KINETIQ STUDIO · ~850 m²
+  return (
+    <div
+      data-spatial-mode="3d"
+      className="relative h-[560px] rounded-[16px] overflow-hidden border border-[#25272C] bg-[#EAECEF]"
+    >
+      <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+      {/* Minimal Corner Telemetry Pill */}
+      <div className="hidden sm:block absolute top-3.5 left-3.5 bg-[#17181C]/90 backdrop-blur-sm text-white px-3.5 py-2 rounded-[10px] border border-[#25272C] pointer-events-none">
+        <p className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#FFD43B]">
+          {gltfActive
+            ? `KINETIQ STUDIO 3D · ${db.areas.reduce((sum, a) => sum + a.areaSqm, 0)} M² ARCHITECTURAL VIEW`
+            : `KINETIQ STUDIO 3D · ${db.areas.reduce((sum, a) => sum + a.areaSqm, 0)} M²`}
         </p>
-        <p className="text-[11px] text-[#C4C8D0]">
+        <p className="text-xs text-[#E4E6EB] mt-0.5">
           {locale === 'vi'
-            ? 'Kéo để xoay · Cuộn để thu phóng · Nhấp phòng hoặc máy tập'
-            : 'Drag to orbit · Scroll to zoom · Click studio or equipment'}
+            ? 'Kéo xoay · Cuộn thu phóng · Nhấn khu vực hoặc máy để chọn'
+            : 'Drag to orbit · Scroll to zoom · Click zone or station'}
         </p>
       </div>
 
-      {/* Collapsible Bottom Camera Dock */}
+      {/* Dedicated 3D Camera Preset Dock (Zero Duplicates with Top Toolbar) */}
       <div className="absolute bottom-3.5 left-3.5 right-3.5 flex items-end justify-between gap-2 pointer-events-none">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-[#17181C]/95 backdrop-blur-sm border border-[#25272C] rounded-[12px] p-2 text-white">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-[#17181C]/94 backdrop-blur-sm border border-[#25272C] rounded-[12px] p-1.5 text-white shadow-lg">
           <button
             type="button"
-            onClick={() => setDockOpen((v) => !v)}
             aria-expanded={dockOpen}
-            className="h-8 px-3 rounded-[8px] bg-[#25272C] hover:bg-[#34373F] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            onClick={() => setDockOpen((v) => !v)}
+            aria-label={locale === 'vi' ? 'Góc nhìn Camera 3D' : 'Toggle 3D Camera Presets'}
+            className="h-8 px-2.5 rounded-[8px] text-xs font-semibold inline-flex items-center gap-1.5 bg-[#25272C] hover:bg-[#31343B] cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#FFD43B]" />
-            <span>{locale === 'vi' ? 'Góc máy 3D' : 'Camera'}</span>
+            <span className="hidden sm:inline">{locale === 'vi' ? 'Góc máy' : 'Camera'}</span>
           </button>
 
-          {dockOpen && (
-            <>
-              <button
-                type="button"
-                onClick={() => applyCameraPreset('OVERVIEW')}
-                className={`h-8 px-3 rounded-[8px] text-xs font-medium cursor-pointer ${
-                  presetView === 'OVERVIEW' ? 'bg-[#FFD43B] text-[#17181C] font-semibold' : 'hover:bg-[#25272C]'
-                }`}
-              >
-                {locale === 'vi' ? 'Toàn cảnh' : 'Overview'}
-              </button>
-              <button
-                type="button"
-                onClick={() => applyCameraPreset('PILATES')}
-                className={`h-8 px-3 rounded-[8px] text-xs font-medium cursor-pointer ${
-                  presetView === 'PILATES' ? 'bg-[#FFD43B] text-[#17181C] font-semibold' : 'hover:bg-[#25272C]'
-                }`}
-              >
-                Pilates
-              </button>
-              <button
-                type="button"
-                onClick={() => applyCameraPreset('GYM')}
-                className={`h-8 px-3 rounded-[8px] text-xs font-medium cursor-pointer ${
-                  presetView === 'GYM' ? 'bg-[#FFD43B] text-[#17181C] font-semibold' : 'hover:bg-[#25272C]'
-                }`}
-              >
-                Gym &amp; PT
-              </button>
-              {selectedAreaId && (
+          {dockOpen &&
+            cameraAnchorList.map((key) => {
+              const anchor = canonical.cameraAnchors[key];
+              const active = presetView === key;
+              return (
                 <button
+                  key={key}
                   type="button"
-                  onClick={() => applyCameraPreset(areaIdToPreset(selectedAreaId))}
-                  className="h-8 px-3 rounded-[8px] text-xs font-medium hover:bg-[#25272C] text-[#FFD43B] cursor-pointer"
+                  aria-pressed={active}
+                  onClick={() => applyCameraPreset(key)}
+                  className={`h-8 px-2.5 rounded-[8px] text-xs font-medium cursor-pointer transition-colors ${
+                    active ? 'bg-[#FFD43B] text-[#17181C] font-semibold' : 'hover:bg-[#25272C] text-[#E4E6EB]'
+                  }`}
                 >
-                  {locale === 'vi' ? 'Focus vùng chọn' : 'Focus Selected'}
+                  {locale === 'vi' ? anchor.labelVi : anchor.labelEn}
                 </button>
-              )}
-            </>
-          )}
+              );
+            })}
 
-          <button
-            type="button"
-            onClick={() => applyCameraPreset('OVERVIEW')}
-            aria-label={locale === 'vi' ? 'Đặt lại góc nhìn' : 'Reset camera'}
-            title={locale === 'vi' ? 'Đặt lại góc nhìn' : 'Reset camera'}
-            className="h-8 px-2.5 rounded-[8px] hover:bg-[#25272C] text-xs inline-flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-
-          {onToggleFullscreen && (
+          {selectedEquipmentId && (
             <button
               type="button"
-              onClick={onToggleFullscreen}
-              aria-label={isFullscreen ? (locale === 'vi' ? 'Thu nhỏ' : 'Exit fullscreen') : (locale === 'vi' ? 'Toàn màn hình' : 'Fullscreen')}
-              title={isFullscreen ? (locale === 'vi' ? 'Thu nhỏ' : 'Exit fullscreen') : (locale === 'vi' ? 'Toàn màn hình' : 'Fullscreen')}
-              className="h-8 px-2.5 rounded-[8px] hover:bg-[#25272C] text-xs inline-flex items-center gap-1 cursor-pointer"
+              onClick={focusSelectedEquipment}
+              className="h-8 px-2.5 rounded-[8px] text-xs font-semibold inline-flex items-center gap-1 bg-[#25272C] hover:bg-[#31343B] text-[#FFD43B] border border-[#FFD43B]/35 cursor-pointer"
             >
-              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <Crosshair className="w-3.5 h-3.5" />
+              <span>{locale === 'vi' ? 'Zoom thiết bị' : 'Focus Unit'}</span>
             </button>
           )}
 
           <button
             type="button"
-            onClick={onFallbackTo2D}
-            aria-label={locale === 'vi' ? 'Chuyển sang Sơ đồ 2D' : 'Switch to 2D Floorplan'}
-            className="h-8 px-3 rounded-[8px] bg-white text-[#17181C] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            onClick={() => applyCameraPreset('OVERVIEW')}
+            aria-label={locale === 'vi' ? 'Đặt lại góc nhìn Toàn cảnh' : 'Reset camera to Overview'}
+            title={locale === 'vi' ? 'Đặt lại góc nhìn Toàn cảnh' : 'Reset camera to Overview'}
+            className="h-8 px-2 rounded-[8px] hover:bg-[#25272C] text-[#E4E6EB] inline-flex items-center cursor-pointer"
           >
-            <Eye className="w-3.5 h-3.5" />
-            <span>2D Plan</span>
+            <RotateCcw className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

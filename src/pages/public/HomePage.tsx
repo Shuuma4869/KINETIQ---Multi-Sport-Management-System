@@ -460,7 +460,17 @@ export const HomePage: React.FC = () => {
                   <Button
                     size="sm"
                     variant={cap.remainingSpots > 0 ? 'solar' : 'outline'}
-                    onClick={() => navigate(`/member/classes/${ses.id}`)}
+                    onClick={() =>
+                      navigate(
+                        currentAccount?.role === 'MEMBER'
+                          ? `/member/classes/${ses.id}`
+                          : currentAccount?.role === 'MANAGER'
+                            ? `/management/sessions/${ses.id}`
+                            : currentAccount?.role === 'TRAINER'
+                              ? `/trainer/classes/${ses.id}`
+                              : `/login?next=${encodeURIComponent(`/member/classes/${ses.id}`)}`,
+                      )
+                    }
                   >
                     {cap.remainingSpots > 0
                       ? locale === 'vi'
@@ -488,8 +498,10 @@ export const HomePage: React.FC = () => {
       <section className="bg-white border-y border-[#E2E4E8]">
         <div className="kinetiq-container-editorial py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6 space-y-5">
-            <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
-              {locale === 'vi' ? '05. Kiến trúc 850 m² & Thiết bị' : '05. 850 sqm Architecture & Gear'}
+            <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#565B64]">
+              {locale === 'vi'
+                ? `05. Kiến trúc ${db.areas.reduce((s, a) => s + a.areaSqm, 0)} m² & Thiết bị`
+                : `05. ${db.areas.reduce((s, a) => s + a.areaSqm, 0)} sqm Architecture & Gear`}
             </p>
             <h2 className="font-display font-bold text-3xl tracking-[-0.02em] text-[#17181C]">
               {locale === 'vi' ? '5 phân khu liên thông trên mô hình không gian 3D/2D' : '5 dedicated zones linked to live spatial telemetry'}
@@ -628,10 +640,10 @@ export const HomePage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {db.plans.map((plan) => {
+            {db.plans.filter((p) => p.isActive).map((plan) => {
               const currentV =
                 plan.versions.find((v) => v.id === plan.currentVersionId) ?? plan.versions[0];
-              const featured = plan.code === 'ALL-ACC-30';
+              const featured = plan.isFeatured;
               return (
                 <div
                   key={plan.id}
@@ -689,10 +701,25 @@ export const HomePage: React.FC = () => {
               );
             })}
           </div>
-          <div className="flex justify-end">
-            <Button variant="outline" onClick={() => navigate('/membership-plans')}>
-              {locale === 'vi' ? `So sánh chi tiết cả ${db.plans.length} gói hội viên →` : `Compare all ${db.plans.length} plans →`}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-mono-tabular text-xs font-bold uppercase tracking-wider text-[#9A6700]">
+                CORE · PRO · ELITE · APEX
+              </span>
+              <span className="text-xs text-[#686D76]">
+                {locale === 'vi'
+                  ? 'Mỗi gói hội viên kích hoạt tương ứng một hạng thẻ kim loại 3D & đặc quyền đặt lịch sớm.'
+                  : 'Every active plan unlocks a precision 3D metal card tier & advance booking privileges.'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button variant="solar" onClick={() => navigate('/membership-collection')}>
+                {locale === 'vi' ? 'Khám phá Bộ sưu tập Thẻ 3D →' : 'Explore 3D Metal Card Tiers →'}
+              </Button>
+              <Button variant="outline" onClick={() => navigate('/membership-plans')}>
+                {locale === 'vi' ? `So sánh cả ${db.plans.length} gói hội viên →` : `Compare all ${db.plans.length} plans →`}
+              </Button>
+            </div>
           </div>
         </div>
       </section>
@@ -766,7 +793,7 @@ export const HomePage: React.FC = () => {
                   “{locale === 'vi' ? item.quoteVi : item.quoteEn}”
                 </p>
                 <p className="text-xs font-semibold text-[#17181C]">{item.name}</p>
-                <p className="text-[11px] text-[#858A93]">{item.contextVi}</p>
+                <p className="text-[11px] text-[#565B64]">{item.contextVi}</p>
               </div>
             ))}
           </div>
@@ -790,6 +817,7 @@ export const HomePage: React.FC = () => {
                   <div key={idx} className="py-4">
                     <button
                       type="button"
+                      aria-expanded={open}
                       onClick={() => setOpenFaqIdx(open ? null : idx)}
                       className="w-full flex items-center justify-between gap-4 text-left text-sm font-semibold text-[#17181C] cursor-pointer"
                     >

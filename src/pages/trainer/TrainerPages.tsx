@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { assertTrainerSessionScope } from '../../domains/identity/rbac';
+import { evaluateMemberIdentity } from '../../domains/membership/tierDomain';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import { formatDisplayDate, formatDisplayDateTime, formatDisplayTime, parseMs } from '../../domains/shared/time';
@@ -8,6 +9,10 @@ import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
+import {
+  MembershipStandingBadge,
+  MembershipTierBadge,
+} from '../../shared/ui/MembershipIdentityBadges';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -16,7 +21,6 @@ import {
   Input,
   Pagination,
   SearchField,
-  Select,
   StatusBadge,
   Surface,
   useToastStore,
@@ -181,19 +185,21 @@ export const TrainerSchedulePage: React.FC = () => {
             placeholder={locale === 'vi' ? 'Tìm lớp...' : 'Search session...'}
             className="w-52"
           />
-          <Select
+          <SelectField
+            ariaLabel={locale === 'vi' ? 'Lọc trạng thái lớp' : 'Filter session status'}
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onChange={(v) => {
+              setStatusFilter(v);
               setPage(1);
             }}
-            className="w-40"
-          >
-            <option value="ALL">{locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses'}</option>
-            <option value="PUBLISHED">PUBLISHED</option>
-            <option value="COMPLETED">COMPLETED</option>
-            <option value="CANCELLED">CANCELLED</option>
-          </Select>
+            className="w-44"
+            options={[
+              { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
+              { value: 'PUBLISHED', label: 'PUBLISHED' },
+              { value: 'COMPLETED', label: 'COMPLETED' },
+              { value: 'CANCELLED', label: 'CANCELLED' },
+            ]}
+          />
         </div>
       </div>
 
@@ -249,7 +255,7 @@ export const TrainerClassAttendancePage: React.FC = () => {
 
   let scopeDenied = false;
   try {
-    if (account) assertTrainerSessionScope(account, session);
+    if (account) assertTrainerSessionScope(account, session, { state: db });
   } catch {
     scopeDenied = true;
   }
@@ -259,8 +265,8 @@ export const TrainerClassAttendancePage: React.FC = () => {
       <ErrorState
         message={
           locale === 'vi'
-            ? 'PERMISSION_DENIED (DEMO-17): Bạn không được phân công phụ trách lớp học này nên không thể truy cập danh sách điểm danh.'
-            : 'PERMISSION_DENIED (DEMO-17): You are not assigned to this session.'
+            ? 'Không có quyền truy cập: Bạn không được phân công phụ trách lớp học này nên không thể truy cập danh sách điểm danh.'
+            : 'Access denied: You are not assigned to this session and cannot access its attendance roster.'
         }
       />
     );
@@ -297,26 +303,7 @@ export const TrainerClassAttendancePage: React.FC = () => {
     }
   };
 
-  const correctAttendance = (bookingId: string, status: 'PRESENT' | 'EXCUSED_ABSENCE') => {
-    setErrMsg(null);
-    try {
-      serviceGateway.correctBookingAttendance(
-        account,
-        bookingId,
-        status,
-        locale === 'vi' ? 'Hiệu chỉnh trạng thái điểm danh có kiểm toán' : 'Auditable attendance correction',
-      );
-      soundEngine.play('attendance.marked');
-      pushToast({
-        kind: 'info',
-        silent: true,
-        title: locale === 'vi' ? `Đã hiệu chỉnh → ${status}` : `Corrected → ${status}`,
-      });
-    } catch (err) {
-      soundEngine.play('action.error');
-      setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
-    }
-  };
+  const sessionTrials = (db.trialAppointments ?? []).filter((t) => t.sessionId === session.id);
 
   return (
     <div className="space-y-5">
@@ -353,13 +340,36 @@ export const TrainerClassAttendancePage: React.FC = () => {
       </div>
 
       <Surface className="p-4 space-y-2">
+        {pagedRoster.length === 0 ? (
+          <EmptyState
+            title={locale === 'vi' ? 'Chưa có học viên hội viên nào đặt buổi tập này' : 'No member bookings on this roster'}
+            description={
+              locale === 'vi'
+                ? 'Kiểm tra danh sách Khách tập thử hoặc Khách mời Guest Pass bên dưới nếu có.'
+                : 'Check Trial Visitors or Sponsored Guest Passes below if applicable.'
+            }
+          />
+        ) : (
         <div className="divide-y divide-[#E9EAEE]">
           {pagedRoster.map((bk) => {
             const m = db.members.find((mem) => mem.id === bk.memberId);
+            const rosterIdentity = m ? evaluateMemberIdentity(db, m.id) : null;
             return (
               <div key={bk.id} className="py-3.5 first:pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-bold text-[#17181C]">{m?.fullName ?? bk.memberId}</p>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-bold text-[#17181C]">{m?.fullName ?? bk.memberId}</p>
+                    {rosterIdentity && (
+                      <>
+                        <MembershipTierBadge tierCode={rosterIdentity.effectiveTier?.code} locale={locale} />
+                        <MembershipStandingBadge
+                          standing={rosterIdentity.standing}
+                          daysRemaining={rosterIdentity.daysRemaining}
+                          locale={locale}
+                        />
+                      </>
+                    )}
+                  </div>
                   <p className="font-mono-tabular text-xs text-[#686D76]">
                     {m?.memberCode} {bk.allocatedEquipmentId ? `· ${bk.allocatedEquipmentId.toUpperCase()}` : ''} ·{' '}
                     {bk.status}
@@ -379,37 +389,14 @@ export const TrainerClassAttendancePage: React.FC = () => {
                       </Button>
                     </>
                   ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge status={bk.status} locale={locale} />
-                      {account && (account.role === 'MANAGER' || account.role === 'SYSTEM_ADMIN') && (
-                        <>
-                          {(bk.status === 'NO_SHOW' || bk.status === 'EXCUSED_ABSENCE') && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => correctAttendance(bk.id, 'PRESENT')}
-                            >
-                              {locale === 'vi' ? 'Hiệu chỉnh: Có mặt' : 'Correct → Present'}
-                            </Button>
-                          )}
-                          {bk.status === 'ATTENDED' && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => correctAttendance(bk.id, 'EXCUSED_ABSENCE')}
-                            >
-                              {locale === 'vi' ? 'Hiệu chỉnh: Có phép' : 'Correct → Excused'}
-                            </Button>
-                          )}
-                        </>
-                      )}
-                    </div>
+                    <StatusBadge status={bk.status} locale={locale} />
                   )}
                 </div>
               </div>
             );
           })}
         </div>
+        )}
         <Pagination
           page={safePage}
           totalPages={totalPages}
@@ -418,6 +405,177 @@ export const TrainerClassAttendancePage: React.FC = () => {
           pageSize={pageSize}
         />
       </Surface>
+
+      {/* Trial Visitors Roster for this Session (Phase 9 §5.2 — resource & attendance visibility) */}
+      {sessionTrials.length > 0 && (
+        <Surface className="p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display font-bold text-sm text-[#17181C]">
+              {locale === 'vi' ? 'Khách tập thử (Trial Appointment) trong lớp' : 'Trial Visitors in Session'}
+            </h2>
+            <span className="font-mono-tabular text-xs text-[#565B64]">
+              {sessionTrials.length} {locale === 'vi' ? 'lịch thử' : 'trials'}
+            </span>
+          </div>
+          <div className="divide-y divide-[#E9EAEE]">
+            {sessionTrials.map((trl) => {
+              const lead = db.leads.find((l) => l.id === trl.leadId);
+              const eq = trl.allocatedEquipmentId ?? trl.historicalEquipmentId;
+              return (
+                <div key={trl.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-[#17181C]">{lead?.fullName ?? trl.leadId}</span>
+                      <StatusBadge status={trl.status} locale={locale} />
+                    </div>
+                    <p className="font-mono-tabular text-[11px] text-[#565B64]">
+                      {lead?.phone ?? ''}
+                      {eq ? ` · ${eq.toUpperCase()}` : ''}
+                    </p>
+                  </div>
+                  {(trl.status === 'SCHEDULED' || trl.status === 'ARRIVED') && (
+                    <div className="flex flex-wrap gap-2">
+                      {trl.status === 'SCHEDULED' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setErrMsg(null);
+                            try {
+                              serviceGateway.markTrialAttendance(account, trl.id, 'ARRIVED');
+                              soundEngine.play('attendance.marked');
+                              pushToast({ kind: 'success', title: `${lead?.fullName ?? trl.id} -> ARRIVED`, silent: true });
+                            } catch (err) {
+                              soundEngine.play('action.error');
+                              setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Đã đến lớp' : 'Arrived'}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="solar"
+                        onClick={() => {
+                          setErrMsg(null);
+                          try {
+                            serviceGateway.markTrialAttendance(account, trl.id, 'COMPLETED');
+                            soundEngine.play('attendance.marked');
+                            pushToast({ kind: 'success', title: `${lead?.fullName ?? trl.id} -> COMPLETED`, silent: true });
+                          } catch (err) {
+                            soundEngine.play('action.error');
+                            setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                          }
+                        }}
+                      >
+                        {locale === 'vi' ? 'Hoàn tất tập thử' : 'Complete Trial'}
+                      </Button>
+                      {trl.status === 'SCHEDULED' && (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => {
+                            setErrMsg(null);
+                            try {
+                              serviceGateway.markTrialAttendance(account, trl.id, 'NO_SHOW');
+                              soundEngine.play('action.warning');
+                              pushToast({ kind: 'warning', title: `${lead?.fullName ?? trl.id} -> NO_SHOW`, silent: true });
+                            } catch (err) {
+                              soundEngine.play('action.error');
+                              setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Vắng mặt' : 'No-show'}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Surface>
+      )}
+
+      {/* Sponsored Guest Passes Roster for this Session (R7-03 / R7-17) */}
+      {(db.guestPasses ?? []).filter((gp) => gp.sessionId === session.id).length > 0 && (
+        <Surface className="p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display font-bold text-sm text-[#17181C]">
+              {locale === 'vi' ? 'Khách mời Hạng thẻ (Guest Pass) trong lớp' : 'Sponsored Guest Passes in Session'}
+            </h2>
+            <span className="font-mono-tabular text-xs text-[#686D76]">
+              {(db.guestPasses ?? []).filter((gp) => gp.sessionId === session.id).length} guests
+            </span>
+          </div>
+          <div className="divide-y divide-[#E9EAEE]">
+            {(db.guestPasses ?? [])
+              .filter((gp) => gp.sessionId === session.id)
+              .map((gp) => {
+                const sponsor = db.members.find((m) => m.id === gp.sponsorMemberId);
+                return (
+                  <div key={gp.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[#17181C]">{gp.guestFullName}</span>
+                        <MembershipTierBadge tierCode={gp.tierCodeAtIssue} locale={locale} />
+                        <StatusBadge status={gp.status} locale={locale} />
+                      </div>
+                      <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                        {gp.passCode} · {locale === 'vi' ? 'Bảo lãnh:' : 'Sponsor:'} {sponsor?.fullName ?? gp.sponsorMemberId}
+                        {(gp.allocatedEquipmentId || gp.historicalEquipmentId)
+                          ? ` · ${(gp.allocatedEquipmentId ?? gp.historicalEquipmentId)!.toUpperCase()}`
+                          : ''}
+                      </p>
+                    </div>
+                    {(gp.status === 'RESERVED' || gp.status === 'ARRIVED') && (
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="solar"
+                          onClick={() => {
+                            setErrMsg(null);
+                            try {
+                              serviceGateway.markGuestPassAttendance(account, gp.id, 'COMPLETED');
+                              soundEngine.play('attendance.marked');
+                              pushToast({ kind: 'success', title: `${gp.passCode} -> COMPLETED`, silent: true });
+                            } catch (err) {
+                              soundEngine.play('action.error');
+                              setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Hoàn tất tham gia' : 'Complete'}
+                        </Button>
+                        {gp.status === 'RESERVED' && (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => {
+                              setErrMsg(null);
+                              try {
+                                serviceGateway.markGuestPassAttendance(account, gp.id, 'NO_SHOW');
+                                soundEngine.play('action.warning');
+                                pushToast({ kind: 'warning', title: `${gp.passCode} -> NO_SHOW`, silent: true });
+                              } catch (err) {
+                                soundEngine.play('action.error');
+                                setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+                              }
+                            }}
+                          >
+                            {locale === 'vi' ? 'Vắng mặt' : 'No-show'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+        </Surface>
+      )}
     </div>
   );
 };

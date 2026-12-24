@@ -1,16 +1,17 @@
 # Test Report & Requirement Traceability Matrix — KINETIQ
 
-## 1. Automated Verification Summary (Observed Execution)
+## 1. Automated Verification Summary (Phase 9 Observed Execution)
 
 | Check | Command Executed | Outcome | Details |
 | :--- | :--- | :--- | :--- |
-| **TypeScript Static Check** | `npm run typecheck` (`tsc --noEmit`) | **PASS (0 errors)** | Clean under TypeScript `^5.9.3` across domain, mock gateway, checkout, 3D viewer, UI & tests |
+| **TypeScript Static Check** | `npm run typecheck` (`tsc --noEmit`) | **PASS (0 errors)** | Clean under TypeScript `^5.9.3` across domain, application handlers, mock gateway, checkout, 3D viewer, Card Studio, UI & tests |
 | **ESLint Quality Gate** | `npm run lint` (`eslint src`) | **PASS (0 errors, 0 warnings)** | Flat config (`eslint.config.js`) with `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks` |
-| **Vitest Domain & Regression Suite** | `npm run test` (`vitest run`) | **PASS (6/6 files, 68/68 tests, ~6.6s)** | All 34 baseline tests (`DEMO-01..DEMO-24`) + 34 Phase 3 audit regression specs (`REG-01..REG-40`) |
-| **Vite Production Bundle** | `npm run build` (`vite build`) | **PASS (built in 530ms)** | `2,819` modules transformed (`index` `735.80 kB`, `ThreeFacilityScene` `578.73 kB`) |
-| **Chrome Headless CDP E2E & Scale** | `npm run test:browser` (`scripts/verify-browser.mjs`) | **PASS (36 assertions, 20 PNGs)** | `0` console/page/network errors; zero horizontal overflow across 13 viewports (`320..3840px`) |
+| **Vitest Domain, Adversarial & Graphics Suite** | `npm run test` (`vitest run`) | **PASS (12/12 files, 111/111 tests)** | Includes `domain.test.ts` (`DEMO-01..24`), `phase3-audit-regressions.test.ts` (`REG-01..40`), `phase4`–`phase8` suites, `spatial-3d-graphics.test.ts`, and `phase9-adversarial-and-scenarios.test.ts` (`REG-P9-01..07`) |
+| **Vite Production Bundle** | `npm run build` (`vite build`) | **PASS (~1.1s)** | `2,858` modules transformed; all 9 commercial photography JPEGs hashed & bundled into `dist/assets/` (0 production 404s) |
+| **Blender 5.3.0 Headless Asset Build** | `D:\Blender\blender.exe --background --python scripts/blender/build_kinetiq_dollhouse.py` | **PASS (exit 0)** | Generated `kinetiq_dollhouse_master.blend`, 7 `.glb` binaries (`83,164` triangles), and 4 Cycles renders (`docs/screenshots/phase-9/blender-renders/`) |
+| **Chrome Headless CDP E2E, Visual & Responsive** | `npm run test:browser` (`scripts/verify-browser.mjs`) | **PASS (76/76 assertions, 62 PNGs)** | `0` console/page/network errors; 100% bundled images decoded; Blender GLB hydrated & material-batched (`139` draw calls, `83,164` triangles); persistent GLSL overlay ON/OFF verified; zero overflow across `320..2560px` (incl. `430px`) + `125%` zoom; telemetry in `docs/audit/phase-9-browser-metrics.json` |
 
-See [`docs/audit/PHASE_3_AUDIT_REMEDIATION.md`](./audit/PHASE_3_AUDIT_REMEDIATION.md) for full `AUD-01..AUD-35` regression mapping.
+See [`docs/audit/PHASE_9_FINAL_REPORT.md`](./audit/PHASE_9_FINAL_REPORT.md) and [`docs/audit/PHASE_9_REGRESSION_REPORT.md`](./audit/PHASE_9_REGRESSION_REPORT.md) for complete Phase 9 evidence.
 
 ---
 

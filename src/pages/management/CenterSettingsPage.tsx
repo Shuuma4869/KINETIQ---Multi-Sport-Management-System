@@ -23,7 +23,9 @@ export const CenterSettingsPage: React.FC = () => {
     closeHour: s.closeHour,
     cancellationDeadlineHours: s.cancellationDeadlineHours,
     waitlistOfferDurationMinutes: s.waitlistOfferDurationMinutes,
+    classArrivalOpenBeforeMinutes: s.classArrivalOpenBeforeMinutes ?? 45,
     attendanceOpenBeforeMinutes: s.attendanceOpenBeforeMinutes,
+    attendanceCloseAfterMinutes: s.attendanceCloseAfterMinutes ?? 120,
     noShowFinalizeAfterMinutes: s.noShowFinalizeAfterMinutes,
     cleaningBufferDefaultMinutes: s.cleaningBufferDefaultMinutes,
     contactEmail: s.contactEmail ?? 'concierge@kinetiq.vn',
@@ -47,7 +49,9 @@ export const CenterSettingsPage: React.FC = () => {
       form.closeHour !== db.settings.closeHour ||
       form.cancellationDeadlineHours !== db.settings.cancellationDeadlineHours ||
       form.waitlistOfferDurationMinutes !== db.settings.waitlistOfferDurationMinutes ||
+      form.classArrivalOpenBeforeMinutes !== (db.settings.classArrivalOpenBeforeMinutes ?? 45) ||
       form.attendanceOpenBeforeMinutes !== db.settings.attendanceOpenBeforeMinutes ||
+      (form.attendanceCloseAfterMinutes ?? 120) !== (db.settings.attendanceCloseAfterMinutes ?? 120) ||
       form.noShowFinalizeAfterMinutes !== db.settings.noShowFinalizeAfterMinutes ||
       form.cleaningBufferDefaultMinutes !== db.settings.cleaningBufferDefaultMinutes ||
       (form.contactEmail ?? '') !== (db.settings.contactEmail ?? 'concierge@kinetiq.vn') ||
@@ -55,19 +59,29 @@ export const CenterSettingsPage: React.FC = () => {
     [db.settings, form],
   );
 
-  const hoursImpact = useMemo(
-    () =>
-      serviceGateway.previewCenterSettingsImpact({
-        openHour: form.openHour,
-        closeHour: form.closeHour,
-      }),
-    [form.openHour, form.closeHour],
-  );
+  const [settingsResolution, setSettingsResolution] = useState<'BLOCK_IF_CONFLICT' | 'CANCEL_AND_RESTORE_IMPACTED'>('BLOCK_IF_CONFLICT');
+  const [confirmSaveSettingsOpen, setConfirmSaveSettingsOpen] = useState(false);
+
+  const hoursImpact = useMemo(() => {
+    void db.sessions;
+    void db.trialAppointments;
+    return serviceGateway.previewCenterSettingsImpact({
+      openHour: form.openHour,
+      closeHour: form.closeHour,
+    });
+  }, [form.openHour, form.closeHour, db.sessions, db.trialAppointments]);
+
+  const hasHoursConflict = hoursImpact.impactedSessionsCount > 0 || hoursImpact.impactedTrialsCount > 0;
 
   const saveSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    setConfirmSaveSettingsOpen(true);
+  };
+
+  const commitSettingsUpdate = () => {
     try {
-      serviceGateway.updateCenterSettings(account, form);
+      serviceGateway.updateCenterSettings(account, form, settingsResolution);
+      setConfirmSaveSettingsOpen(false);
       pushToast({
         kind: 'success',
         title: locale === 'vi' ? 'Đã lưu cấu hình trung tâm' : 'Center settings updated',
@@ -90,7 +104,9 @@ export const CenterSettingsPage: React.FC = () => {
       closeHour: db.settings.closeHour,
       cancellationDeadlineHours: db.settings.cancellationDeadlineHours,
       waitlistOfferDurationMinutes: db.settings.waitlistOfferDurationMinutes,
+      classArrivalOpenBeforeMinutes: db.settings.classArrivalOpenBeforeMinutes ?? 45,
       attendanceOpenBeforeMinutes: db.settings.attendanceOpenBeforeMinutes,
+      attendanceCloseAfterMinutes: db.settings.attendanceCloseAfterMinutes ?? 120,
       noShowFinalizeAfterMinutes: db.settings.noShowFinalizeAfterMinutes,
       cleaningBufferDefaultMinutes: db.settings.cleaningBufferDefaultMinutes,
       contactEmail: db.settings.contactEmail ?? 'concierge@kinetiq.vn',
@@ -243,19 +259,40 @@ export const CenterSettingsPage: React.FC = () => {
               />
               <Input
                 label={locale === 'vi' ? 'Múi giờ' : 'Timezone'}
-                value="Asia/Ho_Chi_Minh"
+                value={locale === 'vi' ? 'Việt Nam — UTC+7' : 'Vietnam — UTC+7'}
                 disabled
               />
             </div>
 
-            {hoursImpact.impactedSessionsCount > 0 && (
-              <div className="p-3.5 rounded-[10px] bg-[#FFF7D6] border border-[#F5B700]/60 flex items-start gap-2.5 text-xs text-[#17181C]">
-                <AlertTriangle className="w-4 h-4 text-[#A16207] shrink-0 mt-0.5" />
-                <span>
-                  {locale === 'vi'
-                    ? `Cảnh báo: Khung giờ ${form.openHour}–${form.closeHour} hiện nằm ngoài giờ của ${hoursImpact.impactedSessionsCount} buổi tập tương lai (${hoursImpact.impactedBookingCount} đặt chỗ đã xác nhận).`
-                    : `Warning: ${hoursImpact.impactedSessionsCount} upcoming session(s) (${hoursImpact.impactedBookingCount} bookings) fall outside ${form.openHour}–${form.closeHour}.`}
-                </span>
+            {hasHoursConflict && (
+              <div className="p-3.5 rounded-[10px] bg-[#FFF7D6] border border-[#F5B700]/60 space-y-2.5 text-xs text-[#17181C]">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-[#A16207] shrink-0 mt-0.5" />
+                  <span>
+                    {locale === 'vi'
+                      ? `Cảnh báo tác động: Khung giờ ${form.openHour}–${form.closeHour} xung đột với ${hoursImpact.impactedSessionsCount} buổi tập (${hoursImpact.impactedBookingCount} đặt chỗ) và ${hoursImpact.impactedTrialsCount} lịch tập thử tương lai.`
+                      : `Impact Preview: ${hoursImpact.impactedSessionsCount} upcoming session(s) (${hoursImpact.impactedBookingCount} bookings) and ${hoursImpact.impactedTrialsCount} trial(s) fall outside ${form.openHour}–${form.closeHour}.`}
+                  </span>
+                </div>
+                <SelectField
+                  label={locale === 'vi' ? 'Phương án xử lý xung đột giờ mở cửa' : 'Conflict Resolution Strategy'}
+                  value={settingsResolution}
+                  onChange={(v) => setSettingsResolution(v as 'BLOCK_IF_CONFLICT' | 'CANCEL_AND_RESTORE_IMPACTED')}
+                  options={[
+                    {
+                      value: 'BLOCK_IF_CONFLICT',
+                      label: locale === 'vi'
+                        ? 'Chặn lưu nếu còn buổi tập/tập thử ngoài khung giờ'
+                        : 'Block save if active sessions/trials fall outside hours',
+                    },
+                    {
+                      value: 'CANCEL_AND_RESTORE_IMPACTED',
+                      label: locale === 'vi'
+                        ? 'Hủy buổi tập & lịch thử ngoài giờ + Hoàn 100% lượt'
+                        : 'Cancel out-of-hours sessions & trials + Restore 100% credits',
+                    },
+                  ]}
+                />
               </div>
             )}
           </Surface>
@@ -289,12 +326,30 @@ export const CenterSettingsPage: React.FC = () => {
                 hint={locale === 'vi' ? 'Hết hạn tự chuyển người kế tiếp.' : 'Auto-promotes next FIFO member on expiry.'}
               />
               <Input
-                label={locale === 'vi' ? 'Mở điểm danh trước giờ lớp (phút)' : 'Attendance Open Before Start (min)'}
+                label={locale === 'vi' ? 'Mở check-in đến lớp trước (phút)' : 'Class Arrival Open Before (min)'}
+                type="number"
+                min={0}
+                max={240}
+                value={form.classArrivalOpenBeforeMinutes}
+                onChange={(e) => setForm((f) => ({ ...f, classArrivalOpenBeforeMinutes: Number(e.target.value) }))}
+                hint={locale === 'vi' ? 'Áp dụng thống nhất tại quầy & cổng khu tập.' : 'Unified across front-desk & zone gates.'}
+              />
+              <Input
+                label={locale === 'vi' ? 'HLV mở điểm danh trước (phút)' : 'Trainer Attendance Open Before (min)'}
                 type="number"
                 min={0}
                 max={180}
                 value={form.attendanceOpenBeforeMinutes}
                 onChange={(e) => setForm((f) => ({ ...f, attendanceOpenBeforeMinutes: Number(e.target.value) }))}
+              />
+              <Input
+                label={locale === 'vi' ? 'Khóa điểm danh sau kết thúc (phút)' : 'Attendance Window Close After End (min)'}
+                type="number"
+                min={15}
+                max={720}
+                value={form.attendanceCloseAfterMinutes ?? 120}
+                onChange={(e) => setForm((f) => ({ ...f, attendanceCloseAfterMinutes: Number(e.target.value) }))}
+                hint={locale === 'vi' ? 'Quá mốc này HLV không thể tự điểm danh; cần Quản lý đính chính.' : 'After cutoff, Trainers are locked; Manager correction required.'}
               />
               <Input
                 label={locale === 'vi' ? 'Mốc chốt vắng mặt No-show (phút)' : 'No-Show Finalize After Start (min)'}
@@ -397,13 +452,22 @@ export const CenterSettingsPage: React.FC = () => {
               />
             </div>
 
-            {closureImpact.affectedSessions.length > 0 && (
+            {(closureImpact.affectedSessions.length > 0 ||
+              closureImpact.affectedTrialsCount > 0 ||
+              closureImpact.activeVisitsInScopeCount > 0) && (
               <div className="p-3.5 rounded-[10px] bg-[#FDECE9] border border-[#B42318]/25 text-xs text-[#17181C] space-y-2">
                 <p className="font-semibold text-[#B42318]">
                   {locale === 'vi'
-                    ? `Ảnh hưởng ${closureImpact.affectedSessions.length} buổi tập · ${closureImpact.affectedBookingsCount} đặt chỗ đã xác nhận`
-                    : `Impacts ${closureImpact.affectedSessions.length} session(s) · ${closureImpact.affectedBookingsCount} confirmed bookings`}
+                    ? `Ảnh hưởng ${closureImpact.affectedSessions.length} buổi tập · ${closureImpact.affectedBookingsCount} đặt chỗ · ${closureImpact.affectedTrialsCount} lịch tập thử`
+                    : `Impacts ${closureImpact.affectedSessions.length} session(s) · ${closureImpact.affectedBookingsCount} bookings · ${closureImpact.affectedTrialsCount} trial(s)`}
                 </p>
+                {closureImpact.activeVisitsInScopeCount > 0 && (
+                  <p className="text-[11px] text-[#7A271A]">
+                    {locale === 'vi'
+                      ? `Lưu ý: Hiện có ${closureImpact.activeVisitsInScopeCount} hội viên đang ở trong phạm vi đóng cửa (họ vẫn được phép check-out bình thường).`
+                      : `Note: ${closureImpact.activeVisitsInScopeCount} member(s) are currently inside this scope (check-out remains permitted).`}
+                  </p>
+                )}
                 <SelectField
                   label={locale === 'vi' ? 'Phương án xử lý lớp trùng lịch' : 'Overlap Handling'}
                   value={clsPolicy}
@@ -482,6 +546,56 @@ export const CenterSettingsPage: React.FC = () => {
           )}
         </Surface>
       </div>
+
+      <Surface className="p-6 space-y-3">
+        <h2 className="font-display font-bold text-base text-[#17181C]">
+          {locale === 'vi' ? 'Lịch sử thay đổi cấu hình & đóng cửa' : 'Governance & Closure Change History'}
+        </h2>
+        {db.auditLogs.filter((a) => a.entityType === 'CenterSettings' || a.entityType === 'FacilityClosure').length === 0 ? (
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi' ? 'Chưa có thay đổi cấu hình hoặc đóng cửa nào được ghi nhận.' : 'No governance or closure changes logged yet.'}
+          </p>
+        ) : (
+          <div className="divide-y divide-[#E9EAEE] text-xs">
+            {db.auditLogs
+              .filter((a) => a.entityType === 'CenterSettings' || a.entityType === 'FacilityClosure')
+              .slice(0, 8)
+              .map((a) => (
+                <div key={a.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono-tabular font-bold text-[#17181C]">{a.action}</span>
+                    {a.newState && <span className="ml-2 text-[#494D56]">{a.newState}</span>}
+                  </div>
+                  <span className="font-mono-tabular text-[#686D76]">
+                    {formatDisplayDateTime(a.timestamp, locale)}
+                  </span>
+                </div>
+              ))}
+          </div>
+        )}
+      </Surface>
+
+      <ConfirmDialog
+        open={confirmSaveSettingsOpen}
+        onClose={() => setConfirmSaveSettingsOpen(false)}
+        onConfirm={commitSettingsUpdate}
+        title={locale === 'vi' ? 'Xác nhận lưu cấu hình trung tâm' : 'Confirm Center Settings Update'}
+        description={
+          hasHoursConflict
+            ? settingsResolution === 'CANCEL_AND_RESTORE_IMPACTED'
+              ? locale === 'vi'
+                ? `Thay đổi giờ hoạt động thành ${form.openHour}–${form.closeHour} sẽ hủy ${hoursImpact.impactedSessionsCount} buổi tập & ${hoursImpact.impactedTrialsCount} lịch thử ngoài giờ, hoàn 100% lượt cho ${hoursImpact.impactedBookingCount} đặt chỗ và ghi vào nhật ký kiểm toán.`
+                : `Updating hours to ${form.openHour}–${form.closeHour} will cancel ${hoursImpact.impactedSessionsCount} session(s) & ${hoursImpact.impactedTrialsCount} trial(s), restore ${hoursImpact.impactedBookingCount} booking credits, and write an audit log.`
+              : locale === 'vi'
+                ? `Có ${hoursImpact.impactedSessionsCount} buổi tập & ${hoursImpact.impactedTrialsCount} lịch thử nằm ngoài giờ ${form.openHour}–${form.closeHour}. Chính sách hiện tại sẽ chặn lưu cho đến khi bạn chọn phương án hủy hoặc điều chỉnh giờ.`
+                : `${hoursImpact.impactedSessionsCount} session(s) & ${hoursImpact.impactedTrialsCount} trial(s) fall outside ${form.openHour}–${form.closeHour}. Current resolution strategy will block commit.`
+            : locale === 'vi'
+              ? `Áp dụng cấu hình mới (${form.openHour}–${form.closeHour}, hủy trước ${form.cancellationDeadlineHours}h, giữ chỗ ${form.waitlistOfferDurationMinutes}p) cho toàn trung tâm?`
+              : `Apply updated settings (${form.openHour}–${form.closeHour}, ${form.cancellationDeadlineHours}h cancel cutoff, ${form.waitlistOfferDurationMinutes}m waitlist hold)?`
+        }
+        variant={hasHoursConflict && settingsResolution === 'CANCEL_AND_RESTORE_IMPACTED' ? 'danger' : 'solar'}
+        confirmLabel={locale === 'vi' ? 'Xác nhận & Lưu cấu hình' : 'Confirm & Save'}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTargetId)}

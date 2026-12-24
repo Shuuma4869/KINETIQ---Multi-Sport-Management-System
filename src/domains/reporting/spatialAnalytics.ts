@@ -15,6 +15,7 @@ export interface SpatialAreaMetrics {
   numerator: number;
   denominator: number;
   ratioPercent: number;
+  isOverCapacity?: boolean;
   hasData: boolean;
   calculatedAtIso: string;
   colorHex: string;
@@ -63,33 +64,50 @@ export function computeSpatialAreaMetrics(
     const activeZoneEntries = state.zoneAccesses.filter(
       (z) => z.areaId === area.id && z.status !== 'EXITED',
     ).length;
+    const areaSessionIds = new Set(
+      state.sessions.filter((s) => s.areaId === area.id && s.status === 'PUBLISHED').map((s) => s.id),
+    );
+    const activeGuestArrivals = (state.guestPasses ?? []).filter(
+      (gp) => gp.status === 'ARRIVED' && gp.sessionId && areaSessionIds.has(gp.sessionId),
+    ).length;
+    const activeTrialArrivals = (state.trialAppointments ?? []).filter(
+      (t) => t.status === 'ARRIVED' && (t.areaId === area.id || (t.sessionId && areaSessionIds.has(t.sessionId))),
+    ).length;
+    const totalPhysical = activeZoneEntries + activeGuestArrivals + activeTrialArrivals;
     const cap = Math.max(0, area.capacity);
-    const ratioPercent = cap > 0 ? Math.min(100, Math.round((activeZoneEntries / cap) * 100)) : 0;
-    const colorHex =
-      activeZoneEntries === 0
-        ? '#F7F8FA'
+    const isOverCapacity = cap > 0 ? totalPhysical > cap : totalPhysical > 0;
+    const ratioPercent = cap > 0 ? Math.round((totalPhysical / cap) * 100) : totalPhysical > 0 ? 100 : 0;
+    const colorHex = isOverCapacity
+      ? '#B42318'
+      : totalPhysical === 0
+        ? '#CBD5E1'
         : ratioPercent >= 75
-          ? '#FFD43B'
-          : '#FFF7D6';
+          ? '#F5B700'
+          : '#22C55E';
     return {
       areaId: area.id,
       areaCode: area.code,
-      numerator: activeZoneEntries,
+      numerator: totalPhysical,
       denominator: cap,
       ratioPercent,
+      isOverCapacity,
       hasData: true,
       calculatedAtIso: nowIso,
       colorHex,
-      statusLabelVi: `${activeZoneEntries}/${cap} người đang tập`,
-      statusLabelEn: `${activeZoneEntries}/${cap} in zone now`,
+      statusLabelVi: isOverCapacity
+        ? `Quá tải ${totalPhysical}/${cap} người (${ratioPercent}%)`
+        : `${totalPhysical}/${cap} người đang tập`,
+      statusLabelEn: isOverCapacity
+        ? `Over capacity ${totalPhysical}/${cap} (${ratioPercent}%)`
+        : `${totalPhysical}/${cap} in zone now`,
       detailVi:
-        activeZoneEntries === 0
-          ? 'Hiện tại 0 lượt quét vào phân khu (chỉ đếm hiện diện vật lý).'
-          : `${activeZoneEntries} lượt hiện diện vật lý đang mở trong phân khu.`,
+        totalPhysical === 0
+          ? 'Hiện tại 0 lượt hiện diện vật lý trong phân khu (hội viên, khách thử & khách mời).'
+          : `${activeZoneEntries} hội viên + ${activeTrialArrivals} khách tập thử + ${activeGuestArrivals} khách mời đang hiện diện.`,
       detailEn:
-        activeZoneEntries === 0
-          ? '0 active zone entries right now (strict physical occupancy).'
-          : `${activeZoneEntries} active zone access entries currently open.`,
+        totalPhysical === 0
+          ? '0 physical arrivals in zone right now (members, trials & guest passes).'
+          : `${activeZoneEntries} member(s), ${activeTrialArrivals} trial(s), and ${activeGuestArrivals} guest(s) present.`,
     };
   }
 
@@ -119,27 +137,48 @@ export function computeSpatialAreaMetrics(
     }
     let bookedPlusHeld = 0;
     let totalEffective = 0;
+    let overCapacitySessionsCount = 0;
     for (const ses of upcomingAreaSessions) {
       const cap = computeEffectiveSessionCapacity(state, ses);
-      bookedPlusHeld += cap.confirmedBookings + cap.activeHolds;
+      const sesUsed =
+        cap.confirmedBookings + cap.activeHolds + cap.trialAppointmentsCount + cap.guestPassesCount;
+      if (sesUsed > cap.effectiveCapacity) {
+        overCapacitySessionsCount += 1;
+      }
+      bookedPlusHeld += sesUsed;
       totalEffective += cap.effectiveCapacity;
     }
-    const ratioPercent = totalEffective > 0 ? Math.min(100, Math.round((bookedPlusHeld / totalEffective) * 100)) : 0;
-    const colorHex =
-      ratioPercent >= 85 ? '#FFE066' : ratioPercent >= 50 ? '#FFF3B8' : '#F7F8FA';
+    const isOverCapacity =
+      overCapacitySessionsCount > 0 ||
+      (totalEffective > 0 ? bookedPlusHeld > totalEffective : bookedPlusHeld > 0);
+    const ratioPercent = totalEffective > 0 ? Math.round((bookedPlusHeld / totalEffective) * 100) : bookedPlusHeld > 0 ? 100 : 0;
+    const colorHex = isOverCapacity
+      ? '#B42318'
+      : ratioPercent >= 85
+        ? '#F5B700'
+        : ratioPercent >= 40
+          ? '#FFD43B'
+          : ratioPercent > 0
+            ? '#22C55E'
+            : '#94A3B8';
     return {
       areaId: area.id,
       areaCode: area.code,
       numerator: bookedPlusHeld,
       denominator: totalEffective,
       ratioPercent,
+      isOverCapacity,
       hasData: true,
       calculatedAtIso: nowIso,
       colorHex,
-      statusLabelVi: `${bookedPlusHeld}/${totalEffective} chỗ đã giữ`,
-      statusLabelEn: `${bookedPlusHeld}/${totalEffective} seats reserved`,
-      detailVi: `Tính trên ${upcomingAreaSessions.length} buổi tập mở đặt chỗ hôm nay.`,
-      detailEn: `Computed across ${upcomingAreaSessions.length} upcoming session(s) today.`,
+      statusLabelVi: isOverCapacity
+        ? `Quá tải ${overCapacitySessionsCount} lớp (${bookedPlusHeld}/${totalEffective} chỗ · ${ratioPercent}%)`
+        : `${bookedPlusHeld}/${totalEffective} chỗ đã giữ`,
+      statusLabelEn: isOverCapacity
+        ? `Over capacity on ${overCapacitySessionsCount} class(es) (${bookedPlusHeld}/${totalEffective} · ${ratioPercent}%)`
+        : `${bookedPlusHeld}/${totalEffective} seats reserved`,
+      detailVi: `Tính trên ${upcomingAreaSessions.length} buổi tập mở đặt chỗ hôm nay (booking, hold, tập thử & khách mời).`,
+      detailEn: `Computed across ${upcomingAreaSessions.length} upcoming session(s) today (bookings, holds, trials & guest passes).`,
     };
   }
 
@@ -173,7 +212,7 @@ export function computeSpatialAreaMetrics(
       ratioPercent,
       hasData: true,
       calculatedAtIso: nowIso,
-      colorHex: faultyEq > 0 ? '#FFF0C2' : '#EDF7F0',
+      colorHex: faultyEq > 0 ? '#F59E0B' : '#16A34A',
       statusLabelVi: `${opEq}/${areaEq.length} thiết bị sẵn sàng`,
       statusLabelEn: `${opEq}/${areaEq.length} machines ready`,
       detailVi: `${opEq} đạt chuẩn vận hành / ${areaEq.length} thiết bị.`,
@@ -200,7 +239,7 @@ export function computeSpatialAreaMetrics(
     ratioPercent: areaEq.length > 0 ? Math.round((faultyEq / areaEq.length) * 100) : 0,
     hasData: areaEq.length > 0 || openOrdersInArea > 0,
     calculatedAtIso: nowIso,
-    colorHex: pendingImpactInArea > 0 ? '#FDECE9' : faultyEq > 0 ? '#FFF4D5' : '#F7F8FA',
+    colorHex: pendingImpactInArea > 0 ? '#DC2626' : faultyEq > 0 ? '#F59E0B' : '#16A34A',
     statusLabelVi:
       faultyEq > 0
         ? `${faultyEq} máy bảo trì · ${pendingImpactInArea} case chờ`

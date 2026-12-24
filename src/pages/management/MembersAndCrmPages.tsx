@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
+import { evaluateMemberIdentity } from '../../domains/membership/tierDomain';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import {
   buildVnIso,
@@ -10,10 +11,15 @@ import {
   getVnDateKey,
   parseMs,
 } from '../../domains/shared/time';
-import { AccountStatus, Lead, LeadStatus } from '../../domains/shared/types';
+import { AccountStatus, Lead, LeadStatus, TrialAppointment } from '../../domains/shared/types';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
-import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
+import { ConfirmDialog, FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
+import {
+  MembershipStandingBadge,
+  MembershipStandingPanel,
+  MembershipTierBadge,
+} from '../../shared/ui/MembershipIdentityBadges';
 import {
   Button,
   Dialog,
@@ -160,7 +166,8 @@ export const MembersListPage: React.FC = () => {
                 <th className="py-3 px-4">Code</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Họ tên' : 'Member'}</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Liên hệ' : 'Contact'}</th>
-                <th className="py-3 px-4">{locale === 'vi' ? 'Trạng thái' : 'Status'}</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Hạng thẻ & Tình trạng' : 'Tier & Standing'}</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Trạng thái TK' : 'Account'}</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Gói hiện có' : 'Memberships'}</th>
                 <th className="py-3 px-4 text-right">{locale === 'vi' ? 'Thao tác' : 'Action'}</th>
               </tr>
@@ -170,6 +177,7 @@ export const MembersListPage: React.FC = () => {
                 const activeMs = db.memberships.filter(
                   (ms) => ms.memberId === m.id && ms.status === 'ACTIVE',
                 );
+                const identity = evaluateMemberIdentity(db, m.id);
                 return (
                   <tr key={m.id} className="hover:bg-[#F7F8FA]">
                     <td className="py-3 px-4 font-mono-tabular font-bold">{m.memberCode}</td>
@@ -177,6 +185,16 @@ export const MembersListPage: React.FC = () => {
                     <td className="py-3 px-4 text-[#686D76]">
                       <div className="font-mono-tabular">{m.phone}</div>
                       <div className="text-[11px]">{m.email}</div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <MembershipTierBadge tierCode={identity.effectiveTier?.code} locale={locale} />
+                        <MembershipStandingBadge
+                          standing={identity.standing}
+                          daysRemaining={identity.daysRemaining}
+                          locale={locale}
+                        />
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <StatusBadge status={m.status} locale={locale} />
@@ -252,10 +270,12 @@ export const MemberDetailPage: React.FC = () => {
   const [reason, setReason] = useState('');
   const [noteInput, setNoteInput] = useState('');
 
+  const navigate = useNavigate();
   const member = db.members.find((m) => m.id === id);
   if (!member) return <EmptyState title="Member not found" />;
 
   const overview = serviceGateway.getMemberOverview(account, member.id);
+  const memberIdentity = evaluateMemberIdentity(db, member.id);
 
   const handleFreeze = (msId: string) => {
     try {
@@ -313,11 +333,29 @@ export const MemberDetailPage: React.FC = () => {
           <Button
             size="sm"
             variant="outline"
-            onClick={() =>
-              serviceGateway.updateMemberProfile(account, member.id, {
-                status: member.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE',
-              })
-            }
+            onClick={() => {
+              try {
+                serviceGateway.updateMemberProfile(account, member.id, {
+                  status: member.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE',
+                });
+                pushToast({
+                  kind: 'success',
+                  title:
+                    member.status === 'ACTIVE'
+                      ? locale === 'vi'
+                        ? 'Đã tạm khóa tài khoản hội viên'
+                        : 'Member suspended'
+                      : locale === 'vi'
+                        ? 'Đã mở khóa tài khoản hội viên'
+                        : 'Member reactivated',
+                });
+              } catch (err) {
+                pushToast({
+                  kind: 'error',
+                  title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                });
+              }
+            }}
           >
             {member.status === 'ACTIVE'
               ? locale === 'vi'
@@ -329,6 +367,19 @@ export const MemberDetailPage: React.FC = () => {
           </Button>
         </div>
       </Surface>
+
+      <MembershipStandingPanel
+        memberName={member.fullName}
+        memberCode={member.memberCode}
+        joinedAt={member.joinedAt}
+        identity={memberIdentity}
+        locale={locale}
+        onInspectCard={
+          portalBase === '/management'
+            ? () => navigate('/management/membership-identity')
+            : undefined
+        }
+      />
 
       <Tabs
         activeId={tab}
@@ -367,22 +418,39 @@ export const MemberDetailPage: React.FC = () => {
                 variant="carbon"
                 onClick={() => {
                   if (!noteInput.trim()) return;
-                  serviceGateway.addMemberNote(account, member.id, noteInput);
-                  setNoteInput('');
+                  try {
+                    serviceGateway.addMemberNote(account, member.id, noteInput);
+                    setNoteInput('');
+                    pushToast({
+                      kind: 'success',
+                      title: locale === 'vi' ? 'Đã lưu ghi chú nhân sự' : 'Staff note saved',
+                    });
+                  } catch (err) {
+                    pushToast({
+                      kind: 'error',
+                      title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                    });
+                  }
                 }}
               >
                 {locale === 'vi' ? 'Lưu' : 'Add'}
               </Button>
             </div>
             <div className="space-y-2 pt-2">
-              {member.notes.map((n) => (
-                <div key={n.id} className="p-2.5 rounded-[8px] bg-[#F7F8FA] text-xs">
-                  <p className="text-[#17181C]">{n.content}</p>
-                  <p className="font-mono-tabular text-[10px] text-[#686D76] mt-0.5">
-                    {formatDisplayDateTime(n.createdAt, locale)}
-                  </p>
-                </div>
-              ))}
+              {member.notes.length === 0 ? (
+                <p className="text-xs text-[#565B64] py-2">
+                  {locale === 'vi' ? 'Chưa có ghi chú nhân sự nào cho hội viên này.' : 'No staff notes recorded yet.'}
+                </p>
+              ) : (
+                member.notes.map((n) => (
+                  <div key={n.id} className="p-2.5 rounded-[8px] bg-[#F7F8FA] text-xs">
+                    <p className="text-[#17181C]">{n.content}</p>
+                    <p className="font-mono-tabular text-[10px] text-[#565B64] mt-0.5">
+                      {formatDisplayDateTime(n.createdAt, locale)}
+                    </p>
+                  </div>
+                ))
+              )}
             </div>
           </Surface>
         </div>
@@ -566,6 +634,19 @@ export const LeadsCrmPage: React.FC = () => {
   const [trialTrainerId, setTrialTrainerId] = useState(db.trainers[0]?.id ?? 'trn_01');
   const [trialNote, setTrialNote] = useState('');
   const [trialErr, setTrialErr] = useState<string | null>(null);
+  const [rescheduleTargetAppt, setRescheduleTargetAppt] = useState<TrialAppointment | null>(null);
+  const [cancelTrialTarget, setCancelTrialTarget] = useState<TrialAppointment | null>(null);
+  const [cancelTrialReason, setCancelTrialReason] = useState('');
+  const [editLeadTarget, setEditLeadTarget] = useState<Lead | null>(null);
+  const [editLeadName, setEditLeadName] = useState('');
+  const [editLeadPhone, setEditLeadPhone] = useState('');
+  const [editLeadSlot, setEditLeadSlot] = useState('');
+  const [editLeadNote, setEditLeadNote] = useState('');
+  const [editLeadErr, setEditLeadErr] = useState<string | null>(null);
+  const [correctNoShowTrial, setCorrectNoShowTrial] = useState<TrialAppointment | null>(null);
+  const [correctTrialReason, setCorrectTrialReason] = useState('');
+  const [correctTrialErr, setCorrectTrialErr] = useState<string | null>(null);
+  const [expandedLeadId, setExpandedLeadId] = useState<string | null>(null);
 
   const trialCandidateSessions = useMemo(() => {
     if (!scheduleLeadTarget) return [];
@@ -585,8 +666,9 @@ export const LeadsCrmPage: React.FC = () => {
       .slice(0, 12);
   }, [db, scheduleLeadTarget]);
 
-  const openScheduleTrial = (lead: Lead) => {
+  const openScheduleTrial = (lead: Lead, existingAppt?: TrialAppointment) => {
     setScheduleLeadTarget(lead);
+    setRescheduleTargetAppt(existingAppt ?? null);
     setTrialErr(null);
     setTrialNote('');
     setTrialDate(getVnDateKey(db.demoClockIso));
@@ -615,19 +697,31 @@ export const LeadsCrmPage: React.FC = () => {
     if (!scheduleLeadTarget) return;
     setTrialErr(null);
     try {
-      serviceGateway.updateLeadStatus(
-        account,
-        scheduleLeadTarget.id,
-        'TRIAL_SCHEDULED',
-        trialNote.trim() || (locale === 'vi' ? 'Đã xác nhận lịch tập thử' : 'Trial session scheduled'),
-        trialMode === 'CLASS' ? trialSessionId : undefined,
-        trialMode === 'CUSTOM' ? buildVnIso(trialDate, trialTime) : undefined,
-        trialMode === 'CUSTOM' ? trialTrainerId : undefined,
-      );
+      const payload = {
+        sessionId: trialMode === 'CLASS' ? trialSessionId : undefined,
+        startTime: trialMode === 'CUSTOM' ? buildVnIso(trialDate, trialTime) : undefined,
+        trainerId: trialMode === 'CUSTOM' ? trialTrainerId : undefined,
+        note: trialNote.trim() || (locale === 'vi' ? 'Đã xác nhận lịch tập thử' : 'Trial session scheduled'),
+      };
+      if (rescheduleTargetAppt) {
+        serviceGateway.rescheduleTrialAppointment(account, rescheduleTargetAppt.id, payload);
+      } else {
+        serviceGateway.scheduleTrialAppointment(account, {
+          leadId: scheduleLeadTarget.id,
+          ...payload,
+        });
+      }
       setScheduleLeadTarget(null);
+      setRescheduleTargetAppt(null);
       pushToast({
         kind: 'success',
-        title: locale === 'vi' ? 'Đã lên lịch tập thử cho khách hàng' : 'Trial visit scheduled',
+        title: rescheduleTargetAppt
+          ? locale === 'vi'
+            ? 'Đã đổi lịch hẹn tập thử'
+            : 'Trial appointment rescheduled'
+          : locale === 'vi'
+            ? 'Đã lên lịch tập thử cho khách hàng'
+            : 'Trial visit scheduled',
       });
     } catch (err) {
       setTrialErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
@@ -727,7 +821,18 @@ export const LeadsCrmPage: React.FC = () => {
           className="w-full sm:w-52"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Tất cả giai đoạn' : 'All stages' },
-            ...(['NEW', 'CONTACTED', 'TRIAL_SCHEDULED', 'TRIAL_COMPLETED', 'CONVERTED'] as LeadStatus[]).map((s) => ({
+            ...(
+              [
+                'NEW',
+                'CONTACTED',
+                'TRIAL_SCHEDULED',
+                'TRIAL_COMPLETED',
+                'CONVERTED',
+                'NOT_INTERESTED',
+                'CLOSED',
+                'CANCELLED',
+              ] as LeadStatus[]
+            ).map((s) => ({
               value: s,
               label: s,
             })),
@@ -760,42 +865,113 @@ export const LeadsCrmPage: React.FC = () => {
           <div className="divide-y divide-[#E9EAEE]">
             {pagedLeads.map((lead) => {
               const disc = db.disciplines.find((d) => d.id === lead.interestedDisciplineId);
+              const activeTrial = (db.trialAppointments ?? []).find(
+                (t) => t.leadId === lead.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
+              );
+              const latestNoShowTrial = !activeTrial
+                ? (db.trialAppointments ?? []).find((t) => t.leadId === lead.id && t.status === 'NO_SHOW')
+                : undefined;
+              const isLockedLead =
+                lead.status === 'CONVERTED' || lead.status === 'CLOSED' || lead.status === 'CANCELLED';
+              const eqCode = activeTrial?.allocatedEquipmentId
+                ? db.equipment.find((e) => e.id === activeTrial.allocatedEquipmentId)?.code
+                : undefined;
+              const trialTrainer = activeTrial?.trainerId
+                ? db.trainers.find((tr) => tr.id === activeTrial.trainerId)
+                : undefined;
               return (
-                <div key={lead.id} className="py-4 first:pt-1 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div key={lead.id} className="py-4 first:pt-1 space-y-2.5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge status={lead.status} locale={locale} />
-                      <span className="font-mono-tabular text-[11px] text-[#686D76]">
+                      {activeTrial && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#FFF7D6] border border-[#F5B700]/45 font-mono-tabular text-[11px] font-semibold text-[#17181C]">
+                          {activeTrial.status}
+                          {eqCode ? ` · ${eqCode}` : ''}
+                        </span>
+                      )}
+                      {latestNoShowTrial && (
+                        <StatusBadge status="NO_SHOW" locale={locale} />
+                      )}
+                      <span className="font-mono-tabular text-[11px] text-[#565B64]">
                         {lead.source} · {formatDisplayDateTime(lead.createdAt, locale)}
                       </span>
                     </div>
                     <p className="text-sm font-bold text-[#17181C]">
                       {lead.fullName} · <span className="font-mono-tabular">{lead.phone}</span>
                     </p>
-                    <p className="text-xs text-[#686D76]">
+                    <p className="text-xs text-[#565B64]">
                       {locale === 'vi' ? disc?.nameVi : disc?.nameEn} · {lead.preferredTimeSlot} · {lead.email}
                     </p>
-                    {(lead.trialScheduledAt || lead.trialSessionId) && (
+                    {lead.message && (
+                      <p className="text-xs text-[#17181C] bg-[#F8F7F4] border border-[#ECEAE4] rounded-[8px] px-2.5 py-1.5 max-w-xl">
+                        “{lead.message}”
+                      </p>
+                    )}
+                    {(activeTrial || lead.trialScheduledAt || lead.trialSessionId) && (
                       <p className="text-xs font-medium text-[#15803D] font-mono-tabular">
                         {locale === 'vi' ? 'Lịch hẹn tập thử:' : 'Scheduled trial:'}{' '}
-                        {lead.trialScheduledAt ? formatDisplayDateTime(lead.trialScheduledAt, locale) : lead.trialSessionId}
+                        {activeTrial
+                          ? formatDisplayDateTime(activeTrial.startTime, locale)
+                          : lead.trialScheduledAt
+                            ? formatDisplayDateTime(lead.trialScheduledAt, locale)
+                            : lead.trialSessionId}
+                        {trialTrainer ? ` · ${trialTrainer.fullName}` : ''}
                       </p>
+                    )}
+                    {lead.activities.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={expandedLeadId === lead.id}
+                        onClick={() => setExpandedLeadId(expandedLeadId === lead.id ? null : lead.id)}
+                        className="text-[11px] font-semibold text-[#17181C] underline cursor-pointer"
+                      >
+                        {expandedLeadId === lead.id
+                          ? locale === 'vi'
+                            ? `Ẩn nhật ký tư vấn (${lead.activities.length})`
+                            : `Hide consultation log (${lead.activities.length})`
+                          : locale === 'vi'
+                            ? `Xem nhật ký tư vấn (${lead.activities.length})`
+                            : `View consultation log (${lead.activities.length})`}
+                      </button>
                     )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!isLockedLead && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setEditLeadTarget(lead);
+                          setEditLeadName(lead.fullName);
+                          setEditLeadPhone(lead.phone);
+                          setEditLeadSlot(lead.preferredTimeSlot);
+                          setEditLeadNote('');
+                          setEditLeadErr(null);
+                        }}
+                      >
+                        {locale === 'vi' ? 'Ghi chú / Sửa' : 'Edit / Note'}
+                      </Button>
+                    )}
                     {lead.status === 'NEW' && (
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() =>
-                          serviceGateway.updateLeadStatus(account, lead.id, 'CONTACTED', 'Đã gọi tư vấn')
-                        }
+                        onClick={() => {
+                          try {
+                            serviceGateway.updateLeadStatus(account, lead.id, 'CONTACTED', 'Đã gọi tư vấn');
+                            pushToast({ kind: 'success', title: locale === 'vi' ? 'Đã chuyển sang Đã liên hệ' : 'Marked Contacted' });
+                          } catch (err) {
+                            pushToast({ kind: 'error', title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err) });
+                          }
+                        }}
                       >
                         {locale === 'vi' ? 'Đánh dấu Đã liên hệ' : 'Mark Contacted'}
                       </Button>
                     )}
-                    {(lead.status === 'NEW' || lead.status === 'CONTACTED') && (
+                    {(lead.status === 'NEW' || lead.status === 'CONTACTED' || lead.status === 'NOT_INTERESTED') && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -804,23 +980,159 @@ export const LeadsCrmPage: React.FC = () => {
                         {locale === 'vi' ? 'Hẹn lịch tập thử' : 'Schedule Trial'}
                       </Button>
                     )}
-                    {lead.status === 'TRIAL_SCHEDULED' && (
+                    {lead.status === 'TRIAL_SCHEDULED' && activeTrial && (
+                      <>
+                        {activeTrial.status === 'SCHEDULED' && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                try {
+                                  serviceGateway.markTrialAttendance(account, activeTrial.id, 'ARRIVED');
+                                  pushToast({
+                                    kind: 'success',
+                                    title: locale === 'vi' ? 'Khách đã đến trung tâm' : 'Trial visitor arrived',
+                                  });
+                                } catch (err) {
+                                  pushToast({
+                                    kind: 'error',
+                                    title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                                  });
+                                }
+                              }}
+                            >
+                              {locale === 'vi' ? 'Đã đến' : 'Mark Arrived'}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openScheduleTrial(lead, activeTrial)}
+                            >
+                              {locale === 'vi' ? 'Đổi lịch thử' : 'Reschedule'}
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            try {
+                              serviceGateway.markTrialAttendance(
+                                account,
+                                activeTrial.id,
+                                'COMPLETED',
+                                locale === 'vi' ? 'Hoàn tất buổi trải nghiệm' : 'Completed trial visit',
+                              );
+                              pushToast({
+                                kind: 'success',
+                                title: locale === 'vi' ? 'Đã hoàn tất tập thử' : 'Trial completed',
+                              });
+                            } catch (err) {
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Hoàn tất tập thử' : 'Complete Trial'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            try {
+                              serviceGateway.markTrialAttendance(account, activeTrial.id, 'NO_SHOW');
+                              pushToast({
+                                kind: 'info',
+                                title: locale === 'vi' ? 'Đã ghi nhận vắng mặt (giải phóng chỗ)' : 'Marked no-show (slot released)',
+                              });
+                            } catch (err) {
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          No-Show
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setCancelTrialReason('');
+                            setCancelTrialTarget(activeTrial);
+                          }}
+                        >
+                          {locale === 'vi' ? 'Hủy hẹn' : 'Cancel Trial'}
+                        </Button>
+                      </>
+                    )}
+                    {lead.status === 'TRIAL_SCHEDULED' && !activeTrial && (
+                      <>
+                        <Button size="sm" variant="outline" onClick={() => openScheduleTrial(lead)}>
+                          {locale === 'vi' ? 'Hẹn lại buổi thử mới' : 'Schedule New Trial'}
+                        </Button>
+                        {latestNoShowTrial && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setCorrectNoShowTrial(latestNoShowTrial);
+                              setCorrectTrialReason('');
+                              setCorrectTrialErr(null);
+                            }}
+                          >
+                            {locale === 'vi' ? 'Hiệu chỉnh NO_SHOW' : 'Correct NO_SHOW'}
+                          </Button>
+                        )}
+                      </>
+                    )}
+                    {!isLockedLead && lead.status !== 'NOT_INTERESTED' && (
                       <Button
                         size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          serviceGateway.updateLeadStatus(
-                            account,
-                            lead.id,
-                            'TRIAL_COMPLETED',
-                            locale === 'vi' ? 'Đã hoàn tất buổi trải nghiệm' : 'Completed trial visit',
-                          )
-                        }
+                        variant="ghost"
+                        onClick={() => {
+                          try {
+                            serviceGateway.updateLeadStatus(
+                              account,
+                              lead.id,
+                              'NOT_INTERESTED',
+                              locale === 'vi' ? 'Khách tạm chưa có nhu cầu đăng ký' : 'Prospect deferred interest',
+                            );
+                            pushToast({ kind: 'info', title: locale === 'vi' ? 'Đã chuyển sang Chưa có nhu cầu' : 'Marked Not Interested' });
+                          } catch (err) {
+                            pushToast({ kind: 'error', title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err) });
+                          }
+                        }}
                       >
-                        {locale === 'vi' ? 'Hoàn tất tập thử' : 'Complete Trial'}
+                        {locale === 'vi' ? 'Chưa có nhu cầu' : 'Not Interested'}
                       </Button>
                     )}
-                    {lead.status !== 'CONVERTED' && (
+                    {!isLockedLead && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          try {
+                            serviceGateway.updateLeadStatus(
+                              account,
+                              lead.id,
+                              'CLOSED',
+                              locale === 'vi' ? 'Đóng hồ sơ tư vấn' : 'Closed consultation lead',
+                            );
+                            pushToast({ kind: 'info', title: locale === 'vi' ? 'Đã đóng hồ sơ Lead' : 'Lead Closed' });
+                          } catch (err) {
+                            pushToast({ kind: 'error', title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err) });
+                          }
+                        }}
+                      >
+                        {locale === 'vi' ? 'Đóng' : 'Close'}
+                      </Button>
+                    )}
+                    {!isLockedLead && (
                       <Button size="sm" variant="solar" onClick={() => handleConvert(lead.id)}>
                         {locale === 'vi' ? 'Chuyển đổi thành Hội viên' : 'Convert to Member'}
                       </Button>
@@ -834,6 +1146,19 @@ export const LeadsCrmPage: React.FC = () => {
                       </Link>
                     )}
                   </div>
+                </div>
+                {expandedLeadId === lead.id && (
+                  <div className="p-3 rounded-[10px] bg-[#F8F7F4] border border-[#ECEAE4] space-y-1.5 text-xs">
+                    {lead.activities.map((act) => (
+                      <div key={act.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEAE4] last:border-0 pb-1.5 last:pb-0">
+                        <span className="text-[#17181C]">{act.note}</span>
+                        <span className="font-mono-tabular text-[10.5px] text-[#565B64]">
+                          {act.fromStatus ? `${act.fromStatus} → ` : ''}{act.toStatus} · {formatDisplayDateTime(act.createdAt, locale)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 </div>
               );
             })}
@@ -853,8 +1178,19 @@ export const LeadsCrmPage: React.FC = () => {
       )}
       <Dialog
         open={Boolean(scheduleLeadTarget)}
-        onClose={() => setScheduleLeadTarget(null)}
-        title={locale === 'vi' ? 'Xếp lịch buổi tập thử' : 'Schedule Trial Session'}
+        onClose={() => {
+          setScheduleLeadTarget(null);
+          setRescheduleTargetAppt(null);
+        }}
+        title={
+          rescheduleTargetAppt
+            ? locale === 'vi'
+              ? 'Đổi lịch hẹn tập thử'
+              : 'Reschedule Trial Appointment'
+            : locale === 'vi'
+              ? 'Xếp lịch buổi tập thử'
+              : 'Schedule Trial Session'
+        }
         subtitle={scheduleLeadTarget ? `${scheduleLeadTarget.fullName} · ${scheduleLeadTarget.phone}` : undefined}
       >
         <form onSubmit={submitScheduleTrial} className="space-y-4 text-xs">
@@ -942,11 +1278,172 @@ export const LeadsCrmPage: React.FC = () => {
           />
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setScheduleLeadTarget(null)}>
+            <Button type="button" variant="outline" onClick={() => { setScheduleLeadTarget(null); setRescheduleTargetAppt(null); }}>
               {locale === 'vi' ? 'Hủy' : 'Cancel'}
             </Button>
             <Button type="submit" variant="solar" disabled={trialMode === 'CLASS' && !trialSessionId}>
               {locale === 'vi' ? 'Xác nhận lịch tập thử' : 'Confirm Trial Schedule'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(cancelTrialTarget)}
+        onClose={() => setCancelTrialTarget(null)}
+        title={locale === 'vi' ? 'Hủy lịch hẹn tập thử' : 'Cancel Trial Appointment'}
+        description={
+          locale === 'vi'
+            ? 'Hủy lịch hẹn sẽ giải phóng chỗ & thiết bị đã giữ cho buổi tập này và chuyển Lead về trạng thái Đã liên hệ.'
+            : 'Cancelling frees the reserved seat/equipment and returns the lead to Contacted.'
+        }
+        variant="danger"
+        confirmLabel={locale === 'vi' ? 'Xác nhận hủy lịch thử' : 'Cancel Appointment'}
+        onConfirm={() => {
+          if (!cancelTrialTarget) return;
+          try {
+            serviceGateway.cancelTrialAppointment(
+              account,
+              cancelTrialTarget.id,
+              cancelTrialReason.trim() || (locale === 'vi' ? 'Khách báo dời lịch' : 'Cancelled by staff'),
+            );
+            setCancelTrialTarget(null);
+            pushToast({
+              kind: 'info',
+              title: locale === 'vi' ? 'Đã hủy lịch tập thử & giải phóng tài nguyên' : 'Trial cancelled & capacity released',
+            });
+          } catch (err) {
+            pushToast({
+              kind: 'error',
+              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+            });
+          }
+        }}
+      >
+        <Input
+          label={locale === 'vi' ? 'Lý do hủy lịch hẹn' : 'Cancellation Reason'}
+          value={cancelTrialReason}
+          onChange={(e) => setCancelTrialReason(e.target.value)}
+          placeholder={locale === 'vi' ? 'VD: Khách bận đột xuất' : 'e.g., Visitor requested reschedule'}
+        />
+      </ConfirmDialog>
+
+      {/* Edit Lead Profile & Add Consultation Note Dialog */}
+      <Dialog
+        open={Boolean(editLeadTarget)}
+        onClose={() => setEditLeadTarget(null)}
+        title={locale === 'vi' ? 'Cập nhật hồ sơ & Ghi chú tư vấn CRM' : 'Update Lead & Consultation Note'}
+        subtitle={editLeadTarget?.email}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!editLeadTarget) return;
+            setEditLeadErr(null);
+            try {
+              serviceGateway.updateLeadConsultation(account, {
+                leadId: editLeadTarget.id,
+                fullName: editLeadName,
+                phone: editLeadPhone,
+                preferredTimeSlot: editLeadSlot,
+                note: editLeadNote,
+              });
+              setEditLeadTarget(null);
+              pushToast({
+                kind: 'success',
+                title: locale === 'vi' ? 'Đã cập nhật hồ sơ & nhật ký tư vấn' : 'Lead consultation updated',
+              });
+            } catch (err) {
+              setEditLeadErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+            }
+          }}
+          className="space-y-4"
+        >
+          {editLeadErr && <ErrorState message={editLeadErr} />}
+          <Input
+            label={locale === 'vi' ? 'Họ tên khách tiềm năng' : 'Lead Full Name'}
+            value={editLeadName}
+            onChange={(e) => setEditLeadName(e.target.value)}
+            required
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label={locale === 'vi' ? 'Số điện thoại' : 'Phone'}
+              value={editLeadPhone}
+              onChange={(e) => setEditLeadPhone(e.target.value)}
+              required
+            />
+            <Input
+              label={locale === 'vi' ? 'Khung giờ mong muốn' : 'Preferred Slot'}
+              value={editLeadSlot}
+              onChange={(e) => setEditLeadSlot(e.target.value)}
+            />
+          </div>
+          <Input
+            label={locale === 'vi' ? 'Ghi chú tư vấn (bắt buộc)' : 'Consultation Note (Required)'}
+            value={editLeadNote}
+            onChange={(e) => setEditLeadNote(e.target.value)}
+            placeholder={locale === 'vi' ? 'VD: Đã trao đổi mục tiêu tập Reformer 2 buổi/tuần' : 'e.g., Discussed 2x/week Reformer goal'}
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditLeadTarget(null)}>
+              {locale === 'vi' ? 'Đóng' : 'Cancel'}
+            </Button>
+            <Button type="submit" variant="solar">
+              {locale === 'vi' ? 'Lưu cập nhật' : 'Save Update'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Audited Trial NO_SHOW Correction Dialog */}
+      <Dialog
+        open={Boolean(correctNoShowTrial)}
+        onClose={() => setCorrectNoShowTrial(null)}
+        title={locale === 'vi' ? 'Hiệu chỉnh lịch tập thử NO_SHOW có kiểm toán' : 'Audited Trial NO_SHOW Correction'}
+        subtitle={
+          locale === 'vi'
+            ? 'Tự động kiểm tra lại sức chứa phòng & thiết bị khả dụng trước khi phục hồi.'
+            : 'Revalidates studio capacity & operational equipment before restoring arrival.'
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!correctNoShowTrial) return;
+            setCorrectTrialErr(null);
+            try {
+              serviceGateway.correctTrialAttendance(account, {
+                trialAppointmentId: correctNoShowTrial.id,
+                targetOutcome: 'ARRIVED',
+                reason: correctTrialReason,
+              });
+              setCorrectNoShowTrial(null);
+              pushToast({
+                kind: 'success',
+                title: locale === 'vi' ? 'Đã phục hồi trạng thái ARRIVED có kiểm toán' : 'Trial restored to ARRIVED',
+              });
+            } catch (err) {
+              setCorrectTrialErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+            }
+          }}
+          className="space-y-4"
+        >
+          {correctTrialErr && <ErrorState message={correctTrialErr} />}
+          <Input
+            label={locale === 'vi' ? 'Lý do hiệu chỉnh (bắt buộc lưu kiểm toán)' : 'Correction Audit Reason (Required)'}
+            value={correctTrialReason}
+            onChange={(e) => setCorrectTrialReason(e.target.value)}
+            placeholder={locale === 'vi' ? 'VD: Khách đến muộn do kẹt xe, quản lý duyệt bổ sung' : 'e.g., Visitor arrived late; approved by desk manager'}
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setCorrectNoShowTrial(null)}>
+              {locale === 'vi' ? 'Hủy' : 'Cancel'}
+            </Button>
+            <Button type="submit" variant="carbon">
+              {locale === 'vi' ? 'Phục hồi ARRIVED' : 'Restore to ARRIVED'}
             </Button>
           </div>
         </form>

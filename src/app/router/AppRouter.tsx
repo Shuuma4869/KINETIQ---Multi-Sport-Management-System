@@ -15,7 +15,7 @@ function lazyNamed<
 >(loader: () => Promise<T>, exportName: K) {
   return lazy(async () => {
     const mod = await loader();
-    return { default: mod[exportName] as React.ComponentType };
+    return { default: mod[exportName] as React.ComponentType<any> };
   });
 }
 
@@ -109,6 +109,14 @@ const ReportsExportPage = lazyNamed(loadFinance, 'ReportsExportPage');
 
 const AdminAndDemoControlPage = lazyNamed(() => import('../../pages/admin/AdminPages'), 'AdminAndDemoControlPage');
 const CenterSettingsPage = lazyNamed(() => import('../../pages/management/CenterSettingsPage'), 'CenterSettingsPage');
+const MembershipCollectionPage = lazyNamed(
+  () => import('../../pages/public/MembershipCollectionPage'),
+  'MembershipCollectionPage',
+);
+const MembershipIdentityManagementPage = lazyNamed(
+  () => import('../../pages/management/MembershipIdentityManagementPage'),
+  'MembershipIdentityManagementPage',
+);
 
 const RouteFallback: React.FC = () => {
   const locale = useLocale();
@@ -153,6 +161,7 @@ export const AppRouter: React.FC = () => {
         <Route path="/trainers" element={<TrainersPage />} />
         <Route path="/trainers/:id" element={<TrainerDetailPage />} />
         <Route path="/membership-plans" element={<PlansPage />} />
+        <Route path="/membership-collection" element={<MembershipCollectionPage />} />
         <Route path="/facility" element={<PublicFacilityPage />} />
         <Route path="/trial" element={<TrialPage />} />
         <Route path="/contact" element={<ContactPage />} />
@@ -181,6 +190,7 @@ export const AppRouter: React.FC = () => {
         <Route path="appointments" element={<MemberAppointmentsPage />} />
         <Route path="memberships" element={<MemberMembershipsPage />} />
         <Route path="memberships/:id" element={<MemberMembershipDetailPage />} />
+        <Route path="collection" element={<MembershipCollectionPage memberPortalMode />} />
         <Route path="checkout" element={<CheckoutPage />} />
         <Route path="payments" element={<MemberPaymentsPage />} />
         <Route path="check-in" element={<MemberCheckInPassPage />} />
@@ -261,6 +271,7 @@ export const AppRouter: React.FC = () => {
         <Route path="plans" element={<PlansListPage />} />
         <Route path="plans/:id" element={<PlanDetailPage />} />
         <Route path="memberships" element={<MembershipsListPage />} />
+        <Route path="membership-identity" element={<MembershipIdentityManagementPage />} />
         <Route path="disciplines" element={<DisciplinesAdminPage />} />
         <Route path="services" element={<ServicesAdminPage />} />
         <Route path="trainers" element={<TrainersAdminPage />} />
@@ -271,6 +282,9 @@ export const AppRouter: React.FC = () => {
         <Route path="maintenance" element={<MaintenanceImpactPage />} />
         <Route path="attendance" element={<AttendanceManagementPage />} />
         <Route path="finance" element={<FinanceDashboardPage />} />
+        <Route path="invoices" element={<InvoicesPage />} />
+        <Route path="payments" element={<PaymentsCollectionPage />} />
+        <Route path="refunds" element={<RefundManagementPage />} />
         <Route path="reports" element={<ReportsExportPage />} />
         <Route path="notifications" element={<ManagementNotificationsPage />} />
         <Route path="audit" element={<ManagementAuditPage />} />

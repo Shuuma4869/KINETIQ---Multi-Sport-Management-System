@@ -12,22 +12,23 @@ describe('KINETIQ Phase 4 Business & Domain Hardening Regressions', () => {
     const gw = new KinetiqServiceGateway();
     const rec = actor(gw, 'reception@kinetiq.demo');
     const mgr = actor(gw, 'manager@kinetiq.demo');
+    const mem = actor(gw, 'member@kinetiq.demo');
+
+    const bkPil = gw.createBooking(mem, {
+      memberId: 'mem_001',
+      sessionId: 'ses_pilates_demo04',
+    });
+    expect(bkPil.status).toBe('CONFIRMED');
 
     const visit = gw.checkInMember(rec, { memberIdOrQr: 'mem_001', method: 'QR_SCAN' });
     // mem_001 enters Gym open floor first
     const z1 = gw.enterZone(rec, { visitId: visit.id, areaId: 'area_gym' });
     expect(z1.status).toBe('IN_ZONE');
 
-    // Moving mem_001 to Yoga with valid booking/open access auto-exits Gym so member only physically occupies one zone at a time
-    const bkPil = gw
-      .getState()
-      .bookings.find((b) => b.memberId === 'mem_001' && b.status === 'CONFIRMED' && b.sessionId === 'ses_pilates_demo04');
-    if (bkPil) {
-      // Early arrival before 60m window should fail instead of bypassing via bookingId
-      expect(() => gw.enterZone(rec, { visitId: visit.id, areaId: 'area_pilates', bookingId: bkPil.id })).toThrowError(
-        KinetiqBusinessError,
-      );
-    }
+    // Early arrival at 09:00 for 18:00 ses_pilates_demo04 must fail instead of bypassing via bookingId
+    expect(() => gw.enterZone(rec, { visitId: visit.id, areaId: 'area_pilates', bookingId: bkPil.id })).toThrowError(
+      KinetiqBusinessError,
+    );
 
     // Create a closure on area_pt and block zone entry immediately even when member holds All Access
     gw.createFacilityClosure(mgr, {
@@ -110,8 +111,9 @@ describe('KINETIQ Phase 4 Business & Domain Hardening Regressions', () => {
       gw.updateLeadStatus(rec, lead.id, 'TRIAL_SCHEDULED', 'Late slot', undefined, '2026-12-16T23:00:00+07:00'),
     ).toThrowError(KinetiqBusinessError);
 
-    // Accept published trial-eligible session
-    const ses = gw.getState().sessions.find((s) => s.status === 'PUBLISHED' && s.isTrialEligible)!;
+    // Accept upcoming published trial-eligible session
+    const nowIso = gw.getState().demoClockIso;
+    const ses = gw.getState().sessions.find((s) => s.status === 'PUBLISHED' && s.isTrialEligible && s.startTime > nowIso)!;
     const scheduled = gw.updateLeadStatus(rec, lead.id, 'TRIAL_SCHEDULED', 'Matched studio trial', ses.id);
     expect(scheduled.trialSessionId).toBe(ses.id);
     expect(scheduled.trialScheduledAt).toBe(ses.startTime);
@@ -129,16 +131,30 @@ describe('KINETIQ Phase 4 Business & Domain Hardening Regressions', () => {
     const updated = gw.updateCenterSettings(mgr, { cancellationDeadlineHours: 6 });
     expect(updated.cancellationDeadlineHours).toBe(6);
 
-    // Preview impact on ses_pilates_demo04 window
+    // Preview impact on ses_pilates_demo04 window & capture pre-closure credits + ledger state
+    const impactedBookingsBefore = gw
+      .getState()
+      .bookings.filter((b) => b.sessionId === ses.id && b.status === 'CONFIRMED');
+    const sampleBk = impactedBookingsBefore.find((b) => {
+      const bkt = gw.getState().creditBuckets.find((cb) => cb.id === b.bucketId);
+      return bkt && bkt.model !== 'UNLIMITED';
+    }) ?? impactedBookingsBefore[0];
+    const sampleBucketBefore = gw.getState().creditBuckets.find((cb) => cb.id === sampleBk.bucketId)!;
+    const availBefore = sampleBucketBefore.availableCredits;
+    const releaseTxCountBefore = gw
+      .getState()
+      .entitlementTransactions.filter((t) => t.type === 'RELEASE').length;
+    const notifCountBefore = gw.getState().notifications.length;
+
     const preview = gw.previewFacilityClosureImpact({
       areaId: 'area_pilates',
       startTime: ses.startTime,
       endTime: ses.endTime,
     });
     expect(preview.affectedSessions.some((s) => s.id === ses.id)).toBe(true);
-    expect(preview.affectedBookingsCount).toBeGreaterThan(0);
+    expect(preview.affectedBookingsCount).toBe(impactedBookingsBefore.length);
 
-    // Creating closure with CANCEL_AND_RESTORE cancels affected sessions cleanly
+    // Creating closure with CANCEL_AND_RESTORE cancels affected sessions, releases credits, and notifies members
     const closure = gw.createFacilityClosure(mgr, {
       areaId: 'area_pilates',
       titleVi: 'Bảo dưỡng khẩn cấp studio',
@@ -150,6 +166,17 @@ describe('KINETIQ Phase 4 Business & Domain Hardening Regressions', () => {
     });
     expect(closure.cancelledSessionIds).toContain(ses.id);
     expect(gw.getState().sessions.find((s) => s.id === ses.id)?.status).toBe('CANCELLED');
+    expect(gw.getState().bookings.find((b) => b.id === sampleBk.id)?.status).toBe('CANCELLED_BY_CENTER');
+
+    const sampleBucketAfter = gw.getState().creditBuckets.find((cb) => cb.id === sampleBk.bucketId)!;
+    if (sampleBucketAfter.model !== 'UNLIMITED' && availBefore !== null) {
+      expect(sampleBucketAfter.availableCredits).toBe(availBefore + 1);
+      const releaseTxCountAfter = gw
+        .getState()
+        .entitlementTransactions.filter((t) => t.type === 'RELEASE').length;
+      expect(releaseTxCountAfter).toBeGreaterThan(releaseTxCountBefore);
+    }
+    expect(gw.getState().notifications.length).toBeGreaterThan(notifCountBefore);
   });
 
   it('P4-05: Admin last-account safeguards & STANDARD spatial mode return authoritative area metrics', () => {
@@ -178,7 +205,7 @@ describe('KINETIQ Phase 4 Business & Domain Hardening Regressions', () => {
     const gw = new KinetiqServiceGateway();
     const mem = actor(gw, 'member@kinetiq.demo');
 
-    gw.purchaseMembership(mem, {
+    const p1 = gw.purchaseMembership(mem, {
       memberId: 'mem_001',
       planId: 'plan_yoga_flex',
       paymentMethod: 'ONLINE_DEMO_SUCCESS',
@@ -201,5 +228,21 @@ describe('KINETIQ Phase 4 Business & Domain Hardening Regressions', () => {
       idempotencyKey: 'idem_p4_bk_1',
     });
     expect(bk.status).toBe('CONFIRMED');
+    // Same key + exact payload replays safely
+    const replay = gw.createBooking(mem, {
+      memberId: 'mem_001',
+      sessionId: 'ses_pilates_demo04',
+      idempotencyKey: 'idem_p4_bk_1',
+    });
+    expect(replay.id).toBe(bk.id);
+    // Same key + differing preferredMembershipId must be rejected
+    expect(() =>
+      gw.createBooking(mem, {
+        memberId: 'mem_001',
+        sessionId: 'ses_pilates_demo04',
+        preferredMembershipId: p1.membership.id,
+        idempotencyKey: 'idem_p4_bk_1',
+      }),
+    ).toThrowError(KinetiqBusinessError);
   });
 });
