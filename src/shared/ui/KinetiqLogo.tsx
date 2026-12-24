@@ -8,10 +8,10 @@ interface LogoProps {
 export const KinetiqLogo: React.FC<LogoProps> = ({ inverted = false, size = 'md' }) => {
   const frameCls =
     size === 'sm'
-      ? 'h-9 w-[124px]'
+      ? 'h-7 w-[96px] sm:h-8 sm:w-[112px]'
       : size === 'lg'
-        ? 'h-14 w-[190px]'
-        : 'h-11 w-[150px]';
+        ? 'h-12 w-[170px]'
+        : 'h-10 w-[140px]';
 
   const lockup = (
     <span
@@ -21,7 +21,7 @@ export const KinetiqLogo: React.FC<LogoProps> = ({ inverted = false, size = 'md'
         src="/assets/aistudio/logo_bbff2cd9.png"
         alt="KINETIQ — Multi-Sport Fitness Management System"
         draggable={false}
-        className={`w-[162%] max-w-none h-auto shrink-0 pointer-events-none ${
+        className={`w-full h-full object-cover object-center scale-[1.58] pointer-events-none ${
           inverted ? '' : 'mix-blend-multiply'
         }`}
       />

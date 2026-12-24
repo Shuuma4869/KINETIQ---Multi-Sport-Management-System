@@ -48,8 +48,8 @@
   --disc-pt: #626670;
   --disc-pt-soft: #EEF0F2;
 
-  --glass-background: rgba(255, 255, 255, 0.84);
-  --glass-border: rgba(226, 228, 232, 0.92);
+  --glass-background: rgba(255, 255, 255, 0.96);
+  --glass-border: rgba(226, 228, 232, 0.96);
 
   --shadow-soft: 0 4px 16px rgba(23, 24, 28, 0.05);
   --shadow-elevated: 0 12px 40px rgba(23, 24, 28, 0.09);
@@ -185,6 +185,15 @@
     -webkit-backdrop-filter: blur(16px);
     border-color: var(--glass-border);
   }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Keyboard accessibility focus ring */

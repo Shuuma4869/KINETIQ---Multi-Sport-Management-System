@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowRight,
+  Award,
+  Copy,
   CheckCircle2,
   CreditCard,
+  ArrowRight,
   QrCode,
   Volume2,
 } from 'lucide-react';
@@ -31,8 +33,11 @@ import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
 import { translateStatus } from '../../shared/i18n/translations';
-import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
-import { MembershipStandingPanel } from '../../shared/ui/MembershipIdentityBadges';
+import {
+  MembershipStandingBadge,
+  MembershipStandingPanel,
+  MembershipTierBadge,
+} from '../../shared/ui/MembershipIdentityBadges';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -92,15 +97,14 @@ export const MemberHomePage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <p className="font-mono-tabular text-xs text-[#686D76]">
+          <p className="font-mono-tabular text-xs text-[#565B64]">
             {member.memberCode} · {translateStatus(member.status, locale)}
           </p>
           <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#17181C]">
             {locale === 'vi' ? `Xin chào, ${member.fullName}` : `Welcome back, ${member.fullName}`}
           </h1>
-          <LiveClockBadge locale={locale} compact />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button variant="outline" onClick={() => navigate('/member/check-in')}>
             <QrCode className="w-4 h-4" />
             <span>{locale === 'vi' ? 'Thẻ QR Check-in' : 'QR Pass'}</span>
@@ -301,22 +305,44 @@ export const MemberExplorePage: React.FC = () => {
   const navigate = useNavigate();
   const { account, memberId, db } = useMemberContext();
   const [discFilter, setDiscFilter] = useState('ALL');
+  const [dayFilter, setDayFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
   const nowMs = parseMs(db.demoClockIso);
+  const upcomingGroupSessions = useMemo(
+    () =>
+      db.sessions.filter(
+        (s) =>
+          s.status === 'PUBLISHED' &&
+          s.deliveryMode === 'GROUP_CLASS' &&
+          parseMs(s.startTime) > nowMs,
+      ),
+    [db.sessions, nowMs],
+  );
+
+  const dayChips = useMemo(() => {
+    const counts = new Map<string, number>();
+    upcomingGroupSessions.forEach((s) => {
+      const key = getVnDateKey(s.startTime);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(0, 7)
+      .map(([dateKey, count]) => ({
+        dateKey,
+        count,
+        label: dateKey.slice(5).split('-').reverse().join('/'),
+      }));
+  }, [upcomingGroupSessions]);
+
   const sessions = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return db.sessions
+    return upcomingGroupSessions
       .filter((s) => {
-        if (
-          s.status !== 'PUBLISHED' ||
-          s.deliveryMode !== 'GROUP_CLASS' ||
-          parseMs(s.startTime) <= nowMs
-        ) {
-          return false;
-        }
+        if (dayFilter !== 'ALL' && getVnDateKey(s.startTime) !== dayFilter) return false;
         if (discFilter !== 'ALL' && s.disciplineId !== discFilter) return false;
         if (!q) return true;
         const trainer = db.trainers.find((t) => t.id === s.trainerId);
@@ -327,7 +353,7 @@ export const MemberExplorePage: React.FC = () => {
         );
       })
       .sort((a, b) => parseMs(a.startTime) - parseMs(b.startTime));
-  }, [db.sessions, db.trainers, nowMs, discFilter, search]);
+  }, [upcomingGroupSessions, db.trainers, dayFilter, discFilter, search]);
 
   const totalPages = Math.max(1, Math.ceil(sessions.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -336,7 +362,7 @@ export const MemberExplorePage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        overline="EXPLORE CLASSES"
+        overline={locale === 'vi' ? 'KHÁM PHÁ LỚP TẬP' : 'EXPLORE CLASSES'}
         title={locale === 'vi' ? 'Khám phá & Đặt lịch lớp nhóm' : 'Explore & Book Group Classes'}
         subtitle={
           locale === 'vi'
@@ -345,11 +371,64 @@ export const MemberExplorePage: React.FC = () => {
         }
       />
 
+      {/* Scrollable Day-Strip Quick Filter */}
+      {dayChips.length > 0 && (
+        <div
+          data-explore-day-strip="true"
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+        >
+          <button
+            type="button"
+            aria-pressed={dayFilter === 'ALL'}
+            onClick={() => {
+              setDayFilter('ALL');
+              setPage(1);
+            }}
+            className={`h-9 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border cursor-pointer transition-colors ${
+              dayFilter === 'ALL'
+                ? 'bg-[#17181C] text-white border-[#17181C]'
+                : 'bg-white text-[#565B64] border-[#E5E3DD] hover:text-[#17181C]'
+            }`}
+          >
+            {locale === 'vi' ? `Tất cả (${upcomingGroupSessions.length})` : `All (${upcomingGroupSessions.length})`}
+          </button>
+          {dayChips.map((dc) => {
+            const active = dayFilter === dc.dateKey;
+            return (
+              <button
+                key={dc.dateKey}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setDayFilter(dc.dateKey);
+                  setPage(1);
+                }}
+                className={`h-9 px-3.5 rounded-full text-xs font-semibold font-mono-tabular whitespace-nowrap shrink-0 border cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-[#17181C] text-white border-[#17181C]'
+                    : 'bg-white text-[#565B64] border-[#E5E3DD] hover:text-[#17181C]'
+                }`}
+              >
+                <span>{dc.label}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                    active ? 'bg-[#FFD43B] text-[#17181C]' : 'bg-[#F2F1ED] text-[#565B64]'
+                  }`}
+                >
+                  {dc.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <FilterBar
-        activeFilterCount={(search.trim() ? 1 : 0) + (discFilter !== 'ALL' ? 1 : 0)}
+        activeFilterCount={(search.trim() ? 1 : 0) + (discFilter !== 'ALL' ? 1 : 0) + (dayFilter !== 'ALL' ? 1 : 0)}
         onResetFilters={() => {
           setSearch('');
           setDiscFilter('ALL');
+          setDayFilter('ALL');
           setPage(1);
         }}
         resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
@@ -863,7 +942,22 @@ export const MemberBookingsPage: React.FC = () => {
       </div>
 
       {paged.length === 0 ? (
-        <EmptyState title={locale === 'vi' ? 'Không có đặt chỗ trong mục này' : 'No bookings in this tab'} />
+        <EmptyState
+          title={locale === 'vi' ? 'Không có đặt chỗ trong mục này' : 'No bookings in this tab'}
+          description={
+            locale === 'vi'
+              ? 'Khám phá lịch lớp nhóm đang mở để giữ máy Reformer, Yoga hoặc Shuffle Dance.'
+              : 'Browse upcoming published classes to reserve your spot.'
+          }
+          action={
+            <Link to="/member/explore">
+              <Button variant="solar" size="sm">
+                <span>{locale === 'vi' ? 'Khám phá lớp tập ngay' : 'Explore classes'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            </Link>
+          }
+        />
       ) : (
         <Surface className="p-4 space-y-2">
           <div className="divide-y divide-[#E9EAEE]">
@@ -1185,7 +1279,19 @@ export const MemberWaitlistPage: React.FC = () => {
       {paged.length === 0 ? (
         <EmptyState
           title={locale === 'vi' ? 'Bạn chưa tham gia danh sách chờ nào' : 'No matching waitlist entries'}
-          description={locale === 'vi' ? 'Khi lớp đầy, bạn có thể vào danh sách chờ mà không bị khấu trừ lượt tập.' : 'Join full sessions without credit deduction.'}
+          description={
+            locale === 'vi'
+              ? 'Khi lớp đầy, bạn có thể vào danh sách chờ mà không bị khấu trừ lượt tập.'
+              : 'Join full sessions without credit deduction.'
+          }
+          action={
+            <Link to="/member/explore">
+              <Button variant="solar" size="sm">
+                <span>{locale === 'vi' ? 'Xem lịch lớp mở' : 'Browse classes'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            </Link>
+          }
         />
       ) : (
         <Surface className="p-4 space-y-2">
@@ -2011,100 +2117,236 @@ export const MemberPaymentsPage: React.FC = () => {
 // ===========================================================================
 // 10. MEMBER QR CHECK-IN PASS (/member/check-in)
 // ===========================================================================
+function buildDeterministicQrModules(token: string): boolean[][] {
+  const N = 21;
+  const grid: boolean[][] = Array.from({ length: N }, () => Array(N).fill(false));
+  const reserved: boolean[][] = Array.from({ length: N }, () => Array(N).fill(false));
+
+  const placeFinder = (row: number, col: number) => {
+    for (let r = -1; r <= 7; r += 1) {
+      for (let c = -1; c <= 7; c += 1) {
+        const rr = row + r;
+        const cc = col + c;
+        if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
+        reserved[rr][cc] = true;
+        if (r >= 0 && r <= 6 && c >= 0 && c <= 6) {
+          const onOuter = r === 0 || r === 6 || c === 0 || c === 6;
+          const onInner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+          grid[rr][cc] = onOuter || onInner;
+        } else {
+          grid[rr][cc] = false;
+        }
+      }
+    }
+  };
+
+  placeFinder(0, 0);
+  placeFinder(0, N - 7);
+  placeFinder(N - 7, 0);
+
+  for (let i = 8; i < N - 8; i += 1) {
+    reserved[6][i] = true;
+    grid[6][i] = i % 2 === 0;
+    reserved[i][6] = true;
+    grid[i][6] = i % 2 === 0;
+  }
+
+  let seed = 2166136261;
+  for (let i = 0; i < token.length; i += 1) {
+    seed ^= token.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+
+  for (let r = 0; r < N; r += 1) {
+    for (let c = 0; c < N; c += 1) {
+      if (reserved[r][c]) continue;
+      seed ^= (r * 31 + c * 17) & 0xff;
+      seed = Math.imul(seed, 16777619);
+      grid[r][c] = ((seed >>> 0) % 100) < 52;
+    }
+  }
+  return grid;
+}
+
 export const MemberCheckInPassPage: React.FC = () => {
   const locale = useLocale();
+  const navigate = useNavigate();
   const { member, memberId, db } = useMemberContext();
+  const pushToast = useToastStore((s) => s.push);
+
+  const memberIdentity = useMemo(() => evaluateMemberIdentity(db, memberId), [db, memberId]);
+  const qrModules = useMemo(() => buildDeterministicQrModules(member.qrToken), [member.qrToken]);
 
   const activeVisit = db.visits.find((v) => v.memberId === memberId && v.status === 'IN_FACILITY');
-  const recentVisits = db.visits.filter((v) => v.memberId === memberId).slice(0, 6);
+  const activeZone = db.zoneAccesses.find((z) => z.memberId === memberId && z.status !== 'EXITED');
+  const activeZoneArea = activeZone ? db.areas.find((a) => a.id === activeZone.areaId) : null;
+  const recentVisits = db.visits.filter((v) => v.memberId === memberId).slice(0, 8);
+
+  const handleCopyToken = async () => {
+    try {
+      await navigator.clipboard.writeText(member.qrToken);
+      soundEngine.play('action.success');
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? 'Đã sao chép mã QR' : 'QR token copied',
+        detail: member.qrToken,
+      });
+    } catch {
+      pushToast({
+        kind: 'info',
+        title: member.qrToken,
+        detail: locale === 'vi' ? 'Sao chép thủ công mã ở trên để kiểm tra tại quầy.' : 'Copy token manually for front-desk check-in.',
+      });
+    }
+  };
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-        {locale === 'vi' ? 'Thẻ QR Check-in Hội viên' : 'Digital QR Membership Pass'}
-      </h1>
+    <div className="space-y-6">
+      <PageHeader
+        overline={locale === 'vi' ? 'ĐỊNH DANH CỔNG RA VÀO' : 'ACCESS CREDENTIAL'}
+        title={locale === 'vi' ? 'Thẻ QR Check-in Hội viên' : 'Digital QR Membership Pass'}
+        subtitle={
+          locale === 'vi'
+            ? 'Xuất trình mã QR hoặc thẻ kim loại định danh tại quầy Lễ tân để check-in không trừ lượt lớp nhóm.'
+            : 'Present this QR pass or metallic card serial at Reception for facility entry without consuming class credits.'
+        }
+        actions={
+          <Button variant="carbon" size="sm" onClick={() => navigate('/member/collection')}>
+            <Award className="w-4 h-4 text-[#FFD43B]" />
+            <span>{locale === 'vi' ? 'Mở Card Studio 360°' : 'Open 360° Card Studio'}</span>
+          </Button>
+        }
+      />
 
-      {/* Dark Carbon Contrast QR Pass */}
-      <div className="rounded-[20px] bg-[#17181C] text-white p-6 sm:p-8 border border-[#25272C] space-y-6">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="font-mono-tabular text-xs text-[#FFD43B]">KINETIQ ACCESS PASS</p>
-            <h2 className="font-display font-bold text-2xl mt-1">{member.fullName}</h2>
-            <p className="font-mono-tabular text-xs text-[#A6AAB3]">{member.memberCode}</p>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Dark Carbon Contrast High-Density QR Pass */}
+        <div className="lg:col-span-7 rounded-[22px] bg-[#14161B] text-white p-6 sm:p-8 border border-[#282C36] shadow-xl space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-2">
+              <p className="font-mono-tabular text-[11px] uppercase tracking-[0.18em] text-[#FFD43B]">
+                KINETIQ ACCESS PASS
+              </p>
+              <h2 className="font-display font-extrabold text-2xl sm:text-3xl">{member.fullName}</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <MembershipTierBadge tierCode={memberIdentity.effectiveTier?.code ?? null} locale={locale} />
+                <MembershipStandingBadge standing={memberIdentity.standing} locale={locale} />
+              </div>
+            </div>
+            <span
+              className={`px-3 py-1 rounded-full text-xs font-mono-tabular font-bold shrink-0 ${
+                activeVisit ? 'bg-[#FFD43B] text-[#17181C]' : 'bg-[#252832] text-[#E5E7EB]'
+              }`}
+            >
+              {activeVisit
+                ? locale === 'vi'
+                  ? 'ĐANG TRONG TRUNG TÂM'
+                  : 'IN FACILITY'
+                : locale === 'vi'
+                  ? 'SẴN SÀNG CHECK-IN'
+                  : 'READY'}
+            </span>
           </div>
-          <span
-            className={`px-2.5 py-1 rounded text-xs font-mono-tabular font-bold ${
-              activeVisit ? 'bg-[#FFD43B] text-[#17181C]' : 'bg-[#25272C] text-white'
-            }`}
-          >
-            {activeVisit
-              ? locale === 'vi'
-                ? 'ĐANG TRONG TRUNG TÂM'
-                : 'IN FACILITY'
-              : locale === 'vi'
-                ? 'SẴN SÀNG CHECK-IN'
-                : 'READY'}
-          </span>
+
+          <div className="bg-white rounded-[16px] p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-6 text-[#17181C]">
+            {/* High-density 21x21 Deterministic QR Matrix SVG */}
+            <svg
+              viewBox="-1 -1 23 23"
+              data-qr-matrix="21x21"
+              className="w-40 h-40 sm:w-44 sm:h-44 shrink-0 rounded-[8px] border border-[#E5E3DD] bg-white p-1.5"
+              role="img"
+              aria-label={`QR ${member.qrToken}`}
+            >
+              <rect x="-1" y="-1" width="23" height="23" fill="#FFFFFF" />
+              {qrModules.map((row, r) =>
+                row.map((on, c) =>
+                  on ? <rect key={`${r}-${c}`} x={c} y={r} width={0.96} height={0.96} rx={0.12} fill="#14161B" /> : null,
+                ),
+              )}
+              <rect x="8.6" y="8.6" width="3.8" height="3.8" rx="0.6" fill="#FFFFFF" />
+              <rect x="9.1" y="9.1" width="2.8" height="2.8" rx="0.4" fill="#FFD43B" />
+            </svg>
+
+            <div className="space-y-3 text-center sm:text-left min-w-0 flex-1">
+              <div>
+                <p className="text-xs font-medium text-[#565B64]">
+                  {locale === 'vi' ? 'Mã định danh quét tại quầy Lễ tân' : 'Front-Desk Verification Token'}
+                </p>
+                <p className="font-mono-tabular text-2xl font-extrabold tracking-tight text-[#17181C] mt-0.5 break-all">
+                  {member.qrToken}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <Button size="sm" variant="outline" onClick={handleCopyToken}>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{locale === 'vi' ? 'Sao chép mã QR' : 'Copy QR Token'}</span>
+                </Button>
+                <span className="font-mono-tabular text-[11px] text-[#565B64] px-2.5 py-1 rounded bg-[#F2F1ED]">
+                  {member.memberCode}
+                </span>
+              </div>
+              <p className="text-xs text-[#565B64] leading-relaxed">
+                {locale === 'vi'
+                  ? 'Lưu ý: Mã QR mô phỏng định danh nội bộ để kiểm thử quầy Lễ tân. Check-in mở cổng không tự động trừ lượt lớp nhóm.'
+                  : 'Note: Deterministic simulated access token for front-desk verification. Facility entry never deducts group class credits.'}
+              </p>
+            </div>
+          </div>
         </div>
 
-        <div className="bg-white rounded-[14px] p-5 flex flex-col sm:flex-row items-center gap-6 text-[#17181C]">
-          {/* Clean Deterministic Geometric QR SVG */}
-          <svg viewBox="0 0 100 100" className="w-32 h-32 shrink-0" aria-label={member.qrToken}>
-            <rect width="100" height="100" fill="#FFFFFF" />
-            <rect x="6" y="6" width="24" height="24" fill="#17181C" />
-            <rect x="10" y="10" width="16" height="16" fill="#FFFFFF" />
-            <rect x="14" y="14" width="8" height="8" fill="#17181C" />
-            <rect x="70" y="6" width="24" height="24" fill="#17181C" />
-            <rect x="74" y="10" width="16" height="16" fill="#FFFFFF" />
-            <rect x="78" y="14" width="8" height="8" fill="#17181C" />
-            <rect x="6" y="70" width="24" height="24" fill="#17181C" />
-            <rect x="10" y="74" width="16" height="16" fill="#FFFFFF" />
-            <rect x="14" y="78" width="8" height="8" fill="#17181C" />
-            <rect x="38" y="10" width="8" height="8" fill="#17181C" />
-            <rect x="52" y="10" width="8" height="8" fill="#17181C" />
-            <rect x="42" y="24" width="16" height="8" fill="#17181C" />
-            <rect x="10" y="42" width="14" height="8" fill="#17181C" />
-            <rect x="34" y="38" width="12" height="12" fill="#FFD43B" />
-            <rect x="52" y="38" width="12" height="12" fill="#17181C" />
-            <rect x="72" y="42" width="18" height="8" fill="#17181C" />
-            <rect x="38" y="58" width="10" height="10" fill="#17181C" />
-            <rect x="56" y="58" width="12" height="12" fill="#17181C" />
-            <rect x="76" y="62" width="14" height="14" fill="#17181C" />
-            <rect x="40" y="76" width="24" height="12" fill="#17181C" />
-            <rect x="72" y="82" width="16" height="8" fill="#17181C" />
-          </svg>
+        {/* Right Status & History Column */}
+        <div className="lg:col-span-5 space-y-5">
+          <Surface className="p-5 space-y-3">
+            <h3 className="font-display font-bold text-sm text-[#17181C]">
+              {locale === 'vi' ? 'Trạng thái hiện diện thực tế' : 'Live Facility Presence'}
+            </h3>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-[10px] bg-[#F8F7F4] border border-[#E5E3DD]">
+                <p className="text-[#565B64]">{locale === 'vi' ? 'Cổng chính' : 'Main Gate'}</p>
+                <p className="font-bold text-[#17181C] mt-0.5">
+                  {activeVisit ? (locale === 'vi' ? 'Đã check-in' : 'Checked In') : locale === 'vi' ? 'Chưa vào' : 'Outside'}
+                </p>
+              </div>
+              <div className="p-3 rounded-[10px] bg-[#F8F7F4] border border-[#E5E3DD]">
+                <p className="text-[#565B64]">{locale === 'vi' ? 'Phân khu' : 'Active Zone'}</p>
+                <p className="font-bold text-[#17181C] mt-0.5 truncate">
+                  {activeZoneArea ? (locale === 'vi' ? activeZoneArea.nameVi : activeZoneArea.nameEn) : '—'}
+                </p>
+              </div>
+            </div>
+            {memberIdentity.activeCard && (
+              <div className="pt-2 border-t border-[#ECEAE4] flex items-center justify-between text-xs">
+                <span className="text-[#565B64]">{locale === 'vi' ? 'Serial thẻ 3D:' : '3D Card Serial:'}</span>
+                <span className="font-mono-tabular font-bold text-[#17181C]">
+                  {memberIdentity.activeCard.cardNumber}
+                </span>
+              </div>
+            )}
+          </Surface>
 
-          <div className="space-y-1.5 text-center sm:text-left">
-            <p className="text-xs text-[#686D76]">
-              {locale === 'vi' ? 'Mã định danh quét tại quầy Lễ tân:' : 'Front-Desk Verification Token:'}
-            </p>
-            <p className="font-mono-tabular text-xl font-extrabold">{member.qrToken}</p>
-            <p className="text-xs text-[#686D76]">
-              {locale === 'vi'
-                ? 'Check-in mở cổng không tự động trừ lượt lớp nhóm.'
-                : 'Facility check-in verifies entry without deducting group class credits.'}
-            </p>
-          </div>
+          <Surface className="p-5 space-y-3">
+            <h3 className="font-display font-bold text-sm text-[#17181C]">
+              {locale === 'vi' ? 'Lịch sử ra/vào gần đây' : 'Recent Facility Visits'}
+            </h3>
+            {recentVisits.length === 0 ? (
+              <EmptyState
+                title={locale === 'vi' ? 'Chưa có lượt check-in' : 'No visits yet'}
+                description={locale === 'vi' ? 'Các lần quét QR tại quầy Lễ tân sẽ hiển thị tại đây.' : 'Your front-desk check-ins will appear here.'}
+              />
+            ) : (
+              <div className="divide-y divide-[#ECEAE4]">
+                {recentVisits.map((v) => (
+                  <div key={v.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-mono-tabular text-[#17181C]">
+                      {formatDisplayDateTime(v.checkedInAt, locale)}
+                    </span>
+                    <StatusBadge status={v.status} locale={locale} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </Surface>
         </div>
       </div>
-
-      <Surface className="p-5 space-y-3">
-        <h3 className="font-display font-bold text-sm text-[#17181C]">
-          {locale === 'vi' ? 'Lịch sử ra/vào gần đây' : 'Recent Facility Visits'}
-        </h3>
-        {recentVisits.length === 0 ? (
-          <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Chưa có lượt check-in.' : 'No visits yet.'}</p>
-        ) : (
-          <div className="divide-y divide-[#E9EAEE]">
-            {recentVisits.map((v) => (
-              <div key={v.id} className="py-2.5 flex items-center justify-between text-xs">
-                <span className="font-mono-tabular">{formatDisplayDateTime(v.checkedInAt, locale)}</span>
-                <StatusBadge status={v.status} locale={locale} />
-              </div>
-            ))}
-          </div>
-        )}
-      </Surface>
     </div>
   );
 };
