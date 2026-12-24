@@ -30,6 +30,11 @@ import {
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
+import {
+  formatDeliveryModes,
+  formatEntitlementModel,
+  formatPaymentMethod,
+} from '../../shared/i18n/displayFormatters';
 import { SelectField } from '../../shared/ui/Controls';
 import {
   MembershipStandingBadge,
@@ -361,8 +366,8 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                     <p className="font-semibold text-[#17181C]">
                       {locale === 'vi' ? e.labelVi : e.labelEn}
                     </p>
-                    <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                      {e.model} · {e.deliveryModes.join(', ')}
+                    <p className="text-[11px] text-[#686D76]">
+                      {formatEntitlementModel(e.model, locale)} · {formatDeliveryModes(e.deliveryModes, locale)}
                     </p>
                   </div>
                 ))}
@@ -371,7 +376,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
 
             <div className="p-4 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-2 text-xs">
               <p className="font-semibold text-[#17181C]">
-                {locale === 'vi' ? 'Chính sách áp dụng cho gói (Policy Snapshot)' : 'Bound Membership Policy Snapshot'}
+                {locale === 'vi' ? 'Chính sách áp dụng cho gói' : 'Bound Membership Policy'}
               </p>
               <ul className="space-y-1 text-[#686D76]">
                 <li>
@@ -969,7 +974,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                   {receipt.invoice.invoiceNumber}
                 </h2>
                 <p className="text-xs text-[#686D76] mt-0.5">
-                  {formatDisplayDateTime(receipt.payment.createdAt, locale)} · {receipt.payment.method}
+                  {formatDisplayDateTime(receipt.payment.createdAt, locale)} · {formatPaymentMethod(receipt.payment.method, locale)}
                 </p>
               </div>
             </div>
@@ -1009,8 +1014,10 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                     {b.model === 'UNLIMITED'
                       ? locale === 'vi'
                         ? '∞ Không giới hạn lượt'
-                        : '∞ Unlimited credits'
-                      : `+${b.initialCredits} credits (${b.deliveryModes.join(', ')})`}
+                        : '∞ Unlimited access'
+                      : locale === 'vi'
+                        ? `+${b.initialCredits} lượt (${formatDeliveryModes(b.deliveryModes, locale)})`
+                        : `+${b.initialCredits} credits (${formatDeliveryModes(b.deliveryModes, locale)})`}
                   </p>
                 ))}
             </div>

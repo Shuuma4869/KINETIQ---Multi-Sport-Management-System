@@ -124,7 +124,7 @@ export const ManagementDashboardPage: React.FC = () => {
               {kpis.classFillRatePercent}%
             </p>
             <p className="text-xs font-mono-tabular text-[#686D76] mt-2">
-              {locale === 'vi' ? 'Có mặt:' : 'Present:'} {kpis.attendanceRatePercent}% · No-show:{' '}
+              {locale === 'vi' ? 'Có mặt:' : 'Present:'} {kpis.attendanceRatePercent}% · {locale === 'vi' ? 'Vắng:' : 'No-show:'}{' '}
               {kpis.noShowRatePercent}%
             </p>
           </Surface>
@@ -133,7 +133,7 @@ export const ManagementDashboardPage: React.FC = () => {
         <Link to="/management/finance" className="block">
           <Surface className="p-5 sm:p-6 hover:border-[#17181C] transition-colors h-full">
             <p className="text-sm font-medium text-[#686D76]">
-              {locale === 'vi' ? 'Thực thu ròng (Net Collected)' : 'Net Collected Revenue'}
+              {locale === 'vi' ? 'Doanh thu thực thu ròng' : 'Net Collected Revenue'}
             </p>
             <p className="font-mono-tabular kinetiq-kpi-value font-extrabold text-[#17181C] mt-1.5">
               {formatVnd(kpis.netCollectedVnd, locale)}
@@ -168,7 +168,7 @@ export const ManagementDashboardPage: React.FC = () => {
               {locale === 'vi' ? 'Biểu đồ Đặt chỗ & Điểm danh theo ngày' : 'Daily Bookings & Attendance'}
             </h2>
             <span className="font-mono-tabular text-xs sm:text-sm text-[#686D76]">
-              {db.bookings.length} bookings
+              {db.bookings.length} {locale === 'vi' ? 'lượt đặt chỗ' : 'bookings'}
             </span>
           </div>
           <div className="h-[320px] sm:h-[360px] w-full">
@@ -193,7 +193,7 @@ export const ManagementDashboardPage: React.FC = () => {
                 />
                 <Bar
                   dataKey="noShow"
-                  name="No-show"
+                  name={locale === 'vi' ? 'Vắng mặt' : 'No-show'}
                   fill="#B42318"
                   radius={[4, 4, 0, 0]}
                 />
@@ -243,9 +243,9 @@ export const ManagementDashboardPage: React.FC = () => {
               className="p-3 rounded-[10px] border border-[#E2E4E8] bg-[#F7F8FA] flex items-center justify-between gap-2 text-xs"
             >
               <span className="font-medium text-[#17181C]">
-                {openLeads.length} {locale === 'vi' ? 'Lead tập thử đang chờ xử lý' : 'Trial leads awaiting follow-up'}
+                {openLeads.length} {locale === 'vi' ? 'Khách tập thử đang chờ xử lý' : 'Trial leads awaiting follow-up'}
               </span>
-              <span className="font-mono-tabular font-bold text-[#17181C]">CRM →</span>
+              <span className="font-semibold text-[#17181C]">{locale === 'vi' ? 'Xem →' : 'View →'}</span>
             </Link>
 
             <Link
@@ -256,7 +256,7 @@ export const ManagementDashboardPage: React.FC = () => {
                 {kpis.upcomingExpirations7Days}{' '}
                 {locale === 'vi' ? 'Gói hội viên sắp hết hạn trong 7 ngày' : 'Memberships expiring within 7 days'}
               </span>
-              <span className="font-mono-tabular font-bold text-[#17181C]">View →</span>
+              <span className="font-semibold text-[#17181C]">{locale === 'vi' ? 'Xem →' : 'View →'}</span>
             </Link>
           </div>
 
@@ -326,7 +326,7 @@ export const TasksCenterPage: React.FC = () => {
               {openMaint.length + pendingImpacts.length})
             </h2>
             <Link to="/management/maintenance" className="text-xs font-semibold underline">
-              Manage →
+              {locale === 'vi' ? 'Xử lý →' : 'Manage →'}
             </Link>
           </div>
           {openMaint.map((m) => (

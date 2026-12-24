@@ -1,42 +1,11 @@
 import React, { useState } from 'react';
-import {
-  Activity,
-  Award,
-  BarChart3,
-  Bell,
-  Building2,
-  Calendar,
-  CheckSquare,
-  ChevronLeft,
-  ChevronRight,
-  ClipboardCheck,
-  Clock,
-  CreditCard,
-  Dumbbell,
-  FileText,
-  Layers,
-  LayoutDashboard,
-  ListChecks,
-  LogOut,
-  Menu,
-  PanelLeft,
-  Receipt,
-  RefreshCcw,
-  ScanLine,
-  Settings,
-  ShieldCheck,
-  SlidersHorizontal,
-  UserCheck,
-  UserPlus,
-  Users,
-  Wrench,
-  X,
-} from 'lucide-react';
+import { BookOpen, Activity, Award, BarChart3, Bell, Building2, Calendar, CheckSquare, ChevronLeft, ChevronRight, ClipboardCheck, Clock, CreditCard, Dumbbell, FileSpreadsheet, FileText, KeyRound, Layers, LayoutDashboard, ListChecks, LogOut, Menu, PanelLeft, Receipt, RefreshCcw, ScanLine, Settings, ShieldCheck, SlidersHorizontal, UserCheck, UserPlus, Users, Wrench, X } from 'lucide-react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { formatDisplayDateTime } from '../../domains/shared/time';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
+import { formatNotificationCategory, formatWorkspaceModeBadge } from '../../shared/i18n/displayFormatters';
 import { translateRole } from '../../shared/i18n/translations';
 import { KinetiqLogo } from '../../shared/ui/KinetiqLogo';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
@@ -62,6 +31,7 @@ interface NavEntry {
   group: NavGroupId;
   icon: React.ComponentType<{ className?: string }>;
   end?: boolean;
+  countKey?: 'MEMBERS' | 'LEADS' | 'ACTIVE_LOCKERS';
 }
 
 const GROUP_LABELS: Record<NavGroupId, { vi: string; en: string }> = {
@@ -79,8 +49,8 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
   MANAGEMENT: [
     { to: '/management', labelVi: 'Tổng quan vận hành', labelEn: 'Command Center', group: 'OVERVIEW', icon: LayoutDashboard, end: true },
     { to: '/management/tasks', labelVi: 'Trung tâm tác vụ', labelEn: 'Tasks', group: 'OVERVIEW', icon: ListChecks },
-    { to: '/management/leads', labelVi: 'CRM & Tập thử', labelEn: 'CRM Leads', group: 'CUSTOMERS', icon: UserPlus },
-    { to: '/management/members', labelVi: 'Hội viên (360)', labelEn: 'Members 360', group: 'CUSTOMERS', icon: Users },
+    { to: '/management/leads', labelVi: 'CRM & Tập thử', labelEn: 'CRM Leads', group: 'CUSTOMERS', icon: UserPlus, countKey: 'LEADS' },
+    { to: '/management/members', labelVi: 'Hội viên', labelEn: 'Members', group: 'CUSTOMERS', icon: Users, countKey: 'MEMBERS' },
     { to: '/management/memberships', labelVi: 'Thẻ hội viên', labelEn: 'Memberships', group: 'CUSTOMERS', icon: CreditCard },
     { to: '/management/membership-identity', labelVi: 'Hạng thẻ & Đặc quyền 3D', labelEn: 'Tiers & 3D Cards', group: 'CUSTOMERS', icon: Award },
     { to: '/management/schedule', labelVi: 'Lịch đa tài nguyên', labelEn: 'Scheduling', group: 'OPERATIONS', icon: Calendar },
@@ -95,11 +65,14 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/management/disciplines', labelVi: 'Bộ môn', labelEn: 'Disciplines', group: 'PEOPLE', icon: Award },
     { to: '/management/services', labelVi: 'Dịch vụ', labelEn: 'Services', group: 'PEOPLE', icon: Activity },
     { to: '/management/trainers', labelVi: 'Huấn luyện viên', labelEn: 'Trainers', group: 'PEOPLE', icon: UserCheck },
+    { to: '/management/hr-kpi', labelVi: 'Bảng công & Giữ chân', labelEn: 'Payroll & Retention', group: 'PEOPLE', icon: FileSpreadsheet },
     { to: '/management/staff', labelVi: 'Nhân sự', labelEn: 'Staff', group: 'PEOPLE', icon: Users },
     { to: '/management/finance', labelVi: 'Tổng hợp tài chính', labelEn: 'Finance Summary', group: 'FINANCE', icon: Receipt },
     { to: '/management/invoices', labelVi: 'Hóa đơn', labelEn: 'Invoices', group: 'FINANCE', icon: FileText },
     { to: '/management/payments', labelVi: 'Giao dịch thu', labelEn: 'Collections', group: 'FINANCE', icon: Receipt },
     { to: '/management/refunds', labelVi: 'Hoàn tiền & Duyệt', labelEn: 'Refunds & Approvals', group: 'FINANCE', icon: RefreshCcw },
+    { to: '/management/finance-books', labelVi: 'Sổ quỹ & Đối soát', labelEn: 'Cash & Bank Books', group: 'FINANCE', icon: BookOpen },
+    { to: '/management/tax-deferred', labelVi: 'HĐ VAT & Phân bổ DT', labelEn: 'VAT & Deferred Rev', group: 'FINANCE', icon: FileSpreadsheet },
     { to: '/management/reports', labelVi: 'Báo cáo vận hành', labelEn: 'Operational Reports', group: 'REPORTS', icon: BarChart3 },
     { to: '/management/notifications', labelVi: 'Thông báo', labelEn: 'Notifications', group: 'SYSTEM', icon: Bell },
     { to: '/management/audit', labelVi: 'Nhật ký kiểm toán', labelEn: 'Audit Log', group: 'SYSTEM', icon: FileText },
@@ -108,9 +81,11 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
   RECEPTION: [
     { to: '/reception', labelVi: 'Bàn lễ tân nhanh', labelEn: 'Front Desk', group: 'OVERVIEW', icon: LayoutDashboard, end: true },
     { to: '/reception/check-in', labelVi: 'Check-in / Phân khu', labelEn: 'Check-in & Zones', group: 'OPERATIONS', icon: ScanLine },
-    { to: '/reception/leads', labelVi: 'Khách tập thử', labelEn: 'Trial Leads', group: 'CUSTOMERS', icon: UserPlus },
-    { to: '/reception/members', labelVi: 'Tra cứu hội viên', labelEn: 'Member Lookup', group: 'CUSTOMERS', icon: Users },
+    { to: '/reception/leads', labelVi: 'Khách tập thử', labelEn: 'Trial Leads', group: 'CUSTOMERS', icon: UserPlus, countKey: 'LEADS' },
+    { to: '/reception/members', labelVi: 'Tra cứu hội viên', labelEn: 'Member Lookup', group: 'CUSTOMERS', icon: Users, countKey: 'MEMBERS' },
+    { to: '/reception/documents', labelVi: 'Hợp đồng & Tủ đồ', labelEn: 'Contracts & Lockers', group: 'CUSTOMERS', icon: KeyRound, countKey: 'ACTIVE_LOCKERS' },
     { to: '/reception/sales', labelVi: 'Bán gói mới (POS)', labelEn: 'POS Sales', group: 'FINANCE', icon: CreditCard },
+    { to: '/reception/shift-handover', labelVi: 'Bàn giao ca & Kiểm quỹ', labelEn: 'Shift Handover', group: 'FINANCE', icon: FileText },
     { to: '/reception/bookings', labelVi: 'Đặt hộ lịch tập', labelEn: 'Assisted Booking', group: 'OPERATIONS', icon: Calendar },
   ],
   TRAINER: [
@@ -118,6 +93,7 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/trainer/schedule', labelVi: 'Lịch tuần của tôi', labelEn: 'My Schedule', group: 'OPERATIONS', icon: Calendar },
     { to: '/trainer/attendance', labelVi: 'Điểm danh lớp', labelEn: 'Attendance', group: 'OPERATIONS', icon: ClipboardCheck },
     { to: '/trainer/appointments', labelVi: 'Lịch hẹn PT 1-1', labelEn: 'PT Appointments', group: 'OPERATIONS', icon: UserCheck },
+    { to: '/trainer/assessments', labelVi: 'InBody & Bảng công', labelEn: 'InBody & Hours', group: 'CUSTOMERS', icon: Activity },
     { to: '/trainer/profile', labelVi: 'Hồ sơ & Báo hỏng', labelEn: 'Profile & Issues', group: 'FACILITY', icon: Wrench },
   ],
   FINANCE: [
@@ -125,6 +101,8 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/finance/invoices', labelVi: 'Hóa đơn', labelEn: 'Invoices', group: 'FINANCE', icon: FileText },
     { to: '/finance/payments', labelVi: 'Giao dịch thu', labelEn: 'Collections', group: 'FINANCE', icon: Receipt },
     { to: '/finance/refunds', labelVi: 'Hoàn tiền & Duyệt', labelEn: 'Refunds & Approvals', group: 'FINANCE', icon: RefreshCcw },
+    { to: '/finance/books', labelVi: 'Sổ quỹ S07 / S08', labelEn: 'Cash & Bank Books', group: 'REPORTS', icon: BookOpen },
+    { to: '/finance/tax-deferred', labelVi: 'HĐ VAT & Phân bổ DT', labelEn: 'VAT & Deferred Rev', group: 'REPORTS', icon: FileSpreadsheet },
     { to: '/finance/reports', labelVi: 'Đối soát & Xuất CSV', labelEn: 'Reports & CSV', group: 'REPORTS', icon: BarChart3 },
   ],
   ADMIN: [
@@ -246,8 +224,8 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
             </Link>
           )}
           {!isNarrow && (
-            <span className="font-mono-tabular text-[11px] font-semibold px-2 py-0.5 rounded bg-[#F0F1F3] text-[#17181C]">
-              {mode}
+            <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-[#F0F1F3] text-[#17181C] whitespace-nowrap">
+              {formatWorkspaceModeBadge(mode, locale)}
             </span>
           )}
           {!isMobileDrawer && (
@@ -289,12 +267,33 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
                       }`
                     }
                   >
-                    {({ isActive }) => (
-                      <>
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#FFD43B]' : 'text-[#686D76]'}`} />
-                        {!isNarrow && <span className="truncate">{label}</span>}
-                      </>
-                    )}
+                    {({ isActive }) => {
+                      const badgeCount =
+                        item.countKey === 'MEMBERS'
+                          ? db.members.length
+                          : item.countKey === 'LEADS'
+                            ? db.leads.length
+                            : item.countKey === 'ACTIVE_LOCKERS'
+                              ? (db.lockerAssignments ?? []).filter((l) => l.status === 'IN_USE').length
+                              : undefined;
+                      return (
+                        <>
+                          <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#FFD43B]' : 'text-[#686D76]'}`} />
+                          {!isNarrow && <span className="truncate flex-1">{label}</span>}
+                          {!isNarrow && badgeCount !== undefined && (
+                            <span
+                              className={`font-mono-tabular text-[11px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                                isActive
+                                  ? 'bg-[#FFD43B] text-[#17181C]'
+                                  : 'bg-[#F0F1F3] text-[#494D56]'
+                              }`}
+                            >
+                              {badgeCount}
+                            </span>
+                          )}
+                        </>
+                      );
+                    }}
                   </NavLink>
                 );
               })}
@@ -583,7 +582,7 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-xs text-[#565B64]">
-                  <span className="font-mono-tabular">{n.category}</span>
+                  <span>{formatNotificationCategory(n.category, locale)}</span>
                   <span className="font-mono-tabular">{formatDisplayDateTime(n.createdAt, locale)}</span>
                 </div>
                 <p className="text-sm font-semibold text-[#17181C] mt-1">

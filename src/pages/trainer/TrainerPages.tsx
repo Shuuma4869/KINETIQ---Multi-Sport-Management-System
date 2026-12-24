@@ -13,6 +13,11 @@ import {
   MembershipStandingBadge,
   MembershipTierBadge,
 } from '../../shared/ui/MembershipIdentityBadges';
+import {
+  formatEquipmentLabel,
+  formatWeekday,
+} from '../../shared/i18n/displayFormatters';
+import { translateStatus } from '../../shared/i18n/translations';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -195,9 +200,9 @@ export const TrainerSchedulePage: React.FC = () => {
             className="w-44"
             options={[
               { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
-              { value: 'PUBLISHED', label: 'PUBLISHED' },
-              { value: 'COMPLETED', label: 'COMPLETED' },
-              { value: 'CANCELLED', label: 'CANCELLED' },
+              { value: 'PUBLISHED', label: translateStatus('PUBLISHED', locale) },
+              { value: 'COMPLETED', label: translateStatus('COMPLETED', locale) },
+              { value: 'CANCELLED', label: translateStatus('CANCELLED', locale) },
             ]}
           />
         </div>
@@ -295,7 +300,7 @@ export const TrainerClassAttendancePage: React.FC = () => {
       pushToast({
         kind: status === 'PRESENT' ? 'success' : 'warning',
         silent: true,
-        title: locale === 'vi' ? `Đã chốt ${status}` : `Marked ${status}`,
+        title: locale === 'vi' ? `Đã cập nhật: ${translateStatus(status, locale)}` : `Marked ${translateStatus(status, locale)}`,
       });
     } catch (err) {
       soundEngine.play('action.error');
@@ -320,7 +325,7 @@ export const TrainerClassAttendancePage: React.FC = () => {
         </div>
         <p className="font-mono-tabular text-xs text-[#686D76]">
           {formatDisplayDateTime(session.startTime, locale)} – {formatDisplayTime(session.endTime)} ·{' '}
-          {locale === 'vi' ? 'Giờ hệ thống:' : 'DemoClock:'} {formatDisplayDateTime(db.demoClockIso, locale)}
+          {locale === 'vi' ? 'Giờ trung tâm:' : 'Center Clock:'} {formatDisplayDateTime(db.demoClockIso, locale)}
         </p>
       </Surface>
 
@@ -370,9 +375,9 @@ export const TrainerClassAttendancePage: React.FC = () => {
                       </>
                     )}
                   </div>
-                  <p className="font-mono-tabular text-xs text-[#686D76]">
-                    {m?.memberCode} {bk.allocatedEquipmentId ? `· ${bk.allocatedEquipmentId.toUpperCase()}` : ''} ·{' '}
-                    {bk.status}
+                  <p className="text-xs text-[#686D76]">
+                    {m?.memberCode} {bk.allocatedEquipmentId ? `· ${formatEquipmentLabel(db, bk.allocatedEquipmentId, locale)}` : ''} ·{' '}
+                    {translateStatus(bk.status, locale)}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -526,7 +531,7 @@ export const TrainerClassAttendancePage: React.FC = () => {
                       <p className="font-mono-tabular text-[11px] text-[#686D76]">
                         {gp.passCode} · {locale === 'vi' ? 'Bảo lãnh:' : 'Sponsor:'} {sponsor?.fullName ?? gp.sponsorMemberId}
                         {(gp.allocatedEquipmentId || gp.historicalEquipmentId)
-                          ? ` · ${(gp.allocatedEquipmentId ?? gp.historicalEquipmentId)!.toUpperCase()}`
+                          ? ` · ${formatEquipmentLabel(db, gp.allocatedEquipmentId ?? gp.historicalEquipmentId, locale)}`
                           : ''}
                       </p>
                     </div>
@@ -646,10 +651,10 @@ export const TrainerProfileIssuePage: React.FC = () => {
         <Surface className="p-5 space-y-3">
           <h2 className="font-bold text-sm text-[#17181C]">{trainer?.fullName}</h2>
           <p className="text-xs text-[#686D76]">{locale === 'vi' ? trainer?.bioVi : trainer?.bioEn}</p>
-          <div className="pt-2 border-t border-[#E9EAEE] space-y-1 text-xs font-mono-tabular">
+          <div className="pt-2 border-t border-[#E9EAEE] space-y-1 text-xs">
             {avails.map((a) => (
               <div key={a.id}>
-                Day {a.dayOfWeek}: {a.startHour} – {a.endHour}
+                {formatWeekday(a.dayOfWeek, locale)}: <span className="font-mono-tabular">{a.startHour} – {a.endHour}</span>
               </div>
             ))}
           </div>

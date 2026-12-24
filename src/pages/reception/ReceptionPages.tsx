@@ -16,6 +16,11 @@ import {
   MembershipStandingPanel,
   MembershipTierBadge,
 } from '../../shared/ui/MembershipIdentityBadges';
+import {
+  formatCheckInMethod,
+  formatEquipmentLabel,
+} from '../../shared/i18n/displayFormatters';
+import { translateStatus } from '../../shared/i18n/translations';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -43,31 +48,51 @@ export const ReceptionHomePage: React.FC = () => {
         </h1>
         <LiveClockBadge locale={locale} compact />
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <Link to="/reception/check-in">
-          <Surface className="p-5 hover:border-[#17181C] transition-colors">
+          <Surface className="p-5 hover:border-[#17181C] transition-colors h-full">
             <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Đang trong trung tâm' : 'In Facility Now'}</p>
             <p className="font-mono-tabular text-3xl font-extrabold mt-1">{inFacility.length}</p>
             <p className="text-xs font-semibold text-[#17181C] underline mt-2">
-              {locale === 'vi' ? 'Mở máy quét QR Check-in →' : 'Open QR Check-in →'}
+              {locale === 'vi' ? 'Mở máy quét QR →' : 'Open QR Check-in →'}
             </p>
           </Surface>
         </Link>
         <Link to="/reception/leads">
-          <Surface className="p-5 hover:border-[#17181C] transition-colors">
+          <Surface className="p-5 hover:border-[#17181C] transition-colors h-full">
             <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Khách tập thử cần liên hệ' : 'Trial Leads'}</p>
             <p className="font-mono-tabular text-3xl font-extrabold mt-1">{openLeads.length}</p>
             <p className="text-xs font-semibold text-[#17181C] underline mt-2">
-              {locale === 'vi' ? 'Xử lý Lead & Chuyển đổi →' : 'Manage Leads →'}
+              {locale === 'vi' ? `Xem ${db.leads.length} hồ sơ →` : 'Manage Leads →'}
+            </p>
+          </Surface>
+        </Link>
+        <Link to="/reception/documents">
+          <Surface className="p-5 hover:border-[#17181C] transition-colors h-full">
+            <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Tủ đồ đang sử dụng' : 'Active Lockers'}</p>
+            <p className="font-mono-tabular text-3xl font-extrabold mt-1">
+              {(db.lockerAssignments ?? []).filter((l) => l.status === 'IN_USE').length} / 40
+            </p>
+            <p className="text-xs font-semibold text-[#17181C] underline mt-2">
+              {locale === 'vi' ? 'Hợp đồng & Tủ đồ →' : 'Contracts & Lockers →'}
+            </p>
+          </Surface>
+        </Link>
+        <Link to="/reception/shift-handover">
+          <Surface className="p-5 hover:border-[#17181C] transition-colors h-full">
+            <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Biên bản bàn giao ca' : 'Shift Handovers'}</p>
+            <p className="font-mono-tabular text-3xl font-extrabold mt-1">{(db.shiftHandovers ?? []).length}</p>
+            <p className="text-xs font-semibold text-[#17181C] underline mt-2">
+              {locale === 'vi' ? 'Kiểm quỹ & Giao ca →' : 'Cash Drawer →'}
             </p>
           </Surface>
         </Link>
         <Link to="/reception/sales">
-          <Surface className="p-5 hover:border-[#17181C] transition-colors">
+          <Surface className="p-5 hover:border-[#17181C] transition-colors h-full">
             <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Bán gói & Thu ngân POS' : 'Membership POS'}</p>
             <p className="font-mono-tabular text-3xl font-extrabold mt-1">{db.plans.filter((p) => p.isActive).length}</p>
             <p className="text-xs font-semibold text-[#17181C] underline mt-2">
-              {locale === 'vi' ? 'Mở Cổng Thu Ngân POS →' : 'Open POS Checkout →'}
+              {locale === 'vi' ? 'Mở Cổng Thu Ngân →' : 'Open POS Checkout →'}
             </p>
           </Surface>
         </Link>
@@ -349,7 +374,7 @@ export const ReceptionCheckInPage: React.FC = () => {
                           </div>
                           <p className="font-mono-tabular text-[#565B64] truncate">
                             {gpSes ? `${locale === 'vi' ? gpSes.titleVi : gpSes.titleEn}` : locale === 'vi' ? 'Sàn Gym mở' : 'Open Floor'}
-                            {gp.allocatedEquipmentId ? ` · ${gp.allocatedEquipmentId.toUpperCase()}` : ''}
+                            {gp.allocatedEquipmentId ? ` · ${formatEquipmentLabel(db, gp.allocatedEquipmentId, locale)}` : ''}
                           </p>
                         </div>
                         {(effStatus === 'ISSUED' || effStatus === 'RESERVED' || effStatus === 'PARTIALLY_USED') && (
@@ -438,8 +463,8 @@ export const ReceptionCheckInPage: React.FC = () => {
                               </>
                             )}
                           </div>
-                          <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                            In: {formatDisplayDateTime(v.checkedInAt, locale)} · {v.method}
+                          <p className="text-[11px] text-[#686D76]">
+                            {locale === 'vi' ? 'Vào lúc:' : 'In:'} {formatDisplayDateTime(v.checkedInAt, locale)} · {formatCheckInMethod(v.method, locale)}
                           </p>
                         </div>
                         <Button
@@ -595,7 +620,7 @@ export const ReceptionMembersPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        overline="FRONT DESK DIRECTORY"
+        overline={locale === 'vi' ? 'TRA CỨU LỄ TÂN' : 'FRONT DESK DIRECTORY'}
         title={locale === 'vi' ? 'Tra cứu nhanh Hội viên' : 'Front-Desk Member Lookup'}
       />
       <FilterBar
@@ -627,9 +652,9 @@ export const ReceptionMembersPage: React.FC = () => {
           className="w-full sm:w-48"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
-            { value: 'ACTIVE', label: 'ACTIVE' },
-            { value: 'FROZEN', label: 'FROZEN' },
-            { value: 'SUSPENDED', label: 'SUSPENDED' },
+            { value: 'ACTIVE', label: translateStatus('ACTIVE', locale) },
+            { value: 'FROZEN', label: translateStatus('FROZEN', locale) },
+            { value: 'SUSPENDED', label: translateStatus('SUSPENDED', locale) },
           ]}
         />
       </FilterBar>
@@ -696,43 +721,60 @@ const SearchableMemberPicker: React.FC<{
   const selected = db.members.find((m) => m.id === selectedMemberId);
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between text-xs">
-        <span className="font-medium text-[#17181C] flex items-center gap-1.5">
-          <Users className="w-3.5 h-3.5" />
-          <span>{locale === 'vi' ? 'Tìm hội viên (600+ hồ sơ)' : 'Search Member (600+ records)'}</span>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-[#17181C] flex items-center gap-1.5">
+          <Users className="w-3.5 h-3.5 text-[#686D76]" />
+          <span>
+            {locale === 'vi'
+              ? `Chọn hội viên (${db.members.length} hồ sơ)`
+              : `Search Member (${db.members.length} records)`}
+          </span>
         </span>
         {selected && (
-          <span className="font-mono-tabular font-semibold text-[#15803D]">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#E8F5EB] border border-[#15803D]/25 font-mono-tabular font-semibold text-[#15803D]">
             {selected.memberCode} · {selected.fullName}
           </span>
         )}
       </div>
 
-      <SearchField
-        value={query}
-        onChange={setQuery}
-        placeholder={locale === 'vi' ? 'Nhập mã KNTQ, tên hoặc SĐT...' : 'Search KNTQ code, name, or phone...'}
-      />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+        <div className="space-y-1.5">
+          <label className="block text-xs font-medium text-[#565B64]">
+            {locale === 'vi' ? 'Tìm nhanh theo mã, tên hoặc SĐT' : 'Search by code, name, or phone'}
+          </label>
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder={locale === 'vi' ? 'Nhập mã KNTQ, tên hoặc SĐT...' : 'Search KNTQ code, name, or phone...'}
+            className="w-full"
+          />
+          <p className="text-[11px] text-[#686D76]">
+            {filtered.length > 80
+              ? locale === 'vi'
+                ? `Hiển thị 80/${filtered.length} hồ sơ khớp — gõ thêm để thu hẹp.`
+                : `Showing top 80 of ${filtered.length} matches.`
+              : locale === 'vi'
+                ? `Tìm thấy ${filtered.length} hội viên phù hợp.`
+                : `${filtered.length} matching member(s).`}
+          </p>
+        </div>
 
-      <SelectField
-        ariaLabel={locale === 'vi' ? 'Chọn hội viên' : 'Select member'}
-        value={selectedMemberId}
-        onChange={onSelect}
-        searchable
-        options={filtered.slice(0, 100).map((m) => ({
-          value: m.id,
-          label: `${m.memberCode} — ${m.fullName}`,
-          description: m.phone,
-        }))}
-      />
-      {filtered.length > 80 && (
-        <p className="text-[11px] text-[#686D76]">
-          {locale === 'vi'
-            ? `Đang hiển thị 80/${filtered.length} kết quả khớp — gõ thêm từ khóa để thu hẹp.`
-            : `Showing top 80 of ${filtered.length} matches — refine search to narrow down.`}
-        </p>
-      )}
+        <div className="space-y-1.5">
+          <SelectField
+            label={locale === 'vi' ? 'Hồ sơ hội viên đã chọn' : 'Selected member profile'}
+            ariaLabel={locale === 'vi' ? 'Chọn hội viên' : 'Select member'}
+            value={selectedMemberId}
+            onChange={onSelect}
+            searchable
+            options={filtered.slice(0, 100).map((m) => ({
+              value: m.id,
+              label: `${m.memberCode} — ${m.fullName}`,
+              description: m.phone,
+            }))}
+          />
+        </div>
+      </div>
     </div>
   );
 };
@@ -757,17 +799,22 @@ export const ReceptionSalesPage: React.FC = () => {
         </p>
       </div>
 
-      <Surface className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
-        <div className="lg:col-span-8">
-          <SearchableMemberPicker selectedMemberId={memberId} onSelect={setMemberId} />
-        </div>
-        <div className="lg:col-span-4">
-          <Input
-            label={locale === 'vi' ? 'Ngày bắt đầu hiệu lực (tùy chọn)' : 'Effective Start Date (Optional)'}
-            type="date"
-            value={customStartDate}
-            onChange={(e) => setCustomStartDate(e.target.value)}
-          />
+      <Surface className="p-5">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          <div className="xl:col-span-9">
+            <SearchableMemberPicker selectedMemberId={memberId} onSelect={setMemberId} />
+          </div>
+          <div className="xl:col-span-3 xl:pt-[26px] space-y-1.5">
+            <Input
+              label={locale === 'vi' ? 'Ngày bắt đầu hiệu lực (tùy chọn)' : 'Effective Start Date (Optional)'}
+              type="date"
+              value={customStartDate}
+              onChange={(e) => setCustomStartDate(e.target.value)}
+            />
+            <p className="text-[11px] text-[#686D76]">
+              {locale === 'vi' ? 'Để trống nếu kích hoạt ngay hôm nay.' : 'Leave blank to activate today.'}
+            </p>
+          </div>
         </div>
       </Surface>
 

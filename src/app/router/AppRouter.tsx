@@ -107,6 +107,20 @@ const PaymentsCollectionPage = lazyNamed(loadFinance, 'PaymentsCollectionPage');
 const RefundManagementPage = lazyNamed(loadFinance, 'RefundManagementPage');
 const ReportsExportPage = lazyNamed(loadFinance, 'ReportsExportPage');
 
+const loadReceptionEnterprise = () => import('../../pages/reception/ReceptionEnterprisePages');
+const ReceptionDocumentsAndLockersPage = lazyNamed(loadReceptionEnterprise, 'ReceptionDocumentsAndLockersPage');
+const ReceptionShiftHandoverPage = lazyNamed(loadReceptionEnterprise, 'ReceptionShiftHandoverPage');
+
+const loadFinanceEnterprise = () => import('../../pages/finance/FinanceEnterprisePages');
+const FinanceAccountingBooksPage = lazyNamed(loadFinanceEnterprise, 'FinanceAccountingBooksPage');
+const FinanceTaxAndDeferredPage = lazyNamed(loadFinanceEnterprise, 'FinanceTaxAndDeferredPage');
+
+const loadManagerEnterprise = () => import('../../pages/management/ManagerEnterprisePages');
+const ManagerHrAndRetentionPage = lazyNamed(loadManagerEnterprise, 'ManagerHrAndRetentionPage');
+
+const loadTrainerEnterprise = () => import('../../pages/trainer/TrainerEnterprisePages');
+const TrainerAssessmentsAndPayrollPage = lazyNamed(loadTrainerEnterprise, 'TrainerAssessmentsAndPayrollPage');
+
 const AdminAndDemoControlPage = lazyNamed(() => import('../../pages/admin/AdminPages'), 'AdminAndDemoControlPage');
 const CenterSettingsPage = lazyNamed(() => import('../../pages/management/CenterSettingsPage'), 'CenterSettingsPage');
 const MembershipCollectionPage = lazyNamed(
@@ -214,6 +228,8 @@ export const AppRouter: React.FC = () => {
         <Route path="members/:id" element={<MemberDetailPage />} />
         <Route path="leads" element={<LeadsCrmPage />} />
         <Route path="sales" element={<ReceptionSalesPage />} />
+        <Route path="documents" element={<ReceptionDocumentsAndLockersPage />} />
+        <Route path="shift-handover" element={<ReceptionShiftHandoverPage />} />
         <Route path="bookings" element={<ReceptionBookingsPage />} />
       </Route>
 
@@ -231,6 +247,7 @@ export const AppRouter: React.FC = () => {
         <Route path="classes/:id" element={<TrainerClassAttendancePage />} />
         <Route path="attendance" element={<TrainerDashboardPage />} />
         <Route path="appointments" element={<TrainerAppointmentsPage />} />
+        <Route path="assessments" element={<TrainerAssessmentsAndPayrollPage />} />
         <Route path="profile" element={<TrainerProfileIssuePage />} />
       </Route>
 
@@ -247,6 +264,8 @@ export const AppRouter: React.FC = () => {
         <Route path="invoices" element={<InvoicesPage />} />
         <Route path="payments" element={<PaymentsCollectionPage />} />
         <Route path="refunds" element={<RefundManagementPage />} />
+        <Route path="books" element={<FinanceAccountingBooksPage />} />
+        <Route path="tax-deferred" element={<FinanceTaxAndDeferredPage />} />
         <Route path="reports" element={<ReportsExportPage />} />
       </Route>
 
@@ -275,6 +294,7 @@ export const AppRouter: React.FC = () => {
         <Route path="disciplines" element={<DisciplinesAdminPage />} />
         <Route path="services" element={<ServicesAdminPage />} />
         <Route path="trainers" element={<TrainersAdminPage />} />
+        <Route path="hr-kpi" element={<ManagerHrAndRetentionPage />} />
         <Route path="staff" element={<StaffAdminPage />} />
         <Route path="facility" element={<ManagementFacilityPage />} />
         <Route path="rooms" element={<RoomsManagementPage />} />
@@ -285,6 +305,8 @@ export const AppRouter: React.FC = () => {
         <Route path="invoices" element={<InvoicesPage />} />
         <Route path="payments" element={<PaymentsCollectionPage />} />
         <Route path="refunds" element={<RefundManagementPage />} />
+        <Route path="finance-books" element={<FinanceAccountingBooksPage />} />
+        <Route path="tax-deferred" element={<FinanceTaxAndDeferredPage />} />
         <Route path="reports" element={<ReportsExportPage />} />
         <Route path="notifications" element={<ManagementNotificationsPage />} />
         <Route path="audit" element={<ManagementAuditPage />} />

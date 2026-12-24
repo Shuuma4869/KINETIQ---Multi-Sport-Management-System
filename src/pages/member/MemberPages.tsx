@@ -32,6 +32,15 @@ import {
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
+import {
+  formatDeliveryModes,
+  formatDisciplineNames,
+  formatEntitlementModel,
+  formatEquipmentLabel,
+  formatLedgerTxType,
+  formatNotificationCategory,
+  formatPlanVersionLabel,
+} from '../../shared/i18n/displayFormatters';
 import { translateStatus } from '../../shared/i18n/translations';
 import {
   MembershipStandingBadge,
@@ -274,7 +283,7 @@ export const MemberHomePage: React.FC = () => {
                     <p className="font-mono-tabular text-xs text-[#686D76]">
                       {formatDisplayDateTime(session.startTime, locale)} ·{' '}
                       {locale === 'vi' ? area?.nameVi : area?.nameEn}
-                      {booking.allocatedEquipmentId ? ` · ${booking.allocatedEquipmentId.toUpperCase()}` : ''}
+                      {booking.allocatedEquipmentId ? ` · ${formatEquipmentLabel(db, booking.allocatedEquipmentId, locale)}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -600,7 +609,7 @@ export const MemberClassDetailPage: React.FC = () => {
       pushToast({
         kind: 'success',
         title: locale === 'vi' ? 'Đặt chỗ thành công!' : 'Reservation confirmed!',
-        detail: bk.allocatedEquipmentId ? `Station: ${bk.allocatedEquipmentId.toUpperCase()}` : undefined,
+        detail: bk.allocatedEquipmentId ? formatEquipmentLabel(db, bk.allocatedEquipmentId, locale) : undefined,
       });
     } catch (err) {
       soundEngine.play('action.error');
@@ -978,8 +987,9 @@ export const MemberBookingsPage: React.FC = () => {
                       {locale === 'vi' ? session.titleVi : session.titleEn}
                     </p>
                     {booking.allocatedEquipmentId && (
-                      <p className="font-mono-tabular text-xs text-[#686D76]">
-                        Station: {booking.allocatedEquipmentId.toUpperCase()}
+                      <p className="text-xs text-[#686D76]">
+                        {locale === 'vi' ? 'Thiết bị đã giữ chỗ:' : 'Assigned Station:'}{' '}
+                        <strong className="text-[#17181C]">{formatEquipmentLabel(db, booking.allocatedEquipmentId, locale)}</strong>
                       </p>
                     )}
                   </div>
@@ -1796,8 +1806,8 @@ export const MemberMembershipsPage: React.FC = () => {
                     <div>
                       <div className="flex items-center gap-2">
                         <StatusBadge status={ms.status} locale={locale} />
-                        <span className="font-mono-tabular text-[11px] text-[#686D76]">
-                          {ms.planVersionId}
+                        <span className="text-[11px] font-medium text-[#686D76]">
+                          {formatPlanVersionLabel(db, ms.planId, ms.planVersionId, locale)}
                         </span>
                       </div>
                       <h2 className="font-display font-bold text-lg text-[#17181C] mt-1">
@@ -1815,19 +1825,23 @@ export const MemberMembershipsPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#E9EAEE]">
                     {buckets.map((b) => (
                       <div key={b.id} className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8]">
-                        <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                          {b.model} · {b.disciplineIds.join(', ')}
+                        <p className="text-[11px] font-medium text-[#686D76]">
+                          {formatEntitlementModel(b.model, locale)} · {formatDisciplineNames(db, b.disciplineIds, locale)}
                         </p>
                         <p className="font-mono-tabular text-lg font-bold text-[#17181C] mt-0.5">
                           {b.model === 'UNLIMITED'
                             ? locale === 'vi'
                               ? 'Không giới hạn'
                               : 'Unlimited'
-                            : `${b.availableCredits} / ${b.initialCredits}`}
+                            : locale === 'vi'
+                              ? `${b.availableCredits} / ${b.initialCredits} lượt`
+                              : `${b.availableCredits} / ${b.initialCredits}`}
                         </p>
                         {b.model !== 'UNLIMITED' && (
-                          <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                            Reserved: {b.reservedCredits} · Consumed: {b.consumedCredits}
+                          <p className="text-[11px] text-[#686D76] mt-0.5">
+                            {locale === 'vi'
+                              ? `Đang giữ chỗ: ${b.reservedCredits} · Đã sử dụng: ${b.consumedCredits}`
+                              : `Reserved: ${b.reservedCredits} · Used: ${b.consumedCredits}`}
                           </p>
                         )}
                       </div>
@@ -1898,7 +1912,7 @@ export const MemberMembershipsPage: React.FC = () => {
           <p className="text-[11px] text-[#686D76]">
             {locale === 'vi'
               ? 'Hỗ trợ VietQR 24/7, Thẻ Visa/VNPAY + OTP và xác nhận biên lai tự động.'
-              : 'Supports VietQR bank transfer, Visa/VNPAY with 3DS OTP, and instant CreditBucket issuance.'}
+              : 'Supports VietQR bank transfer, Visa/VNPAY with 3DS OTP, and instant wallet credit issuance.'}
           </p>
         </Surface>
       </div>
@@ -1930,30 +1944,37 @@ export const MemberMembershipDetailPage: React.FC = () => {
             <h1 className="font-display font-extrabold text-2xl text-[#17181C] mt-1">
               {locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn}
             </h1>
-            <p className="font-mono-tabular text-xs text-[#686D76]">
-              PlanVersion Snapshot: {ms.planVersionId} · Paid: {formatVnd(ms.pricePaidSnapshotVnd, locale)}
+            <p className="text-xs text-[#686D76]">
+              {formatPlanVersionLabel(db, ms.planId, ms.planVersionId, locale)} ·{' '}
+              {locale === 'vi' ? 'Đã thanh toán:' : 'Paid:'}{' '}
+              <strong className="font-mono-tabular text-[#17181C]">{formatVnd(ms.pricePaidSnapshotVnd, locale)}</strong>
             </p>
           </div>
-          <div className="text-xs text-[#686D76] font-mono-tabular">
-            Cutoff: {ms.policySnapshot.cancellationDeadlineHours}h · Freeze max: {ms.policySnapshot.maxFreezeDays}d
+          <div className="text-xs text-[#686D76]">
+            {locale === 'vi'
+              ? `Hủy trước: ${ms.policySnapshot.cancellationDeadlineHours} giờ · Bảo lưu tối đa: ${ms.policySnapshot.maxFreezeDays} ngày`
+              : `Cancel cutoff: ${ms.policySnapshot.cancellationDeadlineHours}h · Max freeze: ${ms.policySnapshot.maxFreezeDays} days`}
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {buckets.map((b) => (
-            <div key={b.id} className="p-4 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-1">
-              <p className="font-mono-tabular text-xs font-bold text-[#17181C]">
-                Bucket {b.id} · {b.model}
+            <div key={b.id} className="p-4 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-1.5">
+              <p className="text-xs font-bold text-[#17181C]">
+                {formatEntitlementModel(b.model, locale)}
               </p>
-              <p className="font-mono-tabular text-xs text-[#686D76]">
-                {b.disciplineIds.join(', ')} ({b.deliveryModes.join(', ')})
+              <p className="text-xs text-[#686D76]">
+                {formatDisciplineNames(db, b.disciplineIds, locale)} ({formatDeliveryModes(b.deliveryModes, locale)})
               </p>
               {b.model === 'UNLIMITED' ? (
-                <p className="text-sm font-bold text-[#15803D]">UNLIMITED ACCESS</p>
+                <p className="text-sm font-bold text-[#15803D]">
+                  {locale === 'vi' ? 'Quyền truy cập không giới hạn' : 'Unlimited Access'}
+                </p>
               ) : (
-                <p className="font-mono-tabular text-xs text-[#17181C]">
-                  Init: {b.initialCredits} | Avail: {b.availableCredits} | Res: {b.reservedCredits} | Con:{' '}
-                  {b.consumedCredits} | Forf: {b.forfeitedCredits} | Exp: {b.expiredCredits}
+                <p className="text-xs text-[#17181C] font-mono-tabular">
+                  {locale === 'vi'
+                    ? `Cấp ban đầu: ${b.initialCredits} · Còn lại: ${b.availableCredits} · Giữ chỗ: ${b.reservedCredits} · Đã dùng: ${b.consumedCredits} · Khấu trừ: ${b.forfeitedCredits} · Hết hạn: ${b.expiredCredits}`
+                    : `Issued: ${b.initialCredits} · Available: ${b.availableCredits} · Reserved: ${b.reservedCredits} · Used: ${b.consumedCredits} · Forfeited: ${b.forfeitedCredits} · Expired: ${b.expiredCredits}`}
                 </p>
               )}
             </div>
@@ -1963,7 +1984,7 @@ export const MemberMembershipDetailPage: React.FC = () => {
 
       <Surface className="p-5 space-y-3">
         <h2 className="font-display font-bold text-base text-[#17181C]">
-          {locale === 'vi' ? 'Sổ cái giao dịch lượt tập (Append-Only Ledger)' : 'Entitlement Transaction Ledger'}
+          {locale === 'vi' ? 'Lịch sử biến động lượt tập' : 'Credit Usage History'}
         </h2>
         {txs.length === 0 ? (
           <p className="text-xs text-[#686D76]">
@@ -1974,18 +1995,18 @@ export const MemberMembershipDetailPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[#E2E4E8] text-[#686D76]">
                 <tr>
-                  <th className="py-2 pr-3">Time</th>
-                  <th className="py-2 pr-3">Type</th>
-                  <th className="py-2 pr-3">Amount</th>
-                  <th className="py-2">Reason</th>
+                  <th className="py-2 pr-3">{locale === 'vi' ? 'Thời gian' : 'Time'}</th>
+                  <th className="py-2 pr-3">{locale === 'vi' ? 'Loại giao dịch' : 'Transaction'}</th>
+                  <th className="py-2 pr-3">{locale === 'vi' ? 'Số lượt' : 'Credits'}</th>
+                  <th className="py-2">{locale === 'vi' ? 'Ghi chú' : 'Details'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E9EAEE]">
                 {txs.map((tx) => (
                   <tr key={tx.id}>
                     <td className="py-2 pr-3 font-mono-tabular">{formatDisplayDateTime(tx.createdAt, locale)}</td>
-                    <td className="py-2 pr-3 font-mono-tabular font-bold">{tx.type}</td>
-                    <td className="py-2 pr-3 font-mono-tabular">{tx.amount}</td>
+                    <td className="py-2 pr-3 font-semibold text-[#17181C]">{formatLedgerTxType(tx.type, locale)}</td>
+                    <td className="py-2 pr-3 font-mono-tabular font-bold">{tx.amount}</td>
                     <td className="py-2 text-[#686D76]">{tx.reason}</td>
                   </tr>
                 ))}
@@ -2420,7 +2441,7 @@ export const MemberNotificationsPage: React.FC = () => {
                 className={`w-full text-left py-4 px-3 cursor-pointer rounded-[8px] transition-colors hover:bg-[#F7F8FA] ${!n.isRead ? 'bg-[#FFF7D6]/40' : ''}`}
               >
                 <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[#565B64]">
-                  <span>{n.category}</span>
+                  <span>{formatNotificationCategory(n.category, locale)}</span>
                   <span>{formatDisplayDateTime(n.createdAt, locale)}</span>
                 </div>
                 <p className="text-sm font-semibold text-[#17181C] mt-1">
