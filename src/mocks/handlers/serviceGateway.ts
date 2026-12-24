@@ -13,6 +13,15 @@ import {
   updateServiceOfferingCmd,
 } from '../../application/admin/governanceHandlers';
 import {
+  assignLockerCmd,
+  closeAccountingPeriodCmd,
+  issueVatInvoiceCmd,
+  logShiftHandoverCmd,
+  recordFitnessAssessmentCmd,
+  returnLockerCmd,
+  upsertMemberDossierCmd,
+} from '../../application/enterprise/enterpriseHandlers';
+import {
   addMemberNoteCmd,
   authenticateAccount,
   cancelTrialAppointmentCmd,
@@ -89,6 +98,7 @@ import {
 import { MutationContext } from '../../application/shared/transactionBoundary';
 import { assertCapability } from '../../domains/identity/rbac';
 import {
+  AccountingPeriodClosing,
   AttendanceStatus,
   Booking,
   CenterSettings,
@@ -102,21 +112,27 @@ import {
   KinetiqDatabaseState,
   Lead,
   LeadStatus,
+  LockerAssignment,
   MaintenanceImpactCase,
   MaintenanceWorkOrder,
   Member,
+  MemberDossierRecord,
   Membership,
   MembershipPolicyVersion,
   PaymentMethod,
   PaymentTransaction,
   PlanEntitlement,
   PlanVersion,
+  ReceptionShiftHandover,
   RefundTransaction,
   Role,
   ScheduleSeries,
   ServiceOffering,
+  ShiftSlot,
+  TrainerFitnessAssessment,
   TrialAppointment,
   UserAccount,
+  VatInvoiceRecord,
   WaitlistEntry,
   WaitlistOffer,
   ZoneAccess,
@@ -806,6 +822,98 @@ export class KinetiqServiceGateway implements MutationContext {
 
   syncDemoClockToNow(actor: UserAccount | null): KinetiqDatabaseState {
     return syncDemoClockToNowCmd(this, actor);
+  }
+
+  // =========================================================================
+  // 5. ENTERPRISE DEPARTMENT WORKFLOWS
+  // =========================================================================
+
+  logShiftHandover(
+    actor: UserAccount | null,
+    input: {
+      shiftDate: string;
+      shiftSlot: ShiftSlot;
+      receivedByName: string;
+      openingCashVnd: number;
+      actualCashCountedVnd: number;
+      notes?: string;
+    },
+  ): ReceptionShiftHandover {
+    return logShiftHandoverCmd(this, actor, input);
+  }
+
+  upsertMemberDossier(
+    actor: UserAccount | null,
+    input: {
+      memberId: string;
+      contractSigned: boolean;
+      idCardVerified: boolean;
+      idCardLast4?: string;
+      parqCompleted: boolean;
+      medicalNotes?: string;
+      physicalCardIssued: boolean;
+    },
+  ): MemberDossierRecord {
+    return upsertMemberDossierCmd(this, actor, input);
+  }
+
+  assignLocker(
+    actor: UserAccount | null,
+    input: {
+      lockerCode: string;
+      memberId: string;
+      visitId?: string;
+      towelsIssued?: number;
+    },
+  ): LockerAssignment {
+    return assignLockerCmd(this, actor, input);
+  }
+
+  returnLocker(actor: UserAccount | null, assignmentId: string): LockerAssignment {
+    return returnLockerCmd(this, actor, assignmentId);
+  }
+
+  issueVatInvoice(
+    actor: UserAccount | null,
+    input: {
+      invoiceId: string;
+      buyerCompanyName: string;
+      taxCode: string;
+      buyerAddress: string;
+      buyerEmail: string;
+      vatRatePercent: 8 | 10;
+    },
+  ): VatInvoiceRecord {
+    return issueVatInvoiceCmd(this, actor, input);
+  }
+
+  closeAccountingPeriod(
+    actor: UserAccount | null,
+    input: {
+      periodLabel: string;
+      dateFrom: string;
+      dateTo: string;
+      note?: string;
+    },
+  ): AccountingPeriodClosing {
+    return closeAccountingPeriodCmd(this, actor, input);
+  }
+
+  recordFitnessAssessment(
+    actor: UserAccount | null,
+    input: {
+      memberId: string;
+      weightKg: number;
+      heightCm?: number;
+      bodyFatPercent: number;
+      muscleMassKg: number;
+      visceralFatLevel?: number;
+      goalVi: string;
+      injuryPrecautions?: string;
+      trainingPlanNote: string;
+    },
+  ): TrainerFitnessAssessment {
+    return recordFitnessAssessmentCmd(this, actor, input);
   }
 
   resetToSeed(actor: UserAccount | null): KinetiqDatabaseState {
