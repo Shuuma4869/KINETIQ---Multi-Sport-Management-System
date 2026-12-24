@@ -82,27 +82,31 @@ export const SoundLocaleBar: React.FC<{ compact?: boolean }> = ({ compact = fals
         </div>
       )}
 
-      <div className="inline-flex items-center border border-[#E2E4E8] rounded-[10px] bg-white p-0.5 h-9">
+      <div className="inline-flex items-center border border-[#E2E4E8] rounded-[10px] bg-white p-0.5 h-9" role="group" aria-label="Language switcher">
         <button
           type="button"
+          aria-pressed={locale === 'vi'}
+          aria-label="Chuyển ngôn ngữ sang Tiếng Việt"
           onClick={() => {
             soundEngine.play('ui.toggle');
             setLocale('vi');
           }}
           className={`px-2.5 h-7.5 text-xs font-semibold rounded-[7px] cursor-pointer transition-colors ${
-            locale === 'vi' ? 'bg-[#17181C] text-white' : 'text-[#686D76] hover:text-[#17181C]'
+            locale === 'vi' ? 'bg-[#17181C] text-white' : 'text-[#565B64] hover:text-[#17181C]'
           }`}
         >
           VI
         </button>
         <button
           type="button"
+          aria-pressed={locale === 'en'}
+          aria-label="Switch language to English"
           onClick={() => {
             soundEngine.play('ui.toggle');
             setLocale('en');
           }}
           className={`px-2.5 h-7.5 text-xs font-semibold rounded-[7px] cursor-pointer transition-colors ${
-            locale === 'en' ? 'bg-[#17181C] text-white' : 'text-[#686D76] hover:text-[#17181C]'
+            locale === 'en' ? 'bg-[#17181C] text-white' : 'text-[#565B64] hover:text-[#17181C]'
           }`}
         >
           EN

@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Award, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { Award, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import {
   CardArtworkVersion,
   Locale,
@@ -117,11 +117,12 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
               <button
                 key={tier.id}
                 type="button"
+                aria-pressed={isSel}
                 onClick={() => {
                   soundEngine.play('membership.card.select');
                   onSelectTier(tier.code);
                 }}
-                className={`h-8 px-3 rounded-[8px] text-xs font-mono-tabular font-bold cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                className={`h-8 px-3 rounded-[8px] text-xs font-mono-tabular font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
                   isSel
                     ? tier.collection === 'BLACK_GOLD_COLLECTION'
                       ? 'bg-[#E2BE75] text-[#111216]'
@@ -130,7 +131,14 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
                 }`}
               >
                 <span>{tier.code}</span>
-                {isMine && <span className="w-1.5 h-1.5 rounded-full bg-[#15803D]" />}
+                {isMine && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#15803D]">
+                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                    <span className="sr-only">
+                      {locale === 'vi' ? '(Hạng hiện tại của bạn)' : '(Your current tier)'}
+                    </span>
+                  </span>
+                )}
               </button>
             );
           })}

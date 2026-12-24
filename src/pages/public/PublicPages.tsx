@@ -204,6 +204,7 @@ export const DisciplineDetailPage: React.FC = () => {
   const { slug } = useParams();
   const locale = useLocale();
   const navigate = useNavigate();
+  const currentAccount = useCurrentAccount();
   const { db } = useKinetiqStore();
 
   const disc = db.disciplines.find((d) => d.slug === slug) ?? db.disciplines[0];
@@ -315,7 +316,21 @@ export const DisciplineDetailPage: React.FC = () => {
                         <span className="font-mono-tabular text-xs font-bold text-[#17181C]">
                           {cap.confirmedBookings}/{cap.effectiveCapacity}
                         </span>
-                        <Button size="sm" variant="solar" onClick={() => navigate(`/member/classes/${s.id}`)}>
+                        <Button
+                          size="sm"
+                          variant="solar"
+                          onClick={() =>
+                            navigate(
+                              currentAccount?.role === 'MEMBER'
+                                ? `/member/classes/${s.id}`
+                                : currentAccount?.role === 'MANAGER'
+                                  ? `/management/sessions/${s.id}`
+                                  : currentAccount?.role === 'TRAINER'
+                                    ? `/trainer/classes/${s.id}`
+                                    : `/login?next=${encodeURIComponent(`/member/classes/${s.id}`)}`,
+                            )
+                          }
+                        >
                           {locale === 'vi' ? 'Đặt chỗ' : 'Reserve'}
                         </Button>
                       </div>
@@ -783,6 +798,7 @@ export const TrainerDetailPage: React.FC = () => {
   const { id } = useParams();
   const locale = useLocale();
   const navigate = useNavigate();
+  const currentAccount = useCurrentAccount();
   const { db } = useKinetiqStore();
 
   const trainer = db.trainers.find((t) => t.id === id) ?? db.trainers[0];
@@ -814,7 +830,20 @@ export const TrainerDetailPage: React.FC = () => {
               </p>
             </div>
           </div>
-          <Button variant="solar" onClick={() => navigate('/member/appointments')}>
+          <Button
+            variant="solar"
+            onClick={() =>
+              navigate(
+                currentAccount?.role === 'MEMBER'
+                  ? '/member/appointments'
+                  : currentAccount?.role === 'TRAINER'
+                    ? '/trainer/appointments'
+                    : currentAccount?.role === 'MANAGER'
+                      ? '/management/schedule'
+                      : `/login?next=${encodeURIComponent('/member/appointments')}`,
+              )
+            }
+          >
             {locale === 'vi' ? 'Đặt lịch PT 1-1' : 'Book 1-on-1 PT'}
           </Button>
         </Surface>
@@ -840,7 +869,21 @@ export const TrainerDetailPage: React.FC = () => {
                       {formatDisplayTime(s.endTime)}
                     </p>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => navigate(`/member/classes/${s.id}`)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      navigate(
+                        currentAccount?.role === 'MEMBER'
+                          ? `/member/classes/${s.id}`
+                          : currentAccount?.role === 'MANAGER'
+                            ? `/management/sessions/${s.id}`
+                            : currentAccount?.role === 'TRAINER'
+                              ? `/trainer/classes/${s.id}`
+                              : `/login?next=${encodeURIComponent(`/member/classes/${s.id}`)}`,
+                      )
+                    }
+                  >
                     {locale === 'vi' ? 'Xem lớp' : 'View'}
                   </Button>
                 </div>
@@ -863,13 +906,19 @@ export const PlansPage: React.FC = () => {
   const { db } = useKinetiqStore();
   const [modeFilter, setModeFilter] = useState<'ALL' | 'OPEN_ACCESS' | 'GROUP_CLASS' | 'APPOINTMENT'>('ALL');
 
+  const activePlans = useMemo(() => db.plans.filter((p) => p.isActive), [db.plans]);
+  const maxAdvanceDays = useMemo(() => {
+    const vals = (db.tierPolicies ?? []).filter((p) => p.isCurrent).map((p) => p.bookingAdvanceDays);
+    return vals.length > 0 ? Math.max(...vals) : 21;
+  }, [db.tierPolicies]);
+
   const plans = useMemo(() => {
-    return db.plans.filter((plan) => {
+    return activePlans.filter((plan) => {
       if (modeFilter === 'ALL') return true;
       const pv = plan.versions.find((v) => v.id === plan.currentVersionId) ?? plan.versions[0];
       return pv.entitlements.some((e) => e.deliveryModes.includes(modeFilter));
     });
-  }, [db.plans, modeFilter]);
+  }, [activePlans, modeFilter]);
 
   return (
     <div className="bg-[#F7F8FA]">
@@ -897,13 +946,13 @@ export const PlansPage: React.FC = () => {
             </p>
             <h2 className="font-display font-bold text-xl sm:text-2xl">
               {locale === 'vi'
-                ? 'Hạng thẻ kim loại 3D & Đặc quyền hội viên gắn trực tiếp với 8 gói tập'
-                : '3D Metal Card Tiers & Privileges Mapped Directly Across All 8 Plans'}
+                ? `Hạng thẻ kim loại 3D & Đặc quyền hội viên gắn trực tiếp với ${activePlans.length} gói tập`
+                : `3D Metal Card Tiers & Privileges Mapped Directly Across All ${activePlans.length} Plans`}
             </h2>
             <p className="text-xs sm:text-sm text-[#C4C8D0]">
               {locale === 'vi'
-                ? 'Xoay 360° bốn mẫu thẻ kim loại khắc chìm, tra cứu quyền mở lịch sớm đến 21 ngày, chiết khấu mua thêm gói và hạn mức Vé khách mời hàng tháng.'
-                : 'Inspect all four 360° engraved metal cards, early booking windows up to 21 days, add-on privileges, and monthly complimentary Guest Passes.'}
+                ? `Xoay 360° bốn mẫu thẻ kim loại khắc chìm, tra cứu quyền mở lịch sớm đến ${maxAdvanceDays} ngày, chiết khấu mua thêm gói và hạn mức Vé khách mời hàng tháng.`
+                : `Inspect all four 360° engraved metal cards, early booking windows up to ${maxAdvanceDays} days, add-on privileges, and monthly complimentary Guest Passes.`}
             </p>
           </div>
           <Button variant="solar" className="shrink-0" onClick={() => navigate('/membership-collection')}>
@@ -916,7 +965,7 @@ export const PlansPage: React.FC = () => {
             activeId={modeFilter}
             onChange={(id) => setModeFilter(id as typeof modeFilter)}
             items={[
-              { id: 'ALL', label: locale === 'vi' ? 'Tất cả gói' : 'All Plans', count: db.plans.length },
+              { id: 'ALL', label: locale === 'vi' ? 'Tất cả gói' : 'All Plans', count: activePlans.length },
               { id: 'OPEN_ACCESS', label: locale === 'vi' ? 'Gym Tự do' : 'Open Access' },
               { id: 'GROUP_CLASS', label: locale === 'vi' ? 'Lớp Nhóm' : 'Group Classes' },
               { id: 'APPOINTMENT', label: locale === 'vi' ? 'PT 1-1 / Đánh giá' : '1-on-1 PT' },
@@ -942,7 +991,7 @@ export const PlansPage: React.FC = () => {
               >
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-tabular text-xs uppercase text-[#858A93]">
+                    <span className={`font-mono-tabular text-xs uppercase ${featured ? 'text-[#C4C8D0]' : 'text-[#565B64]'}`}>
                       {plan.code} · v{pv.versionNumber}
                     </span>
                     {plan.badgeText && (
@@ -1009,11 +1058,11 @@ export const PlansPage: React.FC = () => {
         <Surface className="overflow-x-auto">
           <div className="px-5 py-4 border-b border-[#E9EAEE]">
             <h2 className="font-display font-bold text-base text-[#17181C]">
-              {locale === 'vi' ? `Bảng So sánh Thông số ${db.plans.length} Gói Hội viên` : `${db.plans.length}-Plan Comparison Matrix`}
+              {locale === 'vi' ? `Bảng So sánh Thông số ${activePlans.length} Gói Hội viên` : `${activePlans.length}-Plan Comparison Matrix`}
             </h2>
           </div>
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
+            <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#565B64]">
               <tr>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Tên gói / Mã' : 'Plan / Code'}</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Thời hạn' : 'Duration'}</th>
@@ -1024,7 +1073,7 @@ export const PlansPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
-              {db.plans.map((p) => {
+              {activePlans.map((p) => {
                 const pv = p.versions.find((v) => v.id === p.currentVersionId) ?? p.versions[0];
                 return (
                   <tr key={p.id} className="hover:bg-[#F7F8FA]">
@@ -1207,14 +1256,18 @@ export const ContactPage: React.FC = () => {
               <Phone className="w-4 h-4 text-[#17181C] mt-0.5 shrink-0" />
               <div>
                 <p className="text-xs font-semibold text-[#17181C]">Hotline</p>
-                <p className="font-mono-tabular text-xs text-[#686D76]">1900 6888 (Demo)</p>
+                <p className="font-mono-tabular text-xs text-[#565B64]">
+                  {db.settings.contactPhone || '028 3822 8899'}
+                </p>
               </div>
             </div>
             <div className="flex items-start gap-3">
               <Mail className="w-4 h-4 text-[#17181C] mt-0.5 shrink-0" />
               <div>
                 <p className="text-xs font-semibold text-[#17181C]">Email</p>
-                <p className="font-mono-tabular text-xs text-[#686D76]">hello@kinetiq.demo</p>
+                <p className="font-mono-tabular text-xs text-[#565B64]">
+                  {db.settings.contactEmail || 'concierge@kinetiq.vn'}
+                </p>
               </div>
             </div>
           </Surface>

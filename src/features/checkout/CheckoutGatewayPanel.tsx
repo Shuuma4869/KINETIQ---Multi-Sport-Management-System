@@ -832,7 +832,13 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                     </div>
                     <Button
                       variant="solar"
-                      disabled={processing}
+                      disabled={
+                        processing ||
+                        secondsLeft === 0 ||
+                        !cardNumber.trim() ||
+                        !cardExpiry.trim() ||
+                        !cardCvv.trim()
+                      }
                       onClick={() =>
                         executePayment(otpCode.trim() === '123456' ? 'ONLINE_DEMO_SUCCESS' : 'ONLINE_DEMO_FAIL')
                       }
@@ -843,13 +849,13 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                             ? 'Đang xử lý giao dịch...'
                             : 'Processing...'
                           : locale === 'vi'
-                            ? `Thanh toán ${formatVnd(pv.priceVnd)}`
-                            : `Authorize ${formatVnd(pv.priceVnd)}`}
+                            ? `Thanh toán ${formatVnd(finalPayableVnd)}`
+                            : `Authorize ${formatVnd(finalPayableVnd)}`}
                       </span>
                     </Button>
                     <Button
                       variant="outline"
-                      disabled={processing}
+                      disabled={processing || secondsLeft === 0}
                       onClick={() => executePayment('ONLINE_DEMO_FAIL')}
                     >
                       {locale === 'vi' ? 'Giả lập thẻ bị từ chối' : 'Simulate Card Decline'}
@@ -892,7 +898,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
 
                 <Button
                   variant="solar"
-                  disabled={processing || cashTendered < finalPayableVnd}
+                  disabled={processing || secondsLeft === 0 || cashTendered < finalPayableVnd}
                   onClick={() => executePayment('CASH')}
                 >
                   <Banknote className="w-4 h-4" />

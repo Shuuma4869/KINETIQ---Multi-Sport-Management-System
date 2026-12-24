@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
-import { useCurrentAccount, useLocale } from '../../shared/api/clientStore';
+import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { t, translateRole } from '../../shared/i18n/translations';
 import { KinetiqLogo } from '../../shared/ui/KinetiqLogo';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
@@ -30,9 +30,19 @@ function getWorkspaceHome(role?: string) {
 export const PublicLayout: React.FC = () => {
   const locale = useLocale();
   const copy = t(locale);
+  const { db } = useKinetiqStore();
   const currentAccount = useCurrentAccount();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen]);
 
   const navItems = [
     { to: '/disciplines', label: copy.navDisciplines },
@@ -91,6 +101,7 @@ export const PublicLayout: React.FC = () => {
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
+              aria-expanded={mobileOpen}
               aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
               className="lg:hidden w-10 h-10 rounded-[10px] border border-[#E2E4E8] bg-white flex items-center justify-center text-[#17181C]"
             >
@@ -194,8 +205,8 @@ export const PublicLayout: React.FC = () => {
             </p>
             <p className="font-mono-tabular text-xs text-[#FFD43B]">
               {locale === 'vi'
-                ? '88 Nguyễn Đình Chiểu, Q.1, TP.HCM · 06:00 – 22:00'
-                : '88 Nguyen Dinh Chieu, D1, HCMC · 06:00 – 22:00'}
+                ? `${db.settings.addressVi} · ${db.settings.openHour} – ${db.settings.closeHour}`
+                : `${db.settings.addressEn} · ${db.settings.openHour} – ${db.settings.closeHour}`}
             </p>
           </div>
 

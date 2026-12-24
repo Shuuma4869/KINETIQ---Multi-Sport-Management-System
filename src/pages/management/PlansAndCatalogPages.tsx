@@ -9,6 +9,7 @@ import { translateRole } from '../../shared/i18n/translations';
 import { ConfirmDialog, FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
+  EmptyState,
   Input,
   Pagination,
   SearchField,
@@ -342,29 +343,44 @@ export const MembershipsListPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
-              {paged.map((ms) => {
-                const member = db.members.find((m) => m.id === ms.memberId);
-                return (
-                  <tr key={ms.id}>
-                    <td className="py-3 px-4 font-semibold">
-                      <Link to={`/management/members/${ms.memberId}`} className="hover:underline">
-                        {member?.fullName ?? ms.memberId}
-                      </Link>
-                      <div className="font-mono-tabular text-[11px] text-[#686D76]">{member?.memberCode}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div>{locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn}</div>
-                      <div className="font-mono-tabular text-[11px] text-[#686D76]">{ms.planVersionId}</div>
-                    </td>
-                    <td className="py-3 px-4 font-mono-tabular">
-                      {formatDisplayDate(ms.startsAt, locale)} → {formatDisplayDate(ms.endsAt, locale)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <StatusBadge status={ms.status} locale={locale} />
-                    </td>
-                  </tr>
-                );
-              })}
+              {paged.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="p-6">
+                    <EmptyState
+                      title={locale === 'vi' ? 'Không có thẻ hội viên phù hợp' : 'No matching memberships'}
+                      description={
+                        locale === 'vi'
+                          ? 'Thử xóa từ khóa hoặc chọn lại bộ lọc trạng thái.'
+                          : 'Try clearing the search query or changing the status filter.'
+                      }
+                    />
+                  </td>
+                </tr>
+              ) : (
+                paged.map((ms) => {
+                  const member = db.members.find((m) => m.id === ms.memberId);
+                  return (
+                    <tr key={ms.id}>
+                      <td className="py-3 px-4 font-semibold">
+                        <Link to={`/management/members/${ms.memberId}`} className="hover:underline">
+                          {member?.fullName ?? ms.memberId}
+                        </Link>
+                        <div className="font-mono-tabular text-[11px] text-[#686D76]">{member?.memberCode}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div>{locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn}</div>
+                        <div className="font-mono-tabular text-[11px] text-[#686D76]">{ms.planVersionId}</div>
+                      </td>
+                      <td className="py-3 px-4 font-mono-tabular">
+                        {formatDisplayDate(ms.startsAt, locale)} → {formatDisplayDate(ms.endsAt, locale)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <StatusBadge status={ms.status} locale={locale} />
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -551,18 +567,29 @@ export const TrainersAdminPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {paged.map((t) => (
-          <Surface key={t.id} className="p-4 flex items-start gap-3">
-            <TrainerAvatar fullName={t.fullName} avatarCode={t.avatarCode} />
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-[#17181C] truncate">{t.fullName}</p>
-              <p className="font-mono-tabular text-[11px] text-[#686D76]">{t.email}</p>
-              <p className="text-[11px] text-[#17181C] mt-1">{t.certifications.join(', ')}</p>
-            </div>
-          </Surface>
-        ))}
-      </div>
+      {paged.length === 0 ? (
+        <EmptyState
+          title={locale === 'vi' ? 'Không tìm thấy huấn luyện viên' : 'No matching trainers'}
+          description={
+            locale === 'vi'
+              ? 'Thử đặt lại từ khóa tìm kiếm hoặc chọn tất cả bộ môn.'
+              : 'Try clearing the search query or selecting all disciplines.'
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {paged.map((t) => (
+            <Surface key={t.id} className="p-4 flex items-start gap-3">
+              <TrainerAvatar fullName={t.fullName} avatarCode={t.avatarCode} />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#17181C] truncate">{t.fullName}</p>
+                <p className="font-mono-tabular text-[11px] text-[#686D76]">{t.email}</p>
+                <p className="text-[11px] text-[#17181C] mt-1">{t.certifications.join(', ')}</p>
+              </div>
+            </Surface>
+          ))}
+        </div>
+      )}
       <Pagination
         page={safePage}
         totalPages={totalPages}
@@ -688,64 +715,79 @@ export const StaffAdminPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
-              {paged.map((st) => {
-                const acc = db.accounts.find((a) => a.id === st.accountId);
-                return (
-                  <tr key={st.id}>
-                    <td className="py-3 px-4 font-semibold">{st.fullName}</td>
-                    <td className="py-3 px-4 font-mono-tabular text-[#686D76]">{st.email}</td>
-                    <td className="py-3 px-4">{locale === 'vi' ? st.departmentVi : st.departmentEn}</td>
-                    <td className="py-3 px-4">
-                      {account?.role === 'SYSTEM_ADMIN' && acc ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <SelectField
-                            ariaLabel={locale === 'vi' ? `Vai trò tài khoản ${acc.email}` : `Role for ${acc.email}`}
-                            value={acc.role}
-                            onChange={(nextVal) => {
-                              const nextRole = nextVal as Role;
-                              if (nextRole === acc.role) return;
-                              setRoleReason('');
-                              setPendingRoleChange({
-                                accountId: acc.id,
-                                email: acc.email,
-                                displayName: acc.displayName,
-                                currentRole: acc.role,
-                                targetRole: nextRole,
-                              });
-                            }}
-                            className="w-44"
-                            triggerClassName="h-9 text-xs"
-                            options={[
-                              { value: 'RECEPTIONIST', label: 'RECEPTIONIST' },
-                              { value: 'TRAINER', label: 'TRAINER' },
-                              { value: 'ACCOUNTANT', label: 'ACCOUNTANT' },
-                              { value: 'MANAGER', label: 'MANAGER' },
-                              { value: 'SYSTEM_ADMIN', label: 'SYSTEM_ADMIN' },
-                            ]}
-                          />
-                          <Button
-                            size="sm"
-                            variant={acc.status === 'ACTIVE' ? 'outline' : 'danger'}
-                            disabled={acc.id === account.id}
-                            onClick={() => {
-                              const nextSt = acc.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-                              setPendingStatusChange({
-                                accountId: acc.id,
-                                email: acc.email,
-                                nextStatus: nextSt,
-                              });
-                            }}
-                          >
-                            {acc.status}
-                          </Button>
-                        </div>
-                      ) : (
-                        <span>{translateRole(st.role, locale)}</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+              {paged.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="p-6">
+                    <EmptyState
+                      title={locale === 'vi' ? 'Không có nhân sự phù hợp' : 'No matching staff'}
+                      description={
+                        locale === 'vi'
+                          ? 'Thử đặt lại bộ lọc vai trò hoặc từ khóa tìm kiếm.'
+                          : 'Try clearing the role filter or search query.'
+                      }
+                    />
+                  </td>
+                </tr>
+              ) : (
+                paged.map((st) => {
+                  const acc = db.accounts.find((a) => a.id === st.accountId);
+                  return (
+                    <tr key={st.id}>
+                      <td className="py-3 px-4 font-semibold">{st.fullName}</td>
+                      <td className="py-3 px-4 font-mono-tabular text-[#686D76]">{st.email}</td>
+                      <td className="py-3 px-4">{locale === 'vi' ? st.departmentVi : st.departmentEn}</td>
+                      <td className="py-3 px-4">
+                        {account?.role === 'SYSTEM_ADMIN' && acc ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <SelectField
+                              ariaLabel={locale === 'vi' ? `Vai trò tài khoản ${acc.email}` : `Role for ${acc.email}`}
+                              value={acc.role}
+                              onChange={(nextVal) => {
+                                const nextRole = nextVal as Role;
+                                if (nextRole === acc.role) return;
+                                setRoleReason('');
+                                setPendingRoleChange({
+                                  accountId: acc.id,
+                                  email: acc.email,
+                                  displayName: acc.displayName,
+                                  currentRole: acc.role,
+                                  targetRole: nextRole,
+                                });
+                              }}
+                              className="w-44"
+                              triggerClassName="h-9 text-xs"
+                              options={[
+                                { value: 'RECEPTIONIST', label: 'RECEPTIONIST' },
+                                { value: 'TRAINER', label: 'TRAINER' },
+                                { value: 'ACCOUNTANT', label: 'ACCOUNTANT' },
+                                { value: 'MANAGER', label: 'MANAGER' },
+                                { value: 'SYSTEM_ADMIN', label: 'SYSTEM_ADMIN' },
+                              ]}
+                            />
+                            <Button
+                              size="sm"
+                              variant={acc.status === 'ACTIVE' ? 'outline' : 'danger'}
+                              disabled={acc.id === account.id}
+                              onClick={() => {
+                                const nextSt = acc.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                                setPendingStatusChange({
+                                  accountId: acc.id,
+                                  email: acc.email,
+                                  nextStatus: nextSt,
+                                });
+                              }}
+                            >
+                              {acc.status}
+                            </Button>
+                          </div>
+                        ) : (
+                          <span>{translateRole(st.role, locale)}</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

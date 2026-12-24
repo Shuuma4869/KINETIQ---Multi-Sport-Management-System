@@ -259,7 +259,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
               : 'border-[#E2E4E8] hover:border-[#C7CAD1]'
         } ${triggerClassName}`}
       >
-        <span className={`truncate ${selectedOption ? 'text-[#17181C] font-medium' : 'text-[#858A93]'}`}>
+        <span className={`truncate ${selectedOption ? 'text-[#17181C] font-medium' : 'text-[#5C616B]'}`}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
@@ -296,7 +296,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
                 {useSearch && (
                   <div className="p-2 border-b border-[#E9EAEE] bg-[#F7F8FA]">
                     <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-[#858A93] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Search className="w-3.5 h-3.5 text-[#5C616B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         ref={searchInputRef}
                         type="text"
@@ -306,7 +306,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
                           setHighlightIdx(0);
                         }}
                         placeholder={searchPlaceholder}
-                        className="w-full h-9 pl-8 pr-7 rounded-[8px] border border-[#E2E4E8] bg-white text-xs text-[#17181C] placeholder:text-[#858A93] focus:outline-none focus:border-[#17181C]"
+                        className="w-full h-9 pl-8 pr-7 rounded-[8px] border border-[#E2E4E8] bg-white text-xs text-[#17181C] placeholder:text-[#5C616B] focus:outline-none focus:border-[#17181C]"
                       />
                       {query && (
                         <button

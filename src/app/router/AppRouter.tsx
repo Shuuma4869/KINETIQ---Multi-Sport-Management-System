@@ -282,6 +282,9 @@ export const AppRouter: React.FC = () => {
         <Route path="maintenance" element={<MaintenanceImpactPage />} />
         <Route path="attendance" element={<AttendanceManagementPage />} />
         <Route path="finance" element={<FinanceDashboardPage />} />
+        <Route path="invoices" element={<InvoicesPage />} />
+        <Route path="payments" element={<PaymentsCollectionPage />} />
+        <Route path="refunds" element={<RefundManagementPage />} />
         <Route path="reports" element={<ReportsExportPage />} />
         <Route path="notifications" element={<ManagementNotificationsPage />} />
         <Route path="audit" element={<ManagementAuditPage />} />

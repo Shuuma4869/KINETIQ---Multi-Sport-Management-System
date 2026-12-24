@@ -217,10 +217,270 @@ export function createCardEngravingNormalMap(
   return tex;
 }
 
+function drawRegularPolygon2D(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  sides: number,
+  rotationRad = 0,
+) {
+  ctx.beginPath();
+  for (let i = 0; i <= sides; i += 1) {
+    const a = rotationRad + (i / sides) * Math.PI * 2;
+    const x = cx + Math.cos(a) * radius;
+    const y = cy - Math.sin(a) * radius;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function drawRoundedRect2D(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawChevron2D(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  width: number,
+  height: number,
+  thickness: number,
+  rotationRad = 0,
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-rotationRad);
+  ctx.beginPath();
+  ctx.moveTo(-width / 2, height / 2);
+  ctx.lineTo(0, -height / 2);
+  ctx.lineTo(width / 2, height / 2);
+  ctx.lineTo(width / 2 - thickness, height / 2);
+  ctx.lineTo(0, -height / 2 + thickness * 1.3);
+  ctx.lineTo(-width / 2 + thickness, height / 2);
+  ctx.closePath();
+  ctx.restore();
+}
+
+/**
+ * Draws shaded 2D metallic relief matching cardGeometryBuilder.ts 3D extruded meshes 1:1
+ * (KINETIQ emblem, 6-pad contact chip, and tier-specific crest & machined frame)
+ * for Coverflow cards and non-WebGL 2D fallback views.
+ */
+function paint2DEmbossedReliefOverlay(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  artwork: CardArtworkVersion,
+  spec: CardFinishVisualSpec,
+) {
+  const CARD_W = 8.56;
+  const CARD_H = 5.4;
+  const sx = w / CARD_W;
+  const sy = h / CARD_H;
+  const toX = (wx: number) => (wx / CARD_W + 0.5) * w;
+  const toY = (wy: number) => (0.5 - wy / CARD_H) * h;
+
+  const isDark =
+    artwork.finishPreset === 'CARBON_BRUSHED_GOLD' ||
+    artwork.finishPreset === 'OBSIDIAN_MIRROR_GOLD';
+
+  const makeMetalFill = (x0: number, y0: number, x1: number, y1: number) => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    if (isDark) {
+      g.addColorStop(0, '#FFF1C9');
+      g.addColorStop(0.42, spec.reliefMetalHex);
+      g.addColorStop(1, '#8D6E33');
+    } else {
+      g.addColorStop(0, '#FFFFFF');
+      g.addColorStop(0.45, spec.reliefMetalHex);
+      g.addColorStop(1, '#8E96A4');
+    }
+    return g;
+  };
+
+  ctx.save();
+  ctx.shadowColor = isDark ? 'rgba(0,0,0,0.68)' : 'rgba(17,20,28,0.34)';
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetX = 2;
+  ctx.shadowOffsetY = 3;
+
+  // 1. KINETIQ Kinetic Prism Emblem (Top-Left, aligned with x=-3.56/-3.26, y=1.90)
+  const ex = toX(-3.56);
+  const ey = toY(1.9);
+  const pw = 0.16 * sx;
+  const ph = 0.64 * sy;
+  drawRoundedRect2D(ctx, ex - pw / 2, ey - ph / 2, pw, ph, 4);
+  ctx.fillStyle = makeMetalFill(ex - pw, ey - ph / 2, ex + pw, ey + ph / 2);
+  ctx.fill();
+
+  const chx = toX(-3.26);
+  drawChevron2D(ctx, chx, ey, 0.48 * sx, 0.36 * sy, 0.13 * sx, -Math.PI / 2);
+  ctx.fillStyle = makeMetalFill(chx - 24, ey - 24, chx + 24, ey + 24);
+  ctx.fill();
+
+  // 2. Precision 6-Pad Metallic Contact Chip (Middle-Left, x=-3.14, y=0.36)
+  const chipCx = toX(-3.14);
+  const chipCy = toY(0.36);
+  const chipW = 0.88 * sx;
+  const chipH = 0.68 * sy;
+  drawRoundedRect2D(ctx, chipCx - chipW / 2, chipCy - chipH / 2, chipW, chipH, 11);
+  ctx.fillStyle = makeMetalFill(chipCx - chipW / 2, chipCy - chipH / 2, chipCx + chipW / 2, chipCy + chipH / 2);
+  ctx.fill();
+  ctx.strokeStyle = isDark ? 'rgba(255,244,210,0.55)' : 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = '#17191F';
+  [-0.22, 0.22].forEach((px) => {
+    [-0.17, 0, 0.17].forEach((py) => {
+      const mx = toX(-3.14 + px);
+      const my = toY(0.36 + py);
+      const mw = 0.21 * sx;
+      const mh = 0.145 * sy;
+      drawRoundedRect2D(ctx, mx - mw / 2, my - mh / 2, mw, mh, 3);
+      ctx.fill();
+    });
+  });
+  ctx.restore();
+
+  // 3. Tier-Specific Raised Rank Insignia & Machined Framing
+  if (artwork.emblemVariant === 'MINIMAL_BAR') {
+    const bx = toX(2.95);
+    const by = toY(1.32);
+    const bw = 1.15 * sx;
+    const bh = 0.13 * sy;
+    drawRoundedRect2D(ctx, bx - bw / 2, by - bh / 2, bw, bh, 5);
+    ctx.fillStyle = makeMetalFill(bx - bw / 2, by - bh, bx + bw / 2, by + bh);
+    ctx.fill();
+
+    const pipX = toX(1.65);
+    const pipY = toY(1.86);
+    drawRegularPolygon2D(ctx, pipX, pipY, 0.23 * sx, 4, 0);
+    ctx.fillStyle = makeMetalFill(pipX - 24, pipY - 24, pipX + 24, pipY + 24);
+    ctx.fill();
+  } else if (artwork.emblemVariant === 'TWIN_CHEVRON') {
+    [1.98, 1.68].forEach((wy) => {
+      const cx = toX(1.55);
+      const cy = toY(wy);
+      drawChevron2D(ctx, cx, cy, 0.64 * sx, 0.42 * sy, 0.14 * sx, 0);
+      ctx.fillStyle = makeMetalFill(cx - 32, cy - 22, cx + 32, cy + 22);
+      ctx.fill();
+    });
+    const rx = toX(2.4);
+    const ry = toY(1.24);
+    const rw = 2.4 * sx;
+    const rh = 0.065 * sy;
+    ctx.fillStyle = makeMetalFill(rx - rw / 2, ry, rx + rw / 2, ry);
+    ctx.fillRect(rx - rw / 2, ry - rh / 2, rw, rh);
+  } else if (artwork.emblemVariant === 'HEX_CREST') {
+    const hx = toX(1.35);
+    const hy = toY(1.82);
+    ctx.beginPath();
+    for (let i = 0; i <= 6; i += 1) {
+      const a = Math.PI / 6 + (i / 6) * Math.PI * 2;
+      const x = hx + Math.cos(a) * 0.52 * sx;
+      const y = hy - Math.sin(a) * 0.52 * sy;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = makeMetalFill(hx - 60, hy - 60, hx + 60, hy + 60);
+    ctx.lineWidth = 0.16 * sx;
+    ctx.stroke();
+
+    drawRegularPolygon2D(ctx, hx, hy, 0.2 * sx, 6, Math.PI / 6);
+    ctx.fillStyle = makeMetalFill(hx - 24, hy - 24, hx + 24, hy + 24);
+    ctx.fill();
+
+    [0, 0.14, 0.28].forEach((dy) => {
+      const bx = toX(3.35);
+      const by = toY(1.02 + dy);
+      ctx.fillStyle = makeMetalFill(bx - 28, by, bx + 28, by);
+      ctx.fillRect(bx - 0.21 * sx, by - 0.04 * sy, 0.42 * sx, 0.08 * sy);
+    });
+
+    [2.48, -2.48].forEach((wy) => {
+      const ry = toY(wy);
+      ctx.fillStyle = makeMetalFill(w * 0.06, ry, w * 0.94, ry);
+      ctx.fillRect(toX(-3.8), ry - 3, 7.6 * sx, 6);
+    });
+  } else {
+    // SOVEREIGN_APEX: Full Machined Gold Bezel Frame + 4 Corner Hex Bolts + Octagonal Crown Crest + Wings
+    drawRoundedRect2D(ctx, 22, 22, w - 44, h - 44, 30);
+    ctx.strokeStyle = makeMetalFill(0, 0, w, h);
+    ctx.lineWidth = 10;
+    ctx.stroke();
+
+    const cx = toX(1.25);
+    const cy = toY(1.72);
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i += 1) {
+      const a = Math.PI / 8 + (i / 8) * Math.PI * 2;
+      const x = cx + Math.cos(a) * 0.56 * sx;
+      const y = cy - Math.sin(a) * 0.56 * sy;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = makeMetalFill(cx - 70, cy - 70, cx + 70, cy + 70);
+    ctx.lineWidth = 0.16 * sx;
+    ctx.stroke();
+
+    drawRegularPolygon2D(ctx, cx, cy, 0.28 * sx, 4, 0);
+    ctx.fillStyle = makeMetalFill(cx - 32, cy - 32, cx + 32, cy + 32);
+    ctx.fill();
+
+    drawChevron2D(ctx, toX(0.42), cy, 0.54 * sx, 0.34 * sy, 0.12 * sx, Math.PI / 2);
+    ctx.fillStyle = makeMetalFill(toX(0.2), cy - 28, toX(0.65), cy + 28);
+    ctx.fill();
+
+    drawChevron2D(ctx, toX(2.08), cy, 0.54 * sx, 0.34 * sy, 0.12 * sx, -Math.PI / 2);
+    ctx.fillStyle = makeMetalFill(toX(1.85), cy - 28, toX(2.3), cy + 28);
+    ctx.fill();
+
+    [
+      [-3.82, 2.24],
+      [3.82, 2.24],
+      [-3.82, -2.24],
+      [3.82, -2.24],
+    ].forEach(([rx, ry]) => {
+      const bx = toX(rx);
+      const by = toY(ry);
+      drawRegularPolygon2D(ctx, bx, by, 9, 6, 0);
+      ctx.fillStyle = makeMetalFill(bx - 9, by - 9, bx + 9, by + 9);
+      ctx.fill();
+    });
+  }
+
+  ctx.restore();
+}
+
 function paintCardFrontFaceCanvas(
   tierCode: MembershipTierCode,
   artwork: CardArtworkVersion,
   person: CardPersonalizationPayload,
+  options?: { include2DEmbossedRelief?: boolean },
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const w = 1024;
@@ -333,24 +593,28 @@ function paintCardFrontFaceCanvas(
   }
   ctx.textAlign = 'left';
 
+  if (options?.include2DEmbossedRelief) {
+    paint2DEmbossedReliefOverlay(ctx, w, h, artwork, spec);
+  }
+
   return canvas;
 }
 
 const dataUrlCache = new Map<string, string>();
 
 /**
- * Generates an identical high-resolution metallic card face data URL for 2D Coverflow cards,
- * guaranteeing 1:1 visual parity with CardStudio360 without extra WebGL contexts (R7-16).
+ * Generates an identical high-resolution metallic card face data URL for 2D Coverflow cards
+ * and non-WebGL fallback views, rendering shaded 2D relief synced 1:1 with CardStudio360 3D meshes.
  */
 export function renderCardFaceDataUrl(
   tierCode: MembershipTierCode,
   artwork: CardArtworkVersion,
   person: CardPersonalizationPayload,
 ): string | null {
-  const sig = `${tierCode}|${artwork.id}|${artwork.finishPreset}|${artwork.engravingPattern}|${artwork.showMemberCode}|${artwork.showValidUntil}|${person.cardNumber}|${person.holderName}|${person.issuedLabel}|${person.validUntilLabel ?? ''}|${person.isSpecimen}`;
+  const sig = `v9|${tierCode}|${artwork.id}|${artwork.finishPreset}|${artwork.emblemVariant}|${artwork.engravingPattern}|${artwork.showMemberCode}|${artwork.showValidUntil}|${person.cardNumber}|${person.holderName}|${person.issuedLabel}|${person.validUntilLabel ?? ''}|${person.isSpecimen}`;
   const hit = dataUrlCache.get(sig);
   if (hit) return hit;
-  const canvas = paintCardFrontFaceCanvas(tierCode, artwork, person);
+  const canvas = paintCardFrontFaceCanvas(tierCode, artwork, person, { include2DEmbossedRelief: true });
   if (!canvas) return null;
   try {
     const url = canvas.toDataURL('image/png');
@@ -366,7 +630,7 @@ export function createCardFrontFaceTexture(
   artwork: CardArtworkVersion,
   person: CardPersonalizationPayload,
 ): THREE.CanvasTexture | null {
-  const canvas = paintCardFrontFaceCanvas(tierCode, artwork, person);
+  const canvas = paintCardFrontFaceCanvas(tierCode, artwork, person, { include2DEmbossedRelief: false });
   if (!canvas) return null;
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -537,9 +801,10 @@ void main() {
   float band = 1.0 - smoothstep(0.0, 0.16, abs(diag - center));
   float core = 1.0 - smoothstep(0.0, 0.045, abs(diag - center));
 
-  // Modulate by view normal so grazing tilts catch richer reflection
-  float fresnel = 0.65 + 0.35 * (1.0 - abs(vNormalView.z));
-  float alpha = clamp((band * 0.22 + core * 0.32) * uIntensity * fresnel, 0.0, 0.52);
+  // Modulate by view normal so grazing tilts catch richer anisotropic metallic sheen
+  float fresnel = 0.62 + 0.38 * (1.0 - abs(vNormalView.z));
+  float microGrain = 0.92 + 0.08 * sin(vUv.y * 420.0);
+  float alpha = clamp((band * 0.22 + core * 0.34) * uIntensity * fresnel * microGrain, 0.0, 0.50);
 
   gl_FragColor = vec4(uSweepColor, alpha);
 }

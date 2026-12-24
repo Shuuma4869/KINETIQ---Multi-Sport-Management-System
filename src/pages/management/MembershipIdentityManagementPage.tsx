@@ -3,6 +3,7 @@ import {
   Award,
   CheckCircle2,
   Gift,
+  Lock,
   Palette,
   Plus,
   RefreshCcw,
@@ -37,9 +38,12 @@ import {
 import {
   Button,
   Dialog,
+  EmptyState,
   ErrorState,
   Input,
+  Pagination,
   SearchField,
+  StatusBadge,
   Surface,
   Tabs,
   useToastStore,
@@ -179,25 +183,39 @@ export const MembershipIdentityManagementPage: React.FC = () => {
   const [offPlanId, setOffPlanId] = useState(db.plans[0]?.id ?? 'plan_pilates_8');
   const [offPct, setOffPct] = useState('10');
   const [offErr, setOffErr] = useState<string | null>(null);
+  const [overviewPage, setOverviewPage] = useState(1);
+  const overviewPageSize = 15;
+
+  // Audited Consultation Amendment Modal state (Phase 9 §4.4)
+  const [amendTargetId, setAmendTargetId] = useState<string | null>(null);
+  const [amendStatus, setAmendStatus] = useState<'COMPLETED' | 'SCHEDULED'>('COMPLETED');
+  const [amendNote, setAmendNote] = useState('');
+  const [amendReason, setAmendReason] = useState('');
+  const [amendErr, setAmendErr] = useState<string | null>(null);
 
   const filteredIdentities = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return memberIdentities
-      .filter(({ member, identity }) => {
-        if (tierFilter !== 'ALL') {
-          if (tierFilter === 'UNTIERED' && identity.effectiveTier) return false;
-          if (tierFilter !== 'UNTIERED' && identity.effectiveTier?.code !== tierFilter) return false;
-        }
-        if (standingFilter !== 'ALL' && identity.standing !== standingFilter) return false;
-        if (!q) return true;
-        return (
-          member.fullName.toLowerCase().includes(q) ||
-          member.memberCode.toLowerCase().includes(q) ||
-          (identity.activeCard?.cardNumber.toLowerCase().includes(q) ?? false)
-        );
-      })
-      .slice(0, 40);
+    return memberIdentities.filter(({ member, identity }) => {
+      if (tierFilter !== 'ALL') {
+        if (tierFilter === 'UNTIERED' && identity.effectiveTier) return false;
+        if (tierFilter !== 'UNTIERED' && identity.effectiveTier?.code !== tierFilter) return false;
+      }
+      if (standingFilter !== 'ALL' && identity.standing !== standingFilter) return false;
+      if (!q) return true;
+      return (
+        member.fullName.toLowerCase().includes(q) ||
+        member.memberCode.toLowerCase().includes(q) ||
+        (identity.activeCard?.cardNumber.toLowerCase().includes(q) ?? false)
+      );
+    });
   }, [memberIdentities, tierFilter, standingFilter, search]);
+
+  const overviewTotalPages = Math.max(1, Math.ceil(filteredIdentities.length / overviewPageSize));
+  const safeOverviewPage = Math.min(overviewPage, overviewTotalPages);
+  const pagedIdentities = filteredIdentities.slice(
+    (safeOverviewPage - 1) * overviewPageSize,
+    safeOverviewPage * overviewPageSize,
+  );
 
   const handlePublishTierPolicy = () => {
     try {
@@ -466,9 +484,16 @@ export const MembershipIdentityManagementPage: React.FC = () => {
               />
             </div>
 
+            {pagedIdentities.length === 0 ? (
+              <EmptyState
+                title={locale === 'vi' ? 'Không có hội viên nào khớp bộ lọc' : 'No members match current filters'}
+                description={locale === 'vi' ? 'Thử thay đổi hạng thẻ, tình trạng hoặc từ khóa tìm kiếm.' : 'Try adjusting tier, standing, or search query.'}
+              />
+            ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
+                <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#565B64]">
                   <tr>
                     <th className="py-3 px-3">{locale === 'vi' ? 'Hội viên' : 'Member'}</th>
                     <th className="py-3 px-3">{locale === 'vi' ? 'Hạng hiệu lực' : 'Effective Tier'}</th>
@@ -478,14 +503,14 @@ export const MembershipIdentityManagementPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E9EAEE]">
-                  {filteredIdentities.map(({ member, identity }) => {
+                  {pagedIdentities.map(({ member, identity }) => {
                     const card = identity.activeCard;
                     const canHaveCard = identity.standing === 'ACTIVE' || identity.standing === 'EXPIRING_SOON';
                     return (
                       <tr key={member.id}>
                         <td className="py-3 px-3">
                           <p className="font-semibold text-[#17181C]">{member.fullName}</p>
-                          <p className="font-mono-tabular text-[11px] text-[#686D76]">{member.memberCode}</p>
+                          <p className="font-mono-tabular text-[11px] text-[#565B64]">{member.memberCode}</p>
                         </td>
                         <td className="py-3 px-3">
                           <MembershipTierBadge tierCode={identity.effectiveTier?.code} locale={locale} />
@@ -553,6 +578,21 @@ export const MembershipIdentityManagementPage: React.FC = () => {
                                 {locale === 'vi' ? 'Tạm khóa' : 'Suspend'}
                               </Button>
                             )}
+                            {card && card.status !== 'REVOKED' && card.status !== 'REPLACED' && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  setCardModalTarget({
+                                    memberId: member.id,
+                                    memberName: member.fullName,
+                                    action: 'REVOKE',
+                                  })
+                                }
+                              >
+                                {locale === 'vi' ? 'Thu hồi' : 'Revoke'}
+                              </Button>
+                            )}
                             {card && card.status === 'SUSPENDED' && canHaveCard && (
                               <Button
                                 size="sm"
@@ -576,6 +616,15 @@ export const MembershipIdentityManagementPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={safeOverviewPage}
+              totalPages={overviewTotalPages}
+              onPageChange={setOverviewPage}
+              totalItems={filteredIdentities.length}
+              pageSize={overviewPageSize}
+            />
+            </>
+            )}
           </Surface>
         </div>
       )}
@@ -705,19 +754,32 @@ export const MembershipIdentityManagementPage: React.FC = () => {
                 </p>
               ) : (
                 <div className="divide-y divide-[#E9EAEE] text-xs">
-                  {(db.tierServiceRequests ?? []).slice(0, 6).map((sr) => {
+                  {(db.tierServiceRequests ?? []).slice(0, 10).map((sr) => {
                     const reqMem = db.members.find((m) => m.id === sr.memberId);
+                    const isLocked = sr.status === 'COMPLETED' || sr.status === 'CANCELLED';
                     return (
                       <div key={sr.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-bold text-[#17181C]">{reqMem?.fullName ?? sr.memberId}</span>
                             <MembershipTierBadge tierCode={sr.tierCode} locale={locale} />
-                            <span className="font-mono-tabular text-[11px] font-semibold text-[#686D76]">
-                              {sr.status}
-                            </span>
+                            <StatusBadge status={sr.status} locale={locale} />
+                            {isLocked && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F0F1F3] border border-[#D5D8E0] text-[10px] font-semibold text-[#565B64]">
+                                <Lock className="w-2.5 h-2.5" />
+                                {locale === 'vi' ? 'Đã khóa' : 'Locked'}
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[#494D56] mt-0.5">{locale === 'vi' ? sr.topicVi : sr.topicEn}</p>
+                          <p className="text-[#494D56]">{locale === 'vi' ? sr.topicVi : sr.topicEn}</p>
+                          {sr.resolutionNote && (
+                            <p className="text-[11px] text-[#565B64]">
+                              {sr.resolutionNote}
+                              {sr.amendments?.length
+                                ? ` · (${sr.amendments.length} ${locale === 'vi' ? 'bản đính chính' : 'amendments'})`
+                                : ''}
+                            </p>
+                          )}
                         </div>
                         <div className="flex gap-1.5">
                           {sr.status === 'REQUESTED' && (
@@ -725,12 +787,16 @@ export const MembershipIdentityManagementPage: React.FC = () => {
                               size="sm"
                               variant="outline"
                               onClick={() => {
-                                serviceGateway.updateTierServiceRequest(actor, {
-                                  requestId: sr.id,
-                                  status: 'SCHEDULED',
-                                  resolutionNote: 'Confirmed concierge appointment',
-                                });
-                                pushToast({ kind: 'info', title: 'Scheduled service request', silent: true });
+                                try {
+                                  serviceGateway.updateTierServiceRequest(actor, {
+                                    requestId: sr.id,
+                                    status: 'SCHEDULED',
+                                    resolutionNote: 'Confirmed concierge appointment',
+                                  });
+                                  pushToast({ kind: 'info', title: locale === 'vi' ? 'Đã xác nhận lịch tư vấn' : 'Scheduled service request', silent: true });
+                                } catch (err) {
+                                  pushToast({ kind: 'error', title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err) });
+                                }
                               }}
                             >
                               {locale === 'vi' ? 'Xác nhận lịch' : 'Schedule'}
@@ -741,15 +807,34 @@ export const MembershipIdentityManagementPage: React.FC = () => {
                               size="sm"
                               variant="solar"
                               onClick={() => {
-                                serviceGateway.updateTierServiceRequest(actor, {
-                                  requestId: sr.id,
-                                  status: 'COMPLETED',
-                                  resolutionNote: 'Completed by tier coordinator',
-                                });
-                                pushToast({ kind: 'success', title: 'Completed service request', silent: true });
+                                try {
+                                  serviceGateway.updateTierServiceRequest(actor, {
+                                    requestId: sr.id,
+                                    status: 'COMPLETED',
+                                    resolutionNote: 'Completed by tier coordinator',
+                                  });
+                                  pushToast({ kind: 'success', title: locale === 'vi' ? 'Đã hoàn tất & khóa hồ sơ tư vấn' : 'Completed & locked consultation', silent: true });
+                                } catch (err) {
+                                  pushToast({ kind: 'error', title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err) });
+                                }
                               }}
                             >
                               {locale === 'vi' ? 'Hoàn tất' : 'Complete'}
+                            </Button>
+                          )}
+                          {isLocked && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setAmendTargetId(sr.id);
+                                setAmendStatus(sr.status === 'COMPLETED' ? 'COMPLETED' : 'SCHEDULED');
+                                setAmendNote(sr.resolutionNote ?? '');
+                                setAmendReason('');
+                                setAmendErr(null);
+                              }}
+                            >
+                              {locale === 'vi' ? 'Đính chính / Mở lại' : 'Amend / Reopen'}
                             </Button>
                           )}
                         </div>
@@ -786,7 +871,7 @@ export const MembershipIdentityManagementPage: React.FC = () => {
                   showQrOnBack: artShowQr,
                 }}
                 personalization={{
-                  holderName: 'KINETIQ SPECIMEN',
+                  holderName: 'KINETIQ MEMBER',
                   memberCodeDisplay: 'KNTQ-0001',
                   cardNumber: formatCardSerial(designTierCode, '0001', 1),
                   issuedLabel: '15/12/2026',
@@ -1104,6 +1189,74 @@ export const MembershipIdentityManagementPage: React.FC = () => {
             <Button type="submit" variant="solar">
               <Award className="w-4 h-4" />
               <span>{locale === 'vi' ? 'Kích hoạt ưu đãi' : 'Activate Offer'}</span>
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Audited Consultation Amendment / Reopen Dialog (Phase 9 §4.4) */}
+      <Dialog
+        open={Boolean(amendTargetId)}
+        onClose={() => setAmendTargetId(null)}
+        title={locale === 'vi' ? 'Đính chính / Mở lại hồ sơ tư vấn đã khóa' : 'Amend / Reopen Locked Consultation'}
+        subtitle={
+          locale === 'vi'
+            ? 'Bảo toàn dữ liệu hoàn tất ban đầu và ghi vết bắt buộc vào lịch sử kiểm toán.'
+            : 'Preserves original record snapshot and writes a mandatory audit trail entry.'
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!amendTargetId) return;
+            setAmendErr(null);
+            try {
+              serviceGateway.amendTierServiceRequest(actor, {
+                requestId: amendTargetId,
+                newStatus: amendStatus,
+                newResolutionNote: amendNote,
+                reason: amendReason,
+              });
+              setAmendTargetId(null);
+              pushToast({
+                kind: 'success',
+                title: locale === 'vi' ? 'Đã lưu bản đính chính hồ sơ tư vấn' : 'Consultation amendment recorded',
+              });
+            } catch (err) {
+              setAmendErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+            }
+          }}
+          className="space-y-4"
+        >
+          {amendErr && <ErrorState message={amendErr} />}
+          <SelectField
+            label={locale === 'vi' ? 'Trạng thái sau đính chính' : 'Status After Amendment'}
+            value={amendStatus}
+            onChange={(v) => setAmendStatus(v as 'COMPLETED' | 'SCHEDULED')}
+            options={[
+              { value: 'COMPLETED', label: locale === 'vi' ? 'Giữ COMPLETED (Bổ sung ghi chú đính chính)' : 'Keep COMPLETED (Add Amended Note)' },
+              { value: 'SCHEDULED', label: locale === 'vi' ? 'Mở lại SCHEDULED (Hẹn lại buổi tư vấn)' : 'Reopen to SCHEDULED' },
+            ]}
+          />
+          <Input
+            label={locale === 'vi' ? 'Nội dung kết quả cập nhật' : 'Updated Resolution Note'}
+            value={amendNote}
+            onChange={(e) => setAmendNote(e.target.value)}
+            required
+          />
+          <Input
+            label={locale === 'vi' ? 'Lý do đính chính / mở lại (bắt buộc)' : 'Mandatory Amendment Reason'}
+            value={amendReason}
+            onChange={(e) => setAmendReason(e.target.value)}
+            placeholder={locale === 'vi' ? 'VD: Bổ sung khuyến nghị chấn thương vai sau kiểm tra lại' : 'e.g., Added shoulder mobility follow-up note'}
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setAmendTargetId(null)}>
+              {locale === 'vi' ? 'Hủy' : 'Cancel'}
+            </Button>
+            <Button type="submit" variant="carbon">
+              {locale === 'vi' ? 'Lưu đính chính có kiểm toán' : 'Commit Audited Amendment'}
             </Button>
           </div>
         </form>

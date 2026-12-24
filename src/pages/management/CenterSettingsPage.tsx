@@ -25,6 +25,7 @@ export const CenterSettingsPage: React.FC = () => {
     waitlistOfferDurationMinutes: s.waitlistOfferDurationMinutes,
     classArrivalOpenBeforeMinutes: s.classArrivalOpenBeforeMinutes ?? 45,
     attendanceOpenBeforeMinutes: s.attendanceOpenBeforeMinutes,
+    attendanceCloseAfterMinutes: s.attendanceCloseAfterMinutes ?? 120,
     noShowFinalizeAfterMinutes: s.noShowFinalizeAfterMinutes,
     cleaningBufferDefaultMinutes: s.cleaningBufferDefaultMinutes,
     contactEmail: s.contactEmail ?? 'concierge@kinetiq.vn',
@@ -50,6 +51,7 @@ export const CenterSettingsPage: React.FC = () => {
       form.waitlistOfferDurationMinutes !== db.settings.waitlistOfferDurationMinutes ||
       form.classArrivalOpenBeforeMinutes !== (db.settings.classArrivalOpenBeforeMinutes ?? 45) ||
       form.attendanceOpenBeforeMinutes !== db.settings.attendanceOpenBeforeMinutes ||
+      (form.attendanceCloseAfterMinutes ?? 120) !== (db.settings.attendanceCloseAfterMinutes ?? 120) ||
       form.noShowFinalizeAfterMinutes !== db.settings.noShowFinalizeAfterMinutes ||
       form.cleaningBufferDefaultMinutes !== db.settings.cleaningBufferDefaultMinutes ||
       (form.contactEmail ?? '') !== (db.settings.contactEmail ?? 'concierge@kinetiq.vn') ||
@@ -104,6 +106,7 @@ export const CenterSettingsPage: React.FC = () => {
       waitlistOfferDurationMinutes: db.settings.waitlistOfferDurationMinutes,
       classArrivalOpenBeforeMinutes: db.settings.classArrivalOpenBeforeMinutes ?? 45,
       attendanceOpenBeforeMinutes: db.settings.attendanceOpenBeforeMinutes,
+      attendanceCloseAfterMinutes: db.settings.attendanceCloseAfterMinutes ?? 120,
       noShowFinalizeAfterMinutes: db.settings.noShowFinalizeAfterMinutes,
       cleaningBufferDefaultMinutes: db.settings.cleaningBufferDefaultMinutes,
       contactEmail: db.settings.contactEmail ?? 'concierge@kinetiq.vn',
@@ -338,6 +341,15 @@ export const CenterSettingsPage: React.FC = () => {
                 max={180}
                 value={form.attendanceOpenBeforeMinutes}
                 onChange={(e) => setForm((f) => ({ ...f, attendanceOpenBeforeMinutes: Number(e.target.value) }))}
+              />
+              <Input
+                label={locale === 'vi' ? 'Khóa điểm danh sau kết thúc (phút)' : 'Attendance Window Close After End (min)'}
+                type="number"
+                min={15}
+                max={720}
+                value={form.attendanceCloseAfterMinutes ?? 120}
+                onChange={(e) => setForm((f) => ({ ...f, attendanceCloseAfterMinutes: Number(e.target.value) }))}
+                hint={locale === 'vi' ? 'Quá mốc này HLV không thể tự điểm danh; cần Quản lý đính chính.' : 'After cutoff, Trainers are locked; Manager correction required.'}
               />
               <Input
                 label={locale === 'vi' ? 'Mốc chốt vắng mặt No-show (phút)' : 'No-Show Finalize After Start (min)'}

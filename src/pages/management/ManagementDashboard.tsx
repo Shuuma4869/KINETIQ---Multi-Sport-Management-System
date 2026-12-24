@@ -68,6 +68,18 @@ export const ManagementDashboardPage: React.FC = () => {
               onChange={(e) => setDateTo(e.target.value)}
             />
           </div>
+          {(dateFrom || dateTo) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDateFrom('');
+                setDateTo('');
+              }}
+            >
+              {locale === 'vi' ? 'Xóa lọc' : 'Clear'}
+            </Button>
+          )}
           <Button variant="outline" onClick={() => navigate('/management/tasks')}>
             {locale === 'vi' ? 'Trung tâm tác vụ' : 'Action Queue'}
           </Button>
@@ -77,6 +89,14 @@ export const ManagementDashboardPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {dateFrom && dateTo && dateFrom > dateTo && (
+        <div className="p-3 rounded-[10px] bg-[#FDECE9] border border-[#B42318]/25 text-xs font-medium text-[#B42318]">
+          {locale === 'vi'
+            ? 'Ngày bắt đầu đang lớn hơn ngày kết thúc — vui lòng chọn lại khoảng thời gian hợp lệ.'
+            : 'Start date is after end date — please select a valid date range.'}
+        </div>
+      )}
 
       {/* Derived KPI Strip with Direct Drill-Downs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">

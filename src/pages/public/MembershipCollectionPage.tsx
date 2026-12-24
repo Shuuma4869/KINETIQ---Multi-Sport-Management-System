@@ -19,6 +19,7 @@ import {
   evaluatePurchaseBenefitDiscount,
   formatCardSerial,
 } from '../../domains/membership/tierDomain';
+import { deriveEffectiveGuestPassStatus } from '../../domains/scheduling/allocation';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import {
@@ -42,6 +43,7 @@ import {
   Dialog,
   ErrorState,
   Input,
+  StatusBadge,
   Surface,
   useToastStore,
 } from '../../shared/ui/Primitives';
@@ -83,12 +85,15 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
   );
   const [studioModalOpen, setStudioModalOpen] = useState(false);
 
-  // Guest Pass Issuance Dialog + Tier Service Consultation Request state for logged-in members
+  // Guest Pass Issuance & Reschedule Dialog + Tier Service Consultation Request state for logged-in members
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [guestSessionId, setGuestSessionId] = useState('OPEN_FLOOR');
   const [guestErr, setGuestErr] = useState<string | null>(null);
+  const [reschedulePassId, setReschedulePassId] = useState<string | null>(null);
+  const [rescheduleTargetSessionId, setRescheduleTargetSessionId] = useState('');
+  const [rescheduleErr, setRescheduleErr] = useState<string | null>(null);
 
   const [serviceTopic, setServiceTopic] = useState('');
   const [serviceCategory, setServiceCategory] = useState<'CONSULTATION' | 'CONCIERGE_SUPPORT'>('CONSULTATION');
@@ -149,6 +154,16 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
   }, [loggedInMember, memberIdentity, selectedTier, locale, isMemberOwnTier]);
 
   const nowMs = parseMs(db.demoClockIso);
+  const activePlanCount = useMemo(
+    () => db.plans.filter((p) => p.isActive).length,
+    [db.plans],
+  );
+  const advanceDaysBounds = useMemo(() => {
+    const vals = policies.filter((p) => p.isCurrent).map((p) => p.bookingAdvanceDays);
+    if (vals.length === 0) return { min: 7, max: 21 };
+    return { min: Math.min(...vals), max: Math.max(...vals) };
+  }, [policies]);
+
   const activeValidOffers = useMemo(
     () =>
       offers.filter(
@@ -258,7 +273,9 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
         <div className="flex flex-wrap items-center gap-2.5">
           <Link to={loggedInMember ? '/member/memberships' : '/membership-plans'}>
             <Button variant="outline">
-              {locale === 'vi' ? 'Xem 8 gói hội viên' : 'Explore 8 Plans'}
+              {locale === 'vi'
+                ? `Xem ${activePlanCount} gói hội viên`
+                : `Explore ${activePlanCount} Plans`}
             </Button>
           </Link>
           {!loggedInMember && (
@@ -434,10 +451,54 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
                 <Info className="w-4 h-4 text-[#9A6700] shrink-0 mt-0.5" />
                 <span>
                   {locale === 'vi'
-                    ? `Cơ chế đa hợp đồng: Sở hữu đồng thời từ ${selectedPolicy.requiresMultiContractCount} gói tập hoạt động (có gói PRO/ELITE) cũng đạt chuẩn nâng lên hạng APEX.`
-                    : `Portfolio qualification: Holding ${selectedPolicy.requiresMultiContractCount}+ concurrent active packages (including PRO/ELITE) also qualifies for APEX.`}
+                    ? `Cơ chế đa hợp đồng: Sở hữu đồng thời từ ${selectedPolicy.requiresMultiContractCount} gói tập hoạt động khác nhau (trong đó có tối thiểu 1 gói hạng ${selectedPolicy.requiresMultiContractMinTierCode ?? 'ELITE'}) cũng đạt chuẩn nâng lên hạng ${selectedTier.code}.`
+                    : `Portfolio qualification: Holding ${selectedPolicy.requiresMultiContractCount}+ distinct concurrent active packages (including at least one ${selectedPolicy.requiresMultiContractMinTierCode ?? 'ELITE'} plan) also qualifies for ${selectedTier.code}.`}
                 </span>
               </p>
+            )}
+          </div>
+
+          {/* Authoritative Fixed Contract Governance Policies (Freeze, Renewal, Upgrade, Cancellation) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#E9EAEE] text-[11.5px] text-[#494D56]">
+            {selectedPolicy.freezePolicyVi && (
+              <div className="p-2.5 rounded-[10px] bg-white border border-[#E9EAEE]">
+                <p className="font-bold text-[#17181C]">
+                  {locale === 'vi' ? 'Chính sách tạm ngưng (Freeze)' : 'Freeze Policy'}
+                </p>
+                <p className="mt-0.5 leading-relaxed">
+                  {locale === 'vi' ? selectedPolicy.freezePolicyVi : selectedPolicy.freezePolicyEn}
+                </p>
+              </div>
+            )}
+            {selectedPolicy.renewalPolicyVi && (
+              <div className="p-2.5 rounded-[10px] bg-white border border-[#E9EAEE]">
+                <p className="font-bold text-[#17181C]">
+                  {locale === 'vi' ? 'Chính sách gia hạn (Renewal)' : 'Renewal Policy'}
+                </p>
+                <p className="mt-0.5 leading-relaxed">
+                  {locale === 'vi' ? selectedPolicy.renewalPolicyVi : selectedPolicy.renewalPolicyEn}
+                </p>
+              </div>
+            )}
+            {selectedPolicy.upgradePolicyVi && (
+              <div className="p-2.5 rounded-[10px] bg-white border border-[#E9EAEE]">
+                <p className="font-bold text-[#17181C]">
+                  {locale === 'vi' ? 'Nâng hạng (Upgrade)' : 'Upgrade Policy'}
+                </p>
+                <p className="mt-0.5 leading-relaxed">
+                  {locale === 'vi' ? selectedPolicy.upgradePolicyVi : selectedPolicy.upgradePolicyEn}
+                </p>
+              </div>
+            )}
+            {selectedPolicy.cancellationPolicyVi && (
+              <div className="p-2.5 rounded-[10px] bg-white border border-[#E9EAEE]">
+                <p className="font-bold text-[#17181C]">
+                  {locale === 'vi' ? 'Chính sách hủy lịch' : 'Cancellation Policy'}
+                </p>
+                <p className="mt-0.5 leading-relaxed">
+                  {locale === 'vi' ? selectedPolicy.cancellationPolicyVi : selectedPolicy.cancellationPolicyEn}
+                </p>
+              </div>
             )}
           </div>
         </Surface>
@@ -518,11 +579,11 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
                           size="sm"
                           variant={memberEval?.eligible ? 'solar' : 'outline'}
                           onClick={() => {
-                            if (loggedInMember) {
-                              navigate(`/member/checkout?planId=${targetPlan.id}&offerId=${off.id}`);
-                            } else {
-                              navigate('/login');
-                            }
+                              if (loggedInMember) {
+                                navigate(`/member/checkout?planId=${targetPlan.id}&offerId=${off.id}`);
+                              } else {
+                                navigate(`/login?next=${encodeURIComponent(`/member/checkout?planId=${targetPlan.id}&offerId=${off.id}`)}`);
+                              }
                           }}
                         >
                           <span>
@@ -716,8 +777,8 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
             </p>
             <p>
               {locale === 'vi'
-                ? 'Đặc quyền hạng mở rộng số ngày được đặt lịch trước (7–21 ngày), tuyệt đối không chiếm chỗ đã xác nhận, không vượt sức chứa máy và giữ nguyên thứ tự FIFO danh sách chờ.'
-                : 'Tier priority extends your advance booking horizon (7–21 days); it never displaces confirmed seats, overrides machine capacity, or skips FIFO waitlists.'}
+                ? `Đặc quyền hạng mở rộng số ngày được đặt lịch trước (${advanceDaysBounds.min}–${advanceDaysBounds.max} ngày), tuyệt đối không chiếm chỗ đã xác nhận, không vượt sức chứa máy và giữ nguyên thứ tự FIFO danh sách chờ.`
+                : `Tier priority extends your advance booking horizon (${advanceDaysBounds.min}–${advanceDaysBounds.max} days); it never displaces confirmed seats, overrides machine capacity, or skips FIFO waitlists.`}
             </p>
           </div>
           <div>
@@ -804,42 +865,65 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
               <p className="font-bold text-[#17181C]">
                 {locale === 'vi' ? 'Đặc quyền, Guest Pass & Tư vấn hạng' : 'Privileges, Guest Passes & Consultations'}
               </p>
-              {memberGuestPasses.slice(0, 4).map((gp) => {
+              {memberGuestPasses.slice(0, 6).map((gp) => {
                 const gpSes = gp.sessionId ? db.sessions.find((s) => s.id === gp.sessionId) : null;
+                const effStatus = deriveEffectiveGuestPassStatus(db, gp);
                 return (
                   <div key={gp.id} className="py-1.5 border-b border-[#E9EAEE] flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-[#17181C] truncate">
-                        {gp.passCode} · {gp.guestFullName}
-                      </p>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="font-semibold text-[#17181C] truncate">
+                          {gp.passCode} · {gp.guestFullName}
+                        </p>
+                        <StatusBadge status={effStatus} locale={locale} />
+                      </div>
                       <p className="font-mono-tabular text-[11px] text-[#686D76] truncate">
-                        {gp.status} {gpSes ? `· ${locale === 'vi' ? gpSes.titleVi : gpSes.titleEn}` : ''}
+                        {gpSes ? `${locale === 'vi' ? gpSes.titleVi : gpSes.titleEn} · ${formatDisplayDateTime(gpSes.startTime, locale)}` : locale === 'vi' ? 'Sàn Gym Mở (Open Floor)' : 'Open Gym Floor'}
                         {gp.allocatedEquipmentId ? ` · ${gp.allocatedEquipmentId.toUpperCase()}` : ''}
                       </p>
                     </div>
-                    {(gp.status === 'ISSUED' || gp.status === 'RESERVED') && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          try {
-                            serviceGateway.cancelGuestPass(currentAccount, gp.id, 'Member cancelled guest pass');
-                            soundEngine.play('ui.toggle');
-                            pushToast({
-                              kind: 'info',
-                              title: locale === 'vi' ? 'Đã hủy Guest Pass & hoàn hạn mức tháng' : 'Guest Pass Cancelled',
-                              detail: gp.passCode,
-                            });
-                          } catch (err) {
-                            pushToast({
-                              kind: 'error',
-                              title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
-                            });
-                          }
-                        }}
-                      >
-                        {locale === 'vi' ? 'Hủy' : 'Cancel'}
-                      </Button>
+                    {(effStatus === 'ISSUED' || effStatus === 'RESERVED') && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {upcomingGuestSessions.length > 0 && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setRescheduleErr(null);
+                              setReschedulePassId(gp.id);
+                              setRescheduleTargetSessionId(
+                                upcomingGuestSessions.find((s) => s.id !== gp.sessionId)?.id ??
+                                  upcomingGuestSessions[0]?.id ??
+                                  '',
+                              );
+                            }}
+                          >
+                            {locale === 'vi' ? 'Đổi buổi' : 'Reschedule'}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            try {
+                              serviceGateway.cancelGuestPass(currentAccount, gp.id, 'Member cancelled guest pass');
+                              soundEngine.play('ui.toggle');
+                              pushToast({
+                                kind: 'info',
+                                title: locale === 'vi' ? 'Đã hủy Guest Pass & hoàn hạn mức tháng' : 'Guest Pass Cancelled',
+                                detail: gp.passCode,
+                              });
+                            } catch (err) {
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          {locale === 'vi' ? 'Hủy' : 'Cancel'}
+                        </Button>
+                      </div>
                     )}
                   </div>
                 );
@@ -924,23 +1008,39 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
                 <div className="pt-2 space-y-1.5">
                   {myServiceRequests.slice(0, 3).map((sr) => (
                     <div key={sr.id} className="p-2 rounded bg-white border border-[#E9EAEE] flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#17181C] truncate">{locale === 'vi' ? sr.topicVi : sr.topicEn}</p>
-                        <p className="font-mono-tabular text-[10.5px] text-[#686D76]">
-                          {sr.status} {sr.resolutionNote ? `· ${sr.resolutionNote}` : ''}
-                        </p>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-semibold text-[#17181C] truncate">{locale === 'vi' ? sr.topicVi : sr.topicEn}</p>
+                          <StatusBadge status={sr.status} locale={locale} />
+                        </div>
+                        {sr.resolutionNote && (
+                          <p className="text-[11px] text-[#686D76] truncate">{sr.resolutionNote}</p>
+                        )}
                       </div>
                       {sr.status === 'REQUESTED' && (
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() =>
-                            serviceGateway.updateTierServiceRequest(currentAccount, {
-                              requestId: sr.id,
-                              status: 'CANCELLED',
-                              resolutionNote: 'Cancelled by member',
-                            })
-                          }
+                          onClick={() => {
+                            try {
+                              serviceGateway.updateTierServiceRequest(currentAccount, {
+                                requestId: sr.id,
+                                status: 'CANCELLED',
+                                resolutionNote: 'Cancelled by member',
+                              });
+                              soundEngine.play('ui.toggle');
+                              pushToast({
+                                kind: 'info',
+                                title: locale === 'vi' ? 'Đã hủy yêu cầu tư vấn' : 'Consultation request cancelled',
+                              });
+                            } catch (err) {
+                              soundEngine.play('action.error');
+                              pushToast({
+                                kind: 'error',
+                                title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                              });
+                            }
+                          }}
                         >
                           {locale === 'vi' ? 'Hủy' : 'Cancel'}
                         </Button>
@@ -977,6 +1077,69 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
             compactHeight
           />
         </Suspense>
+      </Dialog>
+
+      {/* Reschedule Guest Pass Dialog */}
+      <Dialog
+        open={Boolean(reschedulePassId)}
+        onClose={() => setReschedulePassId(null)}
+        title={locale === 'vi' ? 'Đổi buổi tập cho Guest Pass' : 'Reschedule Guest Pass Session'}
+        subtitle={
+          locale === 'vi'
+            ? 'Tự động kiểm tra sức chứa phòng & thiết bị khả dụng trước khi chuyển lịch.'
+            : 'Validates live room capacity and operational equipment before transferring slot.'
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!reschedulePassId || !rescheduleTargetSessionId) return;
+            setRescheduleErr(null);
+            try {
+              const moved = serviceGateway.rescheduleGuestPass(
+                currentAccount,
+                reschedulePassId,
+                rescheduleTargetSessionId,
+              );
+              soundEngine.play('booking.confirmed');
+              pushToast({
+                kind: 'success',
+                title: locale === 'vi' ? 'Đã đổi buổi Guest Pass thành công' : 'Guest Pass Rescheduled',
+                detail: moved.passCode,
+              });
+              setReschedulePassId(null);
+            } catch (err) {
+              soundEngine.play('action.error');
+              setRescheduleErr(
+                err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+              );
+            }
+          }}
+          className="space-y-4"
+        >
+          {rescheduleErr && <ErrorState message={rescheduleErr} />}
+          <SelectField
+            label={locale === 'vi' ? 'Chọn buổi tập đích' : 'Select Target Session'}
+            ariaLabel={locale === 'vi' ? 'Chọn buổi tập đích' : 'Select Target Session'}
+            value={rescheduleTargetSessionId}
+            onChange={setRescheduleTargetSessionId}
+            options={upcomingGuestSessions.map((s) => {
+              const cap = computeEffectiveSessionCapacity(db, s);
+              return {
+                value: s.id,
+                label: `${locale === 'vi' ? s.titleVi : s.titleEn} · ${formatDisplayDateTime(s.startTime, locale)} (${cap.remainingSpots} chỗ trống)`,
+              };
+            })}
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setReschedulePassId(null)}>
+              {locale === 'vi' ? 'Đóng' : 'Close'}
+            </Button>
+            <Button type="submit" variant="solar">
+              {locale === 'vi' ? 'Xác nhận đổi buổi' : 'Confirm Reschedule'}
+            </Button>
+          </div>
+        </form>
       </Dialog>
 
       {/* Guest Pass Issuance Dialog */}

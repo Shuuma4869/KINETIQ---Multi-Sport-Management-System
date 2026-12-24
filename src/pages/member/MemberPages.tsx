@@ -499,11 +499,15 @@ export const MemberClassDetailPage: React.FC = () => {
     session.id,
     preferredMembershipId || undefined,
   );
-  const cutoffIso = addHoursIso(session.startTime, -db.settings.cancellationDeadlineHours);
-
   const myBooking = db.bookings.find(
     (b) => b.memberId === memberId && b.sessionId === session.id && b.status === 'CONFIRMED',
   );
+  const effectiveCancelHours =
+    (myBooking
+      ? db.memberships.find((m) => m.id === myBooking.membershipId)?.policySnapshot.cancellationDeadlineHours
+      : evalRes.selectedMembership?.policySnapshot.cancellationDeadlineHours) ??
+    db.settings.cancellationDeadlineHours;
+  const cutoffIso = addHoursIso(session.startTime, -effectiveCancelHours);
 
   const handleBook = () => {
     setErrMsg(null);
@@ -776,7 +780,9 @@ export const MemberBookingsPage: React.FC = () => {
 
   const rescheduleCandidates = useMemo(() => {
     if (!rescheduleTarget) return [];
-    const targetCutoffHours = db.settings.cancellationDeadlineHours;
+    const targetMs = db.memberships.find((m) => m.id === rescheduleTarget.membershipId);
+    const targetCutoffHours =
+      targetMs?.policySnapshot.cancellationDeadlineHours ?? db.settings.cancellationDeadlineHours;
     return db.sessions
       .filter(
         (s) =>
@@ -2108,6 +2114,7 @@ export const MemberCheckInPassPage: React.FC = () => {
 // ===========================================================================
 export const MemberNotificationsPage: React.FC = () => {
   const locale = useLocale();
+  const navigate = useNavigate();
   const { account, db } = useMemberContext();
   const [readFilter, setReadFilter] = useState<'ALL' | 'UNREAD'>('ALL');
   const [page, setPage] = useState(1);
@@ -2123,7 +2130,7 @@ export const MemberNotificationsPage: React.FC = () => {
   const paged = list.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className="max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
           {locale === 'vi' ? 'Thông báo của bạn' : 'Notifications'}
@@ -2159,22 +2166,28 @@ export const MemberNotificationsPage: React.FC = () => {
         ) : (
           <div className="divide-y divide-[#E9EAEE]">
             {paged.map((n) => (
-              <div
+              <button
                 key={n.id}
-                onClick={() => serviceGateway.markNotificationRead(account, n.id)}
-                className={`py-4 px-2 cursor-pointer rounded-[8px] ${!n.isRead ? 'bg-[#FFF7D6]/40' : ''}`}
+                type="button"
+                onClick={() => {
+                  serviceGateway.markNotificationRead(account, n.id);
+                  if (n.linkTo && n.linkTo.startsWith('/member')) {
+                    navigate(n.linkTo);
+                  }
+                }}
+                className={`w-full text-left py-4 px-3 cursor-pointer rounded-[8px] transition-colors hover:bg-[#F7F8FA] ${!n.isRead ? 'bg-[#FFF7D6]/40' : ''}`}
               >
-                <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[#686D76]">
+                <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[#565B64]">
                   <span>{n.category}</span>
                   <span>{formatDisplayDateTime(n.createdAt, locale)}</span>
                 </div>
                 <p className="text-sm font-semibold text-[#17181C] mt-1">
                   {locale === 'vi' ? n.titleVi : n.titleEn}
                 </p>
-                <p className="text-xs text-[#686D76] mt-0.5">
+                <p className="text-xs text-[#565B64] mt-0.5">
                   {locale === 'vi' ? n.bodyVi : n.bodyEn}
                 </p>
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -2201,19 +2214,27 @@ export const MemberProfilePage: React.FC = () => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    serviceGateway.updateMemberProfile(account, member.id, {
-      phone,
-      address,
-      emergencyContact,
-    });
-    pushToast({
-      kind: 'success',
-      title: locale === 'vi' ? 'Đã cập nhật hồ sơ hội viên' : 'Profile updated',
-    });
+    try {
+      serviceGateway.updateMemberProfile(account, member.id, {
+        phone,
+        address,
+        emergencyContact,
+      });
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? 'Đã cập nhật hồ sơ hội viên' : 'Profile updated',
+      });
+    } catch (err) {
+      soundEngine.play('action.error');
+      pushToast({
+        kind: 'error',
+        title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+      });
+    }
   };
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
         {locale === 'vi' ? 'Hồ sơ cá nhân' : 'Member Profile'}
       </h1>
@@ -2262,7 +2283,7 @@ export const MemberSettingsPage: React.FC = () => {
   const [vol, setVol] = useState(soundEngine.getPrefs().volume);
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
         {locale === 'vi' ? 'Cài đặt trải nghiệm & Âm thanh' : 'Portal Preferences & Audio'}
       </h1>
@@ -2272,7 +2293,7 @@ export const MemberSettingsPage: React.FC = () => {
             <p className="text-sm font-semibold text-[#17181C]">
               {locale === 'vi' ? 'Ngôn ngữ & Âm thanh phản hồi' : 'Language & Tactile Sound'}
             </p>
-            <p className="text-xs text-[#686D76]">
+            <p className="text-xs text-[#565B64]">
               {locale === 'vi'
                 ? 'Chuyển đổi nhanh Tiếng Việt / English và âm thanh tác vụ Web Audio khuếch đại rõ nét.'
                 : 'Toggle Vietnamese / English copy and amplified Web Audio task cues.'}
@@ -2283,7 +2304,7 @@ export const MemberSettingsPage: React.FC = () => {
 
         <div className="space-y-2 pt-3 border-t border-[#E9EAEE]">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-medium text-[#17181C]">
+            <label htmlFor="member-sound-volume" className="text-xs font-medium text-[#17181C]">
               {locale === 'vi' ? 'Âm lượng hiệu ứng' : 'Feedback Volume'}:{' '}
               <span className="font-mono-tabular font-bold">{Math.round(vol * 100)}%</span>
             </label>
@@ -2293,6 +2314,8 @@ export const MemberSettingsPage: React.FC = () => {
             </Button>
           </div>
           <input
+            id="member-sound-volume"
+            aria-label={locale === 'vi' ? 'Âm lượng hiệu ứng' : 'Feedback Volume'}
             type="range"
             min={0}
             max={1}

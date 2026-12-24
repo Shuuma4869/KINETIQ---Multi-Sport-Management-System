@@ -21,7 +21,7 @@ import { buildLuxuryMetalCard3D } from './cardGeometryBuilder';
 import {
   CardPersonalizationPayload,
   createCardBackFaceTexture,
-  createCardFrontFaceTexture,
+  renderCardFaceDataUrl,
 } from './cardMaterialsAndShaders';
 
 export type CardStudioPreset =
@@ -46,15 +46,15 @@ function computeCardStudioFov(aspect: number): number {
 }
 
 const CARD_CAMERA_POSES: Record<CardStudioPreset, Pose> = {
-  FRONT: { pos: [0, 0, 12.2], target: [0, 0, 0] },
-  BACK_180: { pos: [0, 0, -12.2], target: [0, 0, 0] },
-  ANGLE_45: { pos: [7.8, 2.3, 8.8], target: [0, 0, 0] },
-  EDGE_90: { pos: [9.8, 0.35, 0.95], target: [0, 0, 0] },
-  ANGLE_270: { pos: [-7.6, 1.4, -7.2], target: [0, 0, 0] },
-  MACRO_LOGO: { pos: [-2.6, 1.35, 4.1], target: [-3.35, 1.88, 0.1] },
-  MACRO_CREST: { pos: [2.4, 1.35, 4.2], target: [1.35, 1.74, 0.1] },
-  MACRO_ENGRAVING: { pos: [2.9, -0.7, 3.6], target: [0.5, 0.1, 0.1] },
-  MACRO_SERIAL: { pos: [-1.7, -1.7, 4.3], target: [-1.5, -1.45, 0.1] },
+  FRONT: { pos: [0, 0, 13.4], target: [0, 0, 0] },
+  BACK_180: { pos: [0, 0, -13.4], target: [0, 0, 0] },
+  ANGLE_45: { pos: [8.8, 2.55, 10.4], target: [0, 0, 0] },
+  EDGE_90: { pos: [11.2, 0.42, 1.15], target: [0, 0, 0] },
+  ANGLE_270: { pos: [-8.8, 1.8, -8.8], target: [0, 0, 0] },
+  MACRO_LOGO: { pos: [-2.6, 1.35, 4.5], target: [-3.35, 1.88, 0.1] },
+  MACRO_CREST: { pos: [2.4, 1.35, 4.6], target: [1.35, 1.74, 0.1] },
+  MACRO_ENGRAVING: { pos: [2.9, -0.7, 4.0], target: [0.5, 0.1, 0.1] },
+  MACRO_SERIAL: { pos: [-1.7, -1.7, 4.6], target: [-1.5, -1.45, 0.1] },
 };
 
 function detectWebGLAvailable(): { supported: boolean; isSoftwareGl: boolean } {
@@ -106,6 +106,7 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
   const runtimeRef = useRef<{
     flyTo: (preset: CardStudioPreset) => void;
     zoomBy: (delta: number) => void;
+    nudgeOrbit: (dTheta: number, dPhi: number) => void;
     startFiniteSpin: (onDone: () => void) => void;
     stopSpin: () => void;
     triggerLightSweep: () => void;
@@ -180,8 +181,8 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     controls.enableDamping = true;
     controls.dampingFactor = 0.085;
     controls.enablePan = false;
-    controls.minDistance = 2.8;
-    controls.maxDistance = 18;
+    controls.minDistance = 3.6;
+    controls.maxDistance = 18.5;
     controls.target.set(...initPose.target);
     controls.update();
 
@@ -314,8 +315,20 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     const zoomBy = (delta: number) => {
       cancelCameraAnimations();
       const offset = camera.position.clone().sub(controls.target);
-      const len = Math.max(3.1, Math.min(16.5, offset.length() + delta));
+      const len = Math.max(3.6, Math.min(18.0, offset.length() + delta));
       offset.setLength(len);
+      camera.position.copy(controls.target).add(offset);
+      controls.update();
+      requestRender();
+    };
+
+    const nudgeOrbit = (dTheta: number, dPhi: number) => {
+      cancelCameraAnimations();
+      const offset = camera.position.clone().sub(controls.target);
+      const spherical = new THREE.Spherical().setFromVector3(offset);
+      spherical.theta += dTheta;
+      spherical.phi = Math.max(0.28, Math.min(Math.PI - 0.28, spherical.phi + dPhi));
+      offset.setFromSpherical(spherical);
       camera.position.copy(controls.target).add(offset);
       controls.update();
       requestRender();
@@ -358,6 +371,7 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     runtimeRef.current = {
       flyTo,
       zoomBy,
+      nudgeOrbit,
       startFiniteSpin,
       stopSpin: cancelCameraAnimations,
       triggerLightSweep,
@@ -433,12 +447,22 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     setCmdState((prev) => ({ spin: next, sweep: next, nonce: prev.nonce + 1 }));
   };
 
-  // High-res 2D Fallback image data URLs when WebGL is disabled
+  useEffect(() => {
+    if (!isExpanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isExpanded]);
+
+  // High-res 2D Fallback image data URLs when WebGL is disabled (matches 3D relief 1:1)
   const fallbackDataUrl = useMemo(() => {
     if (webglState.supported) return null;
-    const tex = fallbackBackSide
-      ? createCardBackFaceTexture(tierCode, artwork, personalization)
-      : createCardFrontFaceTexture(tierCode, artwork, personalization);
+    if (!fallbackBackSide) {
+      return renderCardFaceDataUrl(tierCode, artwork, personalization);
+    }
+    const tex = createCardBackFaceTexture(tierCode, artwork, personalization);
     if (!tex || !(tex.image instanceof HTMLCanvasElement)) return null;
     const url = tex.image.toDataURL('image/png');
     tex.dispose();
@@ -466,12 +490,39 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
           <div
             ref={hostRef}
             role="img"
+            tabIndex={0}
             aria-label={
               locale === 'vi'
-                ? `Mô hình thẻ kim loại 3D 360 độ hạng ${tierCode}`
-                : `Interactive 360-degree 3D metal membership card for ${tierCode}`
+                ? `Mô hình thẻ kim loại 3D 360 độ hạng ${tierCode}. Dùng phím mũi tên để xoay, R để đặt lại, Space để xoay 360 độ.`
+                : `Interactive 360-degree 3D metal membership card for ${tierCode}. Use arrow keys to rotate, R to reset, Space to spin.`
             }
-            className="w-full h-full cursor-grab active:cursor-grabbing"
+            onKeyDown={(e) => {
+              const rt = runtimeRef.current;
+              if (!rt) return;
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                rt.nudgeOrbit(-0.26, 0);
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                rt.nudgeOrbit(0.26, 0);
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                rt.nudgeOrbit(0, -0.18);
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                rt.nudgeOrbit(0, 0.18);
+              } else if (e.key === 'r' || e.key === 'R') {
+                e.preventDefault();
+                selectPreset('FRONT');
+              } else if (e.key === ' ') {
+                e.preventDefault();
+                toggleSpin();
+              } else if (e.key === 'Escape' && isExpanded) {
+                e.preventDefault();
+                setIsExpanded(false);
+              }
+            }}
+            className="w-full h-full cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD43B] focus-visible:ring-inset"
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3 bg-[#14171F] text-white">
@@ -516,6 +567,7 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
             <button
               type="button"
               onClick={toggleSpin}
+              aria-pressed={isSpinning}
               aria-label={locale === 'vi' ? 'Xoay trình diễn 360 độ' : '360-degree showcase rotation'}
               className={`h-8 px-2.5 rounded-[8px] text-xs font-semibold inline-flex items-center gap-1 border cursor-pointer transition-colors ${
                 isSpinning
@@ -576,6 +628,7 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={activePreset === key}
                   onClick={() => selectPreset(key, key === 'BACK_180' || key === 'FRONT')}
                   className={`h-7 px-2.5 rounded-[7px] text-[11px] font-semibold cursor-pointer transition-colors ${
                     activePreset === key
@@ -605,6 +658,7 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={activePreset === key}
                   onClick={() => selectPreset(key)}
                   className={`h-7 px-2 rounded-[7px] text-[11px] font-medium cursor-pointer transition-colors ${
                     activePreset === key

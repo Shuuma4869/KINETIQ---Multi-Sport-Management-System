@@ -870,6 +870,11 @@ export const SessionDetailPage: React.FC = () => {
           <h2 className="font-bold text-sm text-[#17181C]">
             {locale === 'vi' ? 'Danh sách đặt chỗ' : 'Session Roster'} ({bookings.length})
           </h2>
+          {bookings.length === 0 ? (
+            <EmptyState
+              title={locale === 'vi' ? 'Chưa có học viên nào đặt lớp này' : 'No member bookings yet'}
+            />
+          ) : (
           <div className="divide-y divide-[#E9EAEE]">
             {bookings.map((bk) => {
               const m = db.members.find((mem) => mem.id === bk.memberId);
@@ -879,7 +884,7 @@ export const SessionDetailPage: React.FC = () => {
                     <Link to={`/management/members/${bk.memberId}`} className="font-semibold hover:underline">
                       {m?.fullName ?? bk.memberId}
                     </Link>
-                    <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                    <p className="font-mono-tabular text-[11px] text-[#565B64]">
                       {bk.allocatedEquipmentId ? `Station: ${bk.allocatedEquipmentId.toUpperCase()} · ` : ''}
                       {bk.attendanceStatus}
                     </p>
@@ -939,6 +944,42 @@ export const SessionDetailPage: React.FC = () => {
               );
             })}
           </div>
+          )}
+          {(() => {
+            const sesTrials = (db.trialAppointments ?? []).filter((t) => t.sessionId === session.id);
+            const sesGuests = (db.guestPasses ?? []).filter((gp) => gp.sessionId === session.id);
+            if (sesTrials.length === 0 && sesGuests.length === 0) return null;
+            return (
+              <div className="pt-3 mt-3 border-t border-[#E9EAEE] space-y-2 text-xs">
+                <p className="font-bold text-[#17181C]">
+                  {locale === 'vi'
+                    ? `Khách tập thử (${sesTrials.length}) & Guest Pass (${sesGuests.length})`
+                    : `Trial Visitors (${sesTrials.length}) & Guest Passes (${sesGuests.length})`}
+                </p>
+                {sesTrials.map((t) => {
+                  const lead = db.leads.find((l) => l.id === t.leadId);
+                  return (
+                    <div key={t.id} className="flex items-center justify-between gap-2 py-1 border-b border-[#F0F1F3]">
+                      <span>
+                        [TRIAL] {lead?.fullName ?? t.leadId}
+                        {t.allocatedEquipmentId ? ` · ${t.allocatedEquipmentId.toUpperCase()}` : ''}
+                      </span>
+                      <StatusBadge status={t.status} locale={locale} />
+                    </div>
+                  );
+                })}
+                {sesGuests.map((gp) => (
+                  <div key={gp.id} className="flex items-center justify-between gap-2 py-1 border-b border-[#F0F1F3]">
+                    <span>
+                      [GUEST] {gp.guestFullName} ({gp.passCode})
+                      {gp.allocatedEquipmentId ? ` · ${gp.allocatedEquipmentId.toUpperCase()}` : ''}
+                    </span>
+                    <StatusBadge status={gp.status} locale={locale} />
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </Surface>
 
         <Surface className="lg:col-span-5 p-5 space-y-3">
@@ -1454,7 +1495,7 @@ export const MaintenanceImpactPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-        {locale === 'vi' ? 'Bảo trì Thiết bị & Xử lý Tác động Lịch tập (DEMO-11)' : 'Maintenance & Impact Resolution'}
+        {locale === 'vi' ? 'Bảo trì Thiết bị & Xử lý Tác động Lịch tập' : 'Maintenance & Impact Resolution'}
       </h1>
 
       <Surface className="p-5">

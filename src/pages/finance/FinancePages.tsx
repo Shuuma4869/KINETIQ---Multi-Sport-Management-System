@@ -229,14 +229,24 @@ export const InvoicesPage: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E9EAEE]">
-            {paged.map((inv) => {
+            {paged.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="p-6">
+                  <EmptyState
+                    title={locale === 'vi' ? 'Không có hóa đơn phù hợp bộ lọc' : 'No invoices match current filters'}
+                    description={locale === 'vi' ? 'Thử thay đổi trạng thái hoặc từ khóa tìm kiếm.' : 'Try adjusting status or search filters.'}
+                  />
+                </td>
+              </tr>
+            ) : (
+            paged.map((inv) => {
               const m = memberMap.get(inv.memberId);
               return (
                 <tr key={inv.id} className="hover:bg-[#F7F8FA]">
                   <td className="py-3 px-4 font-mono-tabular font-bold">{inv.invoiceNumber}</td>
                   <td className="py-3 px-4">
                     <p className="font-semibold text-[#17181C]">{m?.fullName ?? inv.memberId}</p>
-                    <p className="font-mono-tabular text-[11px] text-[#686D76]">{m?.memberCode}</p>
+                    <p className="font-mono-tabular text-[11px] text-[#565B64]">{m?.memberCode}</p>
                   </td>
                   <td className="py-3 px-4">{locale === 'vi' ? inv.descriptionVi : inv.descriptionEn}</td>
                   <td className="py-3 px-4 font-mono-tabular font-bold">
@@ -250,18 +260,24 @@ export const InvoicesPage: React.FC = () => {
                   <td className="py-3 px-4 font-mono-tabular text-[#B42318]">
                     {inv.refundedAmountVnd > 0 ? `-${formatVnd(inv.refundedAmountVnd, locale)}` : '—'}
                   </td>
-                  <td className="py-3 px-4 font-mono-tabular text-[#686D76]">
+                  <td className="py-3 px-4 font-mono-tabular text-[#565B64]">
                     {formatDisplayDateTime(inv.issuedAt, locale)}
                   </td>
                   <td className="py-3 px-4"><StatusBadge status={inv.status} locale={locale} /></td>
                   <td className="py-3 px-4 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => setDetailInvoice(inv)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={locale === 'vi' ? `Xem chi tiết hóa đơn ${inv.invoiceNumber}` : `Inspect invoice ${inv.invoiceNumber}`}
+                      onClick={() => setDetailInvoice(inv)}
+                    >
                       <Eye className="w-3.5 h-3.5" />
                     </Button>
                   </td>
                 </tr>
               );
-            })}
+            })
+            )}
           </tbody>
         </table>
       </Surface>
@@ -700,18 +716,28 @@ export const RefundManagementPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
-              {pagedEligible.map(({ payment: p, alreadyRefunded, remaining }) => {
+              {pagedEligible.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-6">
+                    <EmptyState
+                      title={locale === 'vi' ? 'Không có giao dịch đủ điều kiện hoàn tiền' : 'No eligible payments for refund'}
+                      description={locale === 'vi' ? 'Mọi giao dịch phù hợp bộ lọc đã được hoàn hết hoặc không có kết quả.' : 'All matching payments are refunded or no filter match.'}
+                    />
+                  </td>
+                </tr>
+              ) : (
+              pagedEligible.map(({ payment: p, alreadyRefunded, remaining }) => {
                 const m = memberMap.get(p.memberId);
                 const inv = invoiceMap.get(p.invoiceId);
                 return (
                   <tr key={p.id} className="hover:bg-[#F7F8FA]">
                     <td className="py-3 px-4">
                       <p className="font-mono-tabular font-bold">{inv?.invoiceNumber ?? p.invoiceId}</p>
-                      <p className="font-mono-tabular text-[11px] text-[#686D76]">{p.method}</p>
+                      <p className="font-mono-tabular text-[11px] text-[#565B64]">{p.method}</p>
                     </td>
                     <td className="py-3 px-4">
                       <p className="font-semibold text-[#17181C]">{m?.fullName ?? p.memberId}</p>
-                      <p className="font-mono-tabular text-[11px] text-[#686D76]">{m?.memberCode}</p>
+                      <p className="font-mono-tabular text-[11px] text-[#565B64]">{m?.memberCode}</p>
                     </td>
                     <td className="py-3 px-4 font-mono-tabular">{formatVnd(p.amountVnd, locale)}</td>
                     <td className="py-3 px-4 font-mono-tabular text-[#B42318]">
@@ -743,7 +769,8 @@ export const RefundManagementPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </Surface>
@@ -760,19 +787,29 @@ export const RefundManagementPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
-              {pagedHistory.map((r) => {
+              {pagedHistory.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-6">
+                    <EmptyState
+                      title={locale === 'vi' ? 'Chưa có giao dịch hoàn tiền nào được ghi nhận' : 'No refund transactions recorded yet'}
+                      description={locale === 'vi' ? 'Mọi phiếu hoàn tiền đã phê duyệt sẽ xuất hiện bất biến tại sổ cái này.' : 'Approved refunds will appear permanently in this immutable ledger.'}
+                    />
+                  </td>
+                </tr>
+              ) : (
+              pagedHistory.map((r) => {
                 const m = memberMap.get(r.memberId);
                 const inv = invoiceMap.get(r.invoiceId);
                 const app = approvalMap.get(r.approvalId);
                 return (
                   <tr key={r.id}>
                     <td className="py-3 px-4 font-mono-tabular font-bold">{r.id}</td>
-                    <td className="py-3 px-4 font-mono-tabular text-[#686D76]">
+                    <td className="py-3 px-4 font-mono-tabular text-[#565B64]">
                       {formatDisplayDateTime(r.createdAt, locale)}
                     </td>
                     <td className="py-3 px-4">
                       <p className="font-semibold text-[#17181C]">{m?.fullName ?? r.memberId}</p>
-                      <p className="font-mono-tabular text-[11px] text-[#686D76]">{inv?.invoiceNumber}</p>
+                      <p className="font-mono-tabular text-[11px] text-[#565B64]">{inv?.invoiceNumber}</p>
                     </td>
                     <td className="py-3 px-4 font-mono-tabular font-extrabold text-[#B42318]">
                       -{formatVnd(r.amountVnd, locale)}
@@ -790,7 +827,8 @@ export const RefundManagementPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </Surface>
@@ -891,7 +929,7 @@ export const ReportsExportPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-            {locale === 'vi' ? 'Báo cáo Vận hành & Tài chính Tổng hợp (DEMO-18)' : 'Live Operational & Financial Reports'}
+            {locale === 'vi' ? 'Báo cáo Vận hành & Tài chính Tổng hợp' : 'Live Operational & Financial Reports'}
           </h1>
           <p className="text-xs text-[#686D76]">
             {locale === 'vi'
@@ -1041,15 +1079,25 @@ export const ManagementAuditPage: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E9EAEE]">
-            {paged.map((a) => (
+            {paged.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="p-6">
+                  <EmptyState
+                    title={locale === 'vi' ? 'Không có bản ghi nhật ký kiểm toán phù hợp' : 'No matching audit log entries'}
+                  />
+                </td>
+              </tr>
+            ) : (
+            paged.map((a) => (
               <tr key={a.id} className="hover:bg-[#F7F8FA]">
                 <td className="py-2.5 px-4 font-mono-tabular">{formatDisplayDateTime(a.timestamp, locale)}</td>
                 <td className="py-2.5 px-4 font-mono-tabular">{a.actorId} ({a.actorRole})</td>
                 <td className="py-2.5 px-4 font-mono-tabular font-bold">{a.action}</td>
                 <td className="py-2.5 px-4 font-mono-tabular">{a.entityType} · {a.entityId}</td>
-                <td className="py-2.5 px-4 text-[#686D76]">{a.reason ?? `${a.previousState ?? ''} → ${a.newState ?? ''}`}</td>
+                <td className="py-2.5 px-4 text-[#565B64]">{a.reason ?? `${a.previousState ?? ''} → ${a.newState ?? ''}`}</td>
               </tr>
-            ))}
+            ))
+            )}
           </tbody>
         </table>
       </Surface>

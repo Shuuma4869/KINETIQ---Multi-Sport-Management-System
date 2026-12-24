@@ -42,6 +42,9 @@ export const CommercialPhotoHero: React.FC<{
         alt={locale === 'vi' ? entry.altVi : entry.altEn}
         loading="eager"
         decoding="async"
+        onError={(e) => {
+          e.currentTarget.style.display = 'none';
+        }}
         className="absolute inset-0 w-full h-full object-cover object-center"
       />
       <div
@@ -142,6 +145,9 @@ export const EditorialSplitHero: React.FC<{
             alt={locale === 'vi' ? entry.altVi : entry.altEn}
             loading="eager"
             decoding="async"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
             className="w-full h-full object-cover object-center"
           />
         </div>
