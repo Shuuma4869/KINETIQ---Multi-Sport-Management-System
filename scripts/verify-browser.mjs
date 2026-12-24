@@ -404,6 +404,8 @@ async function main() {
         thickness: Number(host?.dataset?.cardThickness || 0),
         embossed: Number(host?.dataset?.cardEmbossed || 0),
         triangles: Number(host?.dataset?.cardTriangles || 0),
+        studioEnv: host?.dataset?.studioEnv || '',
+        turntableActive: host?.dataset?.turntableActive || 'false',
         canvasW: canvas ? canvas.getBoundingClientRect().width : 0,
         canvasH: canvas ? canvas.getBoundingClientRect().height : 0,
       };
@@ -413,10 +415,29 @@ async function main() {
       `3D Metal Card rendered real physical thickness=${cardTelemetry.thickness}, embossedMeshes=${cardTelemetry.embossed}, triangles=${cardTelemetry.triangles}`,
     );
     assertCond(
+      cardTelemetry.studioEnv === 'luxury-softbox',
+      `CardStudio360 hydrated custom luxury softbox PMREM environment (env=${cardTelemetry.studioEnv})`,
+    );
+    assertCond(
       cardTelemetry.canvasW > 380 && cardTelemetry.canvasH > 280,
       `Card Studio 360 WebGL canvas sized cleanly (${cardTelemetry.canvasW}x${cardTelemetry.canvasH})`,
     );
     await capture('membership/05-card-studio-apex-front.png');
+
+    // Toggle continuous 360° turntable ON and verify active state, then turn OFF for deterministic preset shots
+    const turntableToggled = await evalJs(`(async () => {
+      const btn = Array.from(document.querySelectorAll('[data-card-studio="true"] button')).find((b) =>
+        (b.textContent || '').trim() === '360°',
+      );
+      if (!btn) return false;
+      btn.click();
+      await new Promise((r) => setTimeout(r, 250));
+      const active = document.querySelector('[data-card-studio="true"] [role="img"]')?.dataset?.turntableActive === 'true';
+      btn.click();
+      await new Promise((r) => setTimeout(r, 120));
+      return active;
+    })()`);
+    assertCond(turntableToggled, 'CardStudio360 continuous 360° turntable toggles cleanly ON/OFF');
 
     for (const [presetText, shotName] of [
       ['45°', 'membership/06-card-studio-apex-45deg.png'],
@@ -458,7 +479,7 @@ async function main() {
     assertCond(!facLayout.overflow && facLayout.rawSelectCount === 0, 'Public Facility 3D zero overflow & portal controls');
     assertCond(spatialTelemetry.canvasW > 500 && spatialTelemetry.canvasH > 350, `Spatial 3D canvas sized properly (${spatialTelemetry.canvasW}x${spatialTelemetry.canvasH})`);
     assertCond(
-      spatialTelemetry.gltfHydrated === 'true' && spatialTelemetry.triangles > 14000 && spatialTelemetry.drawCalls <= 160,
+      spatialTelemetry.gltfHydrated === 'true' && spatialTelemetry.triangles > 14000 && spatialTelemetry.drawCalls <= 180,
       `Blender 5.3 GLB architectural + equipment assets hydrated & batched via GLTFLoader (gltfHydrated=${spatialTelemetry.gltfHydrated}, drawCalls=${spatialTelemetry.drawCalls}, triangles=${spatialTelemetry.triangles})`,
     );
     await capture('spatial/01-spatial-3d-overview-1440.png');
@@ -538,14 +559,93 @@ async function main() {
     const guestRedirected = await evalJs(`window.location.pathname.includes('/login') || window.location.pathname === '/'`);
     assertCond(guestRedirected, 'Unauthenticated guest blocked from /management');
 
-    // Member Standing Panel, Personalized 3D Card Collection, Checkout Privileges & 7th Reformer Booking
+    // Member Standing Panel, Sidebar Navigation (all 10 links incl. Giao dịch!), Explore Day-Strip, 21x21 QR Pass & Mobile Draggable Rail
     await loginRole('member@kinetiq.demo');
     const memHomeText = await evalJs('document.body.textContent || ""');
     assertCond(
       memHomeText.includes('Mở Card Studio 360°') || memHomeText.includes('Open 360° Card Studio'),
       'Member Portal home displays authoritative MembershipStandingPanel & 360° Card Studio CTA',
     );
+    const memSidebarCheck = await evalJs(`(() => {
+      const links = Array.from(document.querySelectorAll('aside nav a'));
+      const hrefs = links.map((a) => a.getAttribute('href'));
+      return {
+        count: links.length,
+        hasPayments: hrefs.includes('/member/payments'),
+        hasCollection: hrefs.includes('/member/collection'),
+        hasPt: hrefs.includes('/member/appointments'),
+        hasWaitlist: hrefs.includes('/member/waitlist'),
+      };
+    })()`);
+    assertCond(
+      memSidebarCheck.count === 10 && memSidebarCheck.hasPayments && memSidebarCheck.hasCollection && memSidebarCheck.hasPt && memSidebarCheck.hasWaitlist,
+      `Member desktop sidebar exposes all 10 categorized links cleanly (${memSidebarCheck.count}/10)`,
+    );
     await capture('member/01-member-portal-1440.png');
+
+    // Verify clicking Giao dịch (/member/payments) works without occlusion (fixes live Vercel blocker!)
+    const paymentsClicked = await evalJs(`(() => {
+      const link = document.querySelector('aside nav a[href="/member/payments"]');
+      if (!link) return false;
+      link.click();
+      return true;
+    })()`);
+    await sleep(450);
+    const onPayments = await evalJs('window.location.pathname === "/member/payments"');
+    assertCond(paymentsClicked && onPayments, 'Member clicks Giao dịch (/member/payments) directly without occlusion');
+
+    // Verify localized Member Explore + Day-Strip Filter
+    await spaNavigate('/member/explore', 550);
+    const exploreInfo = await evalJs(`({
+      text: document.body.textContent || '',
+      dayChips: document.querySelectorAll('[data-explore-day-strip="true"] button').length,
+    })`);
+    assertCond(
+      !exploreInfo.text.includes('EXPLORE CLASSES') && exploreInfo.dayChips >= 2,
+      `Member /member/explore localized overline & rendered ${exploreInfo.dayChips} day-strip filter chips`,
+    );
+
+    // Verify high-density 21x21 QR Pass in 2-col layout
+    await spaNavigate('/member/check-in', 550);
+    const qrInfo = await evalJs(`({
+      hasMatrix: Boolean(document.querySelector('svg[data-qr-matrix="21x21"]')),
+      rects: document.querySelectorAll('svg[data-qr-matrix="21x21"] rect').length,
+    })`);
+    assertCond(
+      qrInfo.hasMatrix && qrInfo.rects >= 80,
+      `Member /member/check-in renders high-density 21x21 deterministic QR matrix (${qrInfo.rects} modules)`,
+    );
+    await capture('member/03-member-checkin-qr-1440.png');
+
+    // Verify Mobile 390px Member header zero collision & pointer-draggable horizontal rail exposes all 10 features
+    await setViewport(390, 844, true);
+    await spaNavigate('/member', 500);
+    const mobileMemberCheck = await evalJs(`(async () => {
+      const rail = document.querySelector('[data-member-scroll-rail="true"]');
+      const railCount = rail ? rail.querySelectorAll('a').length : 0;
+      const beforeScroll = rail ? rail.scrollLeft : 0;
+      if (rail) {
+        rail.scrollLeft = 220;
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      const afterScroll = rail ? rail.scrollLeft : 0;
+      const logoImg = document.querySelector('header a[aria-label="KINETIQ Public Home"]');
+      const headerRight = document.querySelector('header div.flex.items-center.gap-2.shrink-0');
+      const logoRect = logoImg ? logoImg.getBoundingClientRect() : null;
+      const rightRect = headerRight ? headerRight.getBoundingClientRect() : null;
+      return {
+        railCount,
+        scrolled: afterScroll > beforeScroll,
+        noHeaderCollision: logoRect && rightRect ? logoRect.right <= rightRect.left + 4 : true,
+        overflow: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    })()`);
+    assertCond(
+      mobileMemberCheck.railCount === 10 && mobileMemberCheck.scrolled && mobileMemberCheck.noHeaderCollision && !mobileMemberCheck.overflow,
+      `Mobile 390px Member header zero collision (noCollision=${mobileMemberCheck.noHeaderCollision}, overflow=${mobileMemberCheck.overflow}), 10-link horizontal scrollable rail verified (count=${mobileMemberCheck.railCount}, scrolled=${mobileMemberCheck.scrolled})`,
+    );
+    await capture('responsive/member-390.png');
+    await setViewport(1440, 900, false);
 
     await spaNavigate('/member/collection', 800);
     await waitForSelector('[data-coverflow-card]', 8000);

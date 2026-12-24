@@ -5,7 +5,7 @@
 - **Repository:** `https://github.com/Shuuma4869/KINETIQ---Multi-Sport-Management-System`
 - **Branch:** `nguyen-trong-tuan/frontend-demo`
 - **Baseline Commit:** `4fde4f2c7bfe3c0cb536e9ebe21a5574399fc3d2`
-- **Delivery Status:** **`FRONTEND TECHNICAL ACCEPTANCE CANDIDATE — OWNER UAT PENDING`**
+- **Automated Verification (`npm run test:browser`):** **83/83 Chromium CDP assertions PASS**, `0` console/page/network errors, `139` batched draw calls / `84,916` textured Blender 5.3.0 triangles, `12/12` Vitest files (`111/111` tests PASS).
 
 ---
 
@@ -35,7 +35,18 @@ Phase 9 executed a complete forensic audit and end-to-end remediation across all
 
 ---
 
-## 2. Explicit Boundaries Preserved
+## 3. Post-Vercel Live Audit Remediation (2026-12-24)
+
+After Owner manual UAT on `https://kinetiqfit.vercel.app/`, live browser inspection uncovered that Vercel was still serving the older `main` branch (`2c7b311`) without SPA rewrites. Alongside adding [`vercel.json`](../../vercel.json) (SPA fallback + immutable asset caching), the following targeted upgrades were delivered and verified:
+
+1. **Header & Logo Containment (`src/index.css`, `src/shared/ui/KinetiqLogo.tsx`):** Raised `--glass-background` to `0.96` to eliminate sticky-header filter bleed on `/timetable` & `/facility`; clipped `KinetiqLogo` tightly with `object-cover` inside exact frame bounds (`0` mobile overlap).
+2. **Member Portal Overhaul (`src/app/layouts/MemberLayout.tsx`, `src/pages/member/MemberPages.tsx`):** Replaced the cramped double top bar with a collapsible left sidebar on desktop (`lg+`, all 10 categorized links + Member Identity badge + direct access to `Giao dịch` & `Hạng thẻ 3D`), a **pointer-draggable / touch-scrollable horizontal feature rail** + left/right chevrons + slide-over Drawer on tablet/mobile (`< 1024px`), localized `/member/explore` with a scrollable Day-Strip filter, removed duplicate `LiveClockBadge` on `/member`, upgraded `/member/check-in` to a balanced 2-column pass with a high-density **21×21 deterministic QR SVG** + Copy button, and added exploration CTAs on empty Booking/Waitlist states.
+3. **3D Luxury Metal Card Studio & Coverflow (`cardMaterialsAndShaders.ts`, `CardStudio360.tsx`, `MembershipCoverflow.tsx`):** Replaced flat `RoomEnvironment` with a custom **6-panel studio softbox PMREM environment** (including front fill so `0° FRONT`, `45°`, and `180° BACK` all catch liquid metallic reflections); sharpened `CORE` / `PRO` (aerospace slate-titanium) / `ELITE` / `APEX` (24K liquid gold) finish contrast; upgraded `CARD_SWEEP_FRAG` with view-angle-reactive anisotropic shimmer + Fresnel rim; added damped hover-parallax micro-tilt and a **continuous toggleable `360°` turntable** (auto-pauses on drag, hidden tab, or offscreen); added Coverflow pointer tilt, radial specular sheen, floor glow, and wheel scrubbing.
+4. **Blender 5.3.0 Packed PBR Textures & Backlit Arched Mirrors (`build_kinetiq_dollhouse.py`, `ThreeFacilityScene.tsx`):** Embedded 5 procedural UV-mapped PBR textures (European Oak planks, Sprung Oak dance floor, Speckled Gym Rubber, Honed Travertine stone, PT Turf lane) directly inside the exported `.glb` binaries (`kinetiq-architectural-shell.glb` = `1.07 MB`, total scene `84,916` triangles batched to `139` draw calls) plus 3 backlit arched Pilates studio mirrors and balanced interior point lighting.
+
+> **Vercel Production Branch Note:** Point Vercel Project Settings → Git → Production Branch to `nguyen-trong-tuan/frontend-demo` (and redeploy) so `https://kinetiqfit.vercel.app/` serves these commits and uses `vercel.json` SPA rewrites (preventing HTTP 404 on deep links like `/membership-collection`, `/member/collection`, `/facility`).
+
+## 4. Explicit Boundaries Preserved
 
 - **Frontend-only scope:** No Spring Boot backend, PostgreSQL, RabbitMQ/Kafka, live payment gateway, or production JWT/OAuth2 introduced.
 - **Owner UAT preserved:** `docs/UAT_CHECKLIST.md` remains 100% `NOT TESTED` awaiting Nguyễn Trọng Tuấn's direct verification.
