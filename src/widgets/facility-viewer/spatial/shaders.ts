@@ -34,22 +34,22 @@ void main() {
 
   // Honest flat-per-zone color interpolation (never faking spatial position heatmaps)
   float effectiveMix = mix(uPrevOverlayMix, uOverlayMix, clamp(uTransition, 0.0, 1.0));
-  vec3 prevTone = mix(uBaseColor, uPrevOverlayColor, clamp(uPrevOverlayMix, 0.0, 1.0));
-  vec3 nextTone = mix(uBaseColor, uOverlayColor, clamp(uOverlayMix, 0.0, 1.0));
-  vec3 metricTone = mix(prevTone, nextTone, clamp(uTransition, 0.0, 1.0));
+  vec3 metricTone = mix(uPrevOverlayColor, uOverlayColor, clamp(uTransition, 0.0, 1.0));
 
-  vec3 withGrid = mix(metricTone, metricTone * 0.88, gridLine);
+  vec3 withGrid = mix(metricTone, metricTone * 0.78, gridLine * 1.4);
 
   // Subtle perimeter fill-ratio frame bar along outer 4% border; Crimson alert tint if > 100%
   vec3 frameColor = uOverCapacity > 0.5
     ? vec3(0.76, 0.14, 0.10)
-    : mix(vec3(0.76, 0.79, 0.84), uOverlayColor * 0.72, clamp(uRatio * effectiveMix, 0.0, 1.0));
-  vec3 finalColor = mix(withGrid, frameColor, borderBand * (0.55 + 0.35 * uOverCapacity));
+    : mix(metricTone * 0.85, metricTone, clamp(uRatio, 0.25, 1.0));
+  vec3 finalColor = mix(withGrid, frameColor, borderBand * (0.65 + 0.30 * uOverCapacity));
 
-  // Preserve underlying PBR Oak/Rubber/Concrete textures (transparent in STANDARD mode, translucent tint in data overlays)
-  float surfaceAlpha = mix(0.08, 0.56, clamp(effectiveMix, 0.0, 1.0));
-  float finalAlpha = max(surfaceAlpha, borderBand * (0.42 + 0.45 * uOverCapacity));
+  // Preserve underlying PBR Oak/Rubber/Concrete textures (0% wash in STANDARD mode, clear translucent data layer when active)
+  float surfaceAlpha = mix(0.0, 0.36, clamp(effectiveMix, 0.0, 1.0));
+  float borderAlpha = effectiveMix > 0.05 ? (0.86 + 0.12 * uOverCapacity) : 0.0;
+  float finalAlpha = max(surfaceAlpha, borderBand * borderAlpha);
 
+  if (finalAlpha < 0.01) discard;
   gl_FragColor = vec4(finalColor, finalAlpha);
 }
 `;
@@ -121,6 +121,11 @@ export function createZoneOverlayShaderMaterial(baseHex: string): THREE.ShaderMa
     fragmentShader: ZONE_OVERLAY_FRAG,
     uniforms,
     transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
 }
 
@@ -134,7 +139,11 @@ export function createSelectionRimShaderMaterial(): THREE.ShaderMaterial {
       uTime: { value: 0 },
     },
     transparent: true,
+    depthTest: true,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
 }
 

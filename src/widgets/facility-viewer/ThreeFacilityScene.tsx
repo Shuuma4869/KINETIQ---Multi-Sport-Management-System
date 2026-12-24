@@ -12,6 +12,7 @@ import {
   cloneGlbTemplate,
   getGlbUrlForAssetId,
   loadFacilityGlbTemplate,
+  mergeGlbHierarchyByMaterial,
 } from './spatial/assets/gltfLoaderCache';
 import { buildArchitecturalFacility, BuiltFacilityResources } from './spatial/geometryBuilders';
 import {
@@ -21,6 +22,7 @@ import {
 
 interface ThreeFacilitySceneProps {
   selectedAreaId: string | null;
+  selectedAreaFlyNonce?: number;
   selectedEquipmentId: string | null;
   onSelectArea: (area: TrainingArea) => void;
   onSelectEquipment: (eq: EquipmentItem) => void;
@@ -53,6 +55,7 @@ function computeResponsiveFov(aspect: number): number {
 
 export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   selectedAreaId,
+  selectedAreaFlyNonce = 0,
   selectedEquipmentId,
   onSelectArea,
   onSelectEquipment,
@@ -68,7 +71,14 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   });
   const [dockOpen, setDockOpen] = useState(true);
   const [gltfActive, setGltfActive] = useState(false);
-  const [presetView, setPresetView] = useState<CameraPresetKey | null>('OVERVIEW');
+  const [manualPresetState, setManualPresetState] = useState<{
+    preset: CameraPresetKey | null;
+    flyNonce: number;
+  }>({ preset: 'OVERVIEW', flyNonce: 0 });
+  const presetView: CameraPresetKey | null =
+    selectedAreaFlyNonce > manualPresetState.flyNonce && selectedAreaId
+      ? areaIdToPreset(selectedAreaId)
+      : manualPresetState.preset;
   const [cameraCmd, setCameraCmd] = useState<{
     preset?: CameraPresetKey;
     eqId?: string;
@@ -95,6 +105,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   const canonicalRef = useRef(canonical);
   const onSelectAreaRef = useRef(onSelectArea);
   const onSelectEqRef = useRef(onSelectEquipment);
+  const flyNonceRef = useRef(selectedAreaFlyNonce);
 
   useEffect(() => {
     onSelectAreaRef.current = onSelectArea;
@@ -102,7 +113,8 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     areasRef.current = db.areas;
     equipmentRef.current = db.equipment;
     canonicalRef.current = canonical;
-  }, [onSelectArea, onSelectEquipment, db.areas, db.equipment, canonical]);
+    flyNonceRef.current = selectedAreaFlyNonce;
+  }, [onSelectArea, onSelectEquipment, db.areas, db.equipment, canonical, selectedAreaFlyNonce]);
 
   useEffect(() => {
     if (webglFailed) return;
@@ -140,25 +152,25 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.04;
+    renderer.toneMappingExposure = 0.94;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#E3E6ED');
+    scene.background = new THREE.Color('#E8E6E0');
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+    const envTarget = pmremGenerator.fromScene(roomEnv, 0.045);
     scene.environment = envTarget.texture;
     roomEnv.dispose();
 
     const camera = new THREE.PerspectiveCamera(
       computeResponsiveFov(width / Math.max(1, height)),
       width / Math.max(1, height),
-      0.1,
+      0.15,
       220,
     );
     const overview = canonicalRef.current.cameraAnchors.OVERVIEW;
@@ -167,38 +179,45 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.085;
-    controls.maxPolarAngle = Math.PI / 2.06;
-    controls.minDistance = 4.2;
-    controls.maxDistance = 44;
+    controls.maxPolarAngle = Math.PI / 2.12;
+    controls.minPolarAngle = 0.14;
+    controls.minDistance = 4.6;
+    controls.maxDistance = 48;
     controls.target.set(...overview.target);
+    const clampControlsTarget = () => {
+      controls.target.x = Math.max(-15, Math.min(13, controls.target.x));
+      controls.target.y = Math.max(0.0, Math.min(3.5, controls.target.y));
+      controls.target.z = Math.max(-14, Math.min(14, controls.target.z));
+    };
+    controls.addEventListener('change', clampControlsTarget);
     controls.update();
 
-    // Multi-point studio architectural lighting + warm interior accents
-    const hemi = new THREE.HemisphereLight('#FFFFFF', '#C6CCD8', 0.95);
+    // Balanced warm daylight architectural lighting (preserves oak, travertine & dark rubber contrast)
+    const hemi = new THREE.HemisphereLight('#FFFDF8', '#9FA6B5', 0.68);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#FFF5E2', 1.5);
+    const sun = new THREE.DirectionalLight('#FFF5E0', 1.25);
     sun.position.set(16, 26, 15);
     if (!isSoftwareGl) {
       sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.mapSize.set(2048, 2048);
       sun.shadow.camera.left = -20;
       sun.shadow.camera.right = 18;
       sun.shadow.camera.top = 18;
       sun.shadow.camera.bottom = -18;
-      sun.shadow.bias = -0.0005;
+      sun.shadow.bias = -0.0003;
     }
     scene.add(sun);
 
-    const rimFill = new THREE.DirectionalLight('#DCE6FA', 0.48);
+    const rimFill = new THREE.DirectionalLight('#D2E0F7', 0.38);
     rimFill.position.set(-18, 12, -16);
     scene.add(rimFill);
 
-    const receptionWarmLight = new THREE.PointLight('#FFE7B8', 2.4, 11);
+    const receptionWarmLight = new THREE.PointLight('#FFE7B8', 1.8, 11);
     receptionWarmLight.position.set(-6.5, 2.5, -9.8);
     scene.add(receptionWarmLight);
 
-    const pilatesWarmLight = new THREE.PointLight('#FFF0D4', 2.0, 12);
+    const pilatesWarmLight = new THREE.PointLight('#FFECD0', 1.45, 11);
     pilatesWarmLight.position.set(4.0, 2.7, 3.0);
     scene.add(pilatesWarmLight);
 
@@ -364,7 +383,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
           const area = hit.userData.area as TrainingArea;
           onSelectAreaRef.current(area);
           const nextPreset = areaIdToPreset(area.id);
-          setPresetView(nextPreset);
+          setManualPresetState({ preset: nextPreset, flyNonce: flyNonceRef.current });
           camCtrl.flyTo(nextPreset);
         }
       }
@@ -390,6 +409,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     // Async Blender 5.3 GLB runtime hydration (GLTFLoader with graceful procedural fallback)
     let isDisposed = false;
     const mountedGlbRoots: THREE.Object3D[] = [];
+    const glbOwnedGeos: THREE.BufferGeometry[] = [];
     const shellAssetId = 'kinetiq-architectural-shell';
     const eqAssetIds = Array.from(new Set(canonicalRef.current.equipment.map((n) => n.assetId)));
 
@@ -411,14 +431,25 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       scene.add(glbShell);
       mountedGlbRoots.push(glbShell);
 
+      // Assemble all 28 positioned Blender equipment models and batch by PBR material into ~12 draw calls
+      const stagingEqGroup = new THREE.Group();
+      stagingEqGroup.name = 'GlbEquipmentStaging';
       canonicalRef.current.equipment.forEach((node) => {
-        const eqGroup = built.eqMeshes.get(node.equipmentId);
         const tpl = eqTplMap.get(node.assetId);
-        if (!eqGroup || !tpl) return;
-        const eqClone = cloneGlbTemplate(tpl, isSoftwareGl);
-        eqGroup.add(eqClone);
-        mountedGlbRoots.push(eqClone);
+        if (!tpl) return;
+        const placed = cloneGlbTemplate(tpl, isSoftwareGl);
+        placed.position.set(node.x, 0.08, node.z);
+        placed.rotation.y = node.rotY;
+        stagingEqGroup.add(placed);
       });
+      const batchedEquipment = mergeGlbHierarchyByMaterial(stagingEqGroup, isSoftwareGl);
+      batchedEquipment.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          glbOwnedGeos.push((obj as THREE.Mesh).geometry);
+        }
+      });
+      scene.add(batchedEquipment);
+      mountedGlbRoots.push(batchedEquipment);
 
       built.fallbackStaticGroup.visible = false;
       container.dataset.gltfHydrated = 'true';
@@ -434,6 +465,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       intObs?.disconnect();
       resizeObs.disconnect();
+      controls.removeEventListener('change', clampControlsTarget);
       controls.removeEventListener('change', requestRender);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -441,6 +473,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       mountedGlbRoots.forEach((rootObj) => {
         rootObj.parent?.remove(rootObj);
       });
+      glbOwnedGeos.forEach((g) => g.dispose());
       camCtrl.dispose();
       camControllerRef.current = null;
       resourcesRef.current = null;
@@ -510,13 +543,31 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     });
 
     shaderActiveRef.current = hasActiveRim || hasMaintHazard;
+    if (containerRef.current) {
+      containerRef.current.dataset.overlayMode = overlayMode;
+      containerRef.current.dataset.overlayActive = overlayMode !== 'STANDARD' ? 'true' : 'false';
+      containerRef.current.dataset.selectedArea = selectedAreaId ?? '';
+    }
     requestRenderRef.current.triggerOverlayTransition?.();
     requestRenderRef.current.kickShader?.();
   }, [db, overlayMode, selectedAreaId, selectedEquipmentId]);
 
+  // Synchronize imperative Three.js camera flight when user clicks a zone pill in top toolbar
+  useEffect(() => {
+    if (!selectedAreaFlyNonce || !selectedAreaId) return;
+    const preset = areaIdToPreset(selectedAreaId);
+    if (containerRef.current) {
+      containerRef.current.dataset.activePreset = preset;
+    }
+    camControllerRef.current?.flyTo(preset);
+  }, [selectedAreaFlyNonce, selectedAreaId]);
+
   useEffect(() => {
     if (!cameraCmd) return;
     if (cameraCmd.preset) {
+      if (containerRef.current) {
+        containerRef.current.dataset.activePreset = cameraCmd.preset;
+      }
       camControllerRef.current?.flyTo(cameraCmd.preset);
     } else if (cameraCmd.eqId && resourcesRef.current) {
       const eqRoot = resourcesRef.current.eqMeshes.get(cameraCmd.eqId);
@@ -528,13 +579,19 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   }, [cameraCmd]);
 
   const applyCameraPreset = (preset: CameraPresetKey) => {
-    setPresetView(preset);
+    setManualPresetState({ preset, flyNonce: selectedAreaFlyNonce });
     setCameraCmd((prev) => ({ preset, nonce: (prev?.nonce ?? 0) + 1 }));
+    // Bidirectional sync: clicking a zone camera preset also updates Inspector & top toolbar selection!
+    const anchor = canonical.cameraAnchors[preset];
+    if (anchor?.areaId && anchor.areaId !== selectedAreaId) {
+      const matchedArea = db.areas.find((a) => a.id === anchor.areaId);
+      if (matchedArea) onSelectArea(matchedArea);
+    }
   };
 
   const focusSelectedEquipment = () => {
     if (!selectedEquipmentId) return;
-    setPresetView(null);
+    setManualPresetState({ preset: null, flyNonce: selectedAreaFlyNonce });
     setCameraCmd((prev) => ({ eqId: selectedEquipmentId, nonce: (prev?.nonce ?? 0) + 1 }));
   };
 
@@ -584,7 +641,9 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       {/* Minimal Corner Telemetry Pill */}
       <div className="hidden sm:block absolute top-3.5 left-3.5 bg-[#17181C]/90 backdrop-blur-sm text-white px-3.5 py-2 rounded-[10px] border border-[#25272C] pointer-events-none">
         <p className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#FFD43B]">
-          {gltfActive ? 'KINETIQ STUDIO 3D · 850 M² ARCHITECTURAL VIEW' : 'KINETIQ STUDIO 3D · 850 M²'}
+          {gltfActive
+            ? `KINETIQ STUDIO 3D · ${db.areas.reduce((sum, a) => sum + a.areaSqm, 0)} M² ARCHITECTURAL VIEW`
+            : `KINETIQ STUDIO 3D · ${db.areas.reduce((sum, a) => sum + a.areaSqm, 0)} M²`}
         </p>
         <p className="text-xs text-[#E4E6EB] mt-0.5">
           {locale === 'vi'
@@ -598,6 +657,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-[#17181C]/94 backdrop-blur-sm border border-[#25272C] rounded-[12px] p-1.5 text-white shadow-lg">
           <button
             type="button"
+            aria-expanded={dockOpen}
             onClick={() => setDockOpen((v) => !v)}
             aria-label={locale === 'vi' ? 'Góc nhìn Camera 3D' : 'Toggle 3D Camera Presets'}
             className="h-8 px-2.5 rounded-[8px] text-xs font-semibold inline-flex items-center gap-1.5 bg-[#25272C] hover:bg-[#31343B] cursor-pointer"
@@ -614,6 +674,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => applyCameraPreset(key)}
                   className={`h-8 px-2.5 rounded-[8px] text-xs font-medium cursor-pointer transition-colors ${
                     active ? 'bg-[#FFD43B] text-[#17181C] font-semibold' : 'hover:bg-[#25272C] text-[#E4E6EB]'

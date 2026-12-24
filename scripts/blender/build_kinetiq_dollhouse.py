@@ -86,33 +86,34 @@ def make_pbr_mat(
 
 def build_material_bank():
     return {
-        "concrete_floor": make_pbr_mat("KinetiqFloorConcrete", parse_hex_rgba("#EDEEF1"), roughness=0.72, metallic=0.02),
-        "podium_edge": make_pbr_mat("KinetiqPodiumPlinth", parse_hex_rgba("#C8CCD4"), roughness=0.58, metallic=0.04),
-        "oak": make_pbr_mat("KinetiqEuropeanOak", parse_hex_rgba("#C9A276"), roughness=0.50, metallic=0.0),
-        "walnut": make_pbr_mat("KinetiqDarkWalnut", parse_hex_rgba("#6E4F34"), roughness=0.52, metallic=0.0),
-        "sprung_oak": make_pbr_mat("KinetiqSprungOak", parse_hex_rgba("#D6B588"), roughness=0.42, metallic=0.0),
-        "rubber": make_pbr_mat("KinetiqRubberGym", parse_hex_rgba("#30333B"), roughness=0.78, metallic=0.02),
-        "turf": make_pbr_mat("KinetiqTurfSlate", parse_hex_rgba("#2B3138"), roughness=0.88, metallic=0.0),
-        "wall_plaster": make_pbr_mat("KinetiqArchitecturalWall", parse_hex_rgba("#F5F6F8"), roughness=0.68, metallic=0.0),
-        "anodized": make_pbr_mat("KinetiqAnodizedFrame", parse_hex_rgba("#25272C"), roughness=0.38, metallic=0.78),
-        "graphite": make_pbr_mat("KinetiqGraphiteSteel", parse_hex_rgba("#20232A"), roughness=0.44, metallic=0.68),
-        "chrome": make_pbr_mat("KinetiqBrushedChrome", parse_hex_rgba("#DCE0E6"), roughness=0.20, metallic=0.92),
+        "concrete_floor": make_pbr_mat("KinetiqFloorConcrete", parse_hex_rgba("#DCD9D0"), roughness=0.74, metallic=0.02),
+        "podium_edge": make_pbr_mat("KinetiqPodiumPlinth", parse_hex_rgba("#383C46"), roughness=0.48, metallic=0.14),
+        "oak": make_pbr_mat("KinetiqEuropeanOak", parse_hex_rgba("#B88B5D"), roughness=0.52, metallic=0.0),
+        "walnut": make_pbr_mat("KinetiqDarkWalnut", parse_hex_rgba("#5C4028"), roughness=0.50, metallic=0.0),
+        "sprung_oak": make_pbr_mat("KinetiqSprungOak", parse_hex_rgba("#C59D6D"), roughness=0.44, metallic=0.0),
+        "rubber": make_pbr_mat("KinetiqRubberGym", parse_hex_rgba("#272A32"), roughness=0.82, metallic=0.02),
+        "turf": make_pbr_mat("KinetiqTurfSlate", parse_hex_rgba("#222830"), roughness=0.90, metallic=0.0),
+        "wall_plaster": make_pbr_mat("KinetiqArchitecturalWall", parse_hex_rgba("#EAE7DF"), roughness=0.72, metallic=0.0),
+        "anodized": make_pbr_mat("KinetiqAnodizedFrame", parse_hex_rgba("#202228"), roughness=0.36, metallic=0.80),
+        "brass_trim": make_pbr_mat("KinetiqBrassTrim", parse_hex_rgba("#C6A15B"), roughness=0.28, metallic=0.88),
+        "graphite": make_pbr_mat("KinetiqGraphiteSteel", parse_hex_rgba("#1C1F26"), roughness=0.44, metallic=0.68),
+        "chrome": make_pbr_mat("KinetiqBrushedChrome", parse_hex_rgba("#D8DCE4"), roughness=0.19, metallic=0.93),
         "solar": make_pbr_mat("KinetiqSolarAccent", parse_hex_rgba("#FFD43B"), roughness=0.28, metallic=0.72),
         "crimson": make_pbr_mat("KinetiqCrimsonPlate", parse_hex_rgba("#B42318"), roughness=0.40, metallic=0.18),
-        "sand_leather": make_pbr_mat("KinetiqSandLeather", parse_hex_rgba("#ECE6DC"), roughness=0.58, metallic=0.0),
-        "carbon_leather": make_pbr_mat("KinetiqCarbonLeather", parse_hex_rgba("#1E2026"), roughness=0.55, metallic=0.04),
-        "linen_mat": make_pbr_mat("KinetiqWovenYoga", parse_hex_rgba("#E3DCCE"), roughness=0.84, metallic=0.0),
-        "cork": make_pbr_mat("KinetiqCork", parse_hex_rgba("#B88E60"), roughness=0.86, metallic=0.0),
-        "glass": make_pbr_mat("KinetiqStudioGlass", (0.76, 0.85, 0.94, 1.0), roughness=0.08, metallic=0.05, transmission=0.72, alpha=0.30),
+        "sand_leather": make_pbr_mat("KinetiqSandLeather", parse_hex_rgba("#E4DCCB"), roughness=0.58, metallic=0.0),
+        "carbon_leather": make_pbr_mat("KinetiqCarbonLeather", parse_hex_rgba("#1A1C22"), roughness=0.55, metallic=0.04),
+        "linen_mat": make_pbr_mat("KinetiqWovenYoga", parse_hex_rgba("#DDD5C4"), roughness=0.84, metallic=0.0),
+        "cork": make_pbr_mat("KinetiqCork", parse_hex_rgba("#B08354"), roughness=0.86, metallic=0.0),
+        "glass": make_pbr_mat("KinetiqStudioGlass", (0.74, 0.84, 0.93, 1.0), roughness=0.08, metallic=0.05, transmission=0.72, alpha=0.28),
         "mirror": make_pbr_mat("KinetiqMirrorWall", (0.86, 0.89, 0.93, 1.0), roughness=0.04, metallic=0.96),
-        "limestone": make_pbr_mat("KinetiqLimestone", parse_hex_rgba("#F2F0EB"), roughness=0.45, metallic=0.02),
-        "foliage": make_pbr_mat("KinetiqBotanical", parse_hex_rgba("#3D5B47"), roughness=0.66, metallic=0.0),
+        "limestone": make_pbr_mat("KinetiqLimestone", parse_hex_rgba("#ECE7DC"), roughness=0.46, metallic=0.02),
+        "foliage": make_pbr_mat("KinetiqBotanical", parse_hex_rgba("#385842"), roughness=0.66, metallic=0.0),
         "warm_led": make_pbr_mat(
             "KinetiqWarmCoveLED",
-            parse_hex_rgba("#FFF5DA"),
+            parse_hex_rgba("#FFF3D1"),
             roughness=0.2,
-            emission_rgba=(1.0, 0.88, 0.62, 1.0),
-            emission_strength=3.2,
+            emission_rgba=(1.0, 0.86, 0.58, 1.0),
+            emission_strength=3.0,
         ),
         "gate_led": make_pbr_mat(
             "KinetiqGateGreenLED",
@@ -359,7 +360,7 @@ def build_architectural_shell(canonical, mats):
     root = bpy.data.objects.new("KinetiqArchitecturalShell", None)
     bpy.context.collection.objects.link(root)
 
-    # Outer architectural plinth & floor slab
+    # Outer architectural plinth & dark diorama skirt
     add_box(
         "OuterSlab",
         bounds["width"],
@@ -374,14 +375,26 @@ def build_architectural_shell(canonical, mats):
     )
     add_box(
         "OuterPlinthTrim",
-        bounds["width"] + 0.18,
-        0.04,
-        bounds["depth"] + 0.18,
+        bounds["width"] + 0.32,
+        0.14,
+        bounds["depth"] + 0.32,
         bounds["centerX"],
-        -0.01,
+        -0.06,
         bounds["centerZ"],
         mats["podium_edge"],
-        bevel=0.008,
+        bevel=0.012,
+        parent=root,
+    )
+    add_box(
+        "OuterPlinthBrassBelt",
+        bounds["width"] + 0.24,
+        0.022,
+        bounds["depth"] + 0.24,
+        bounds["centerX"],
+        0.015,
+        bounds["centerZ"],
+        mats["brass_trim"],
+        bevel=0.004,
         parent=root,
     )
 
@@ -396,14 +409,27 @@ def build_architectural_shell(canonical, mats):
         zmat = zone_mat_map.get(z["floorMaterial"], mats["concrete_floor"])
         add_box(
             f"Floor_{z['areaId']}",
-            z["width"] - 0.08,
+            z["width"] - 0.10,
             0.018,
-            z["depth"] - 0.08,
+            z["depth"] - 0.10,
             z["centerX"],
             0.072,
             z["centerZ"],
             zmat,
             bevel=0.004,
+            parent=root,
+        )
+        # Subtle brass perimeter reveal border framing every training zone
+        add_box(
+            f"Border_{z['areaId']}",
+            z["width"] - 0.04,
+            0.012,
+            z["depth"] - 0.04,
+            z["centerX"],
+            0.068,
+            z["centerZ"],
+            mats["brass_trim"],
+            bevel=0.002,
             parent=root,
         )
 
@@ -628,9 +654,10 @@ def run_pipeline(canonical_path, out_dir, render_dir=None):
 
         anchors = canonical["cameraAnchors"]
         cam_specs = [
-            ("01-blender-dollhouse-overview.png", anchors["OVERVIEW"]["position"], anchors["OVERVIEW"]["target"], 42),
-            ("02-blender-pilates-studio.png", anchors["PILATES"]["position"], anchors["PILATES"]["target"], 45),
-            ("03-blender-reformer-closeup.png", (4.5, 1.9, 3.8), (2.2, 0.45, 2.2), 55),
+            ("01-blender-dollhouse-overview.png", anchors["OVERVIEW"]["position"], anchors["OVERVIEW"]["target"], 40),
+            ("02-blender-pilates-studio.png", anchors["PILATES"]["position"], anchors["PILATES"]["target"], 42),
+            ("03-blender-gym-zone.png", anchors["GYM"]["position"], anchors["GYM"]["target"], 42),
+            ("04-blender-reformer-closeup.png", (4.5, 1.85, 3.8), (2.2, 0.45, 2.2), 54),
         ]
         for fname, pos, tgt, lens in cam_specs:
             cam = add_studio_camera(f"Cam_{fname}", pos, tgt, lens=lens)

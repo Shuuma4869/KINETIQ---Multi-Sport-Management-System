@@ -342,13 +342,25 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                 ? '#FFF7D6'
                 : '#FFFFFF';
 
+            const isReserved = eqNode.allocationStatus === 'RESERVED';
+            const statusTextVi = isMaint
+              ? 'Đang bảo trì'
+              : isReserved
+                ? 'Đã đặt chỗ'
+                : 'Sẵn sàng';
+            const statusTextEn = isMaint
+              ? 'Under Maintenance'
+              : isReserved
+                ? 'Reserved'
+                : 'Available';
+
             return (
               <g
                 key={eqNode.equipmentId}
                 transform={`translate(${p.u}, ${p.v}) rotate(${rotDeg})`}
                 role="button"
                 tabIndex={0}
-                aria-label={`${eq.code} — ${locale === 'vi' ? eq.nameVi : eq.nameEn}`}
+                aria-label={`${eq.code} — ${locale === 'vi' ? eq.nameVi : eq.nameEn} (${locale === 'vi' ? statusTextVi : statusTextEn})`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectEquipment(eq);
@@ -444,7 +456,43 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                 </text>
 
                 {isMaint && (
-                  <circle cx={wPx / 2 - 2} cy={-dPx / 2 + 2} r="4" fill="#B42318" stroke="#FFFFFF" strokeWidth="1" />
+                  <g>
+                    <circle cx={wPx / 2 - 2} cy={-dPx / 2 + 2} r="5.5" fill="#B42318" stroke="#FFFFFF" strokeWidth="1" />
+                    <text
+                      x={wPx / 2 - 2}
+                      y={-dPx / 2 + 4.5}
+                      textAnchor="middle"
+                      fontSize="7"
+                      fontWeight="800"
+                      fill="#FFFFFF"
+                    >
+                      !
+                    </text>
+                  </g>
+                )}
+                {!isMaint && isReserved && (
+                  <g>
+                    <rect
+                      x={wPx / 2 - 7}
+                      y={-dPx / 2 - 3}
+                      width="10"
+                      height="10"
+                      rx="2"
+                      fill="#17181C"
+                      stroke="#FFD43B"
+                      strokeWidth="0.9"
+                    />
+                    <text
+                      x={wPx / 2 - 2}
+                      y={-dPx / 2 + 4.5}
+                      textAnchor="middle"
+                      fontSize="6.5"
+                      fontWeight="800"
+                      fill="#FFD43B"
+                    >
+                      R
+                    </text>
+                  </g>
                 )}
               </g>
             );

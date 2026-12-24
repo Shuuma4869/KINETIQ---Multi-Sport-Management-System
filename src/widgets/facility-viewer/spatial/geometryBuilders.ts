@@ -102,7 +102,7 @@ class StaticMaterialBatcher {
     bucket.geos.push(nonIdx);
   }
 
-  public flushToScene(scene: THREE.Scene, trackedGeos: THREE.BufferGeometry[]) {
+  public flushToScene(target: THREE.Object3D, trackedGeos: THREE.BufferGeometry[]) {
     this.buckets.forEach(({ geos, castShadow, receiveShadow }, mat) => {
       if (geos.length === 0) return;
       const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
@@ -114,7 +114,7 @@ class StaticMaterialBatcher {
       const mesh = new THREE.Mesh(merged, mat);
       mesh.castShadow = castShadow;
       mesh.receiveShadow = receiveShadow;
-      scene.add(mesh);
+      target.add(mesh);
     });
     this.buckets.clear();
   }
@@ -373,6 +373,21 @@ export function buildArchitecturalFacility(
 
   // 3. Training Zones (Textured PBR Pad + GLSL Operational Layer + Selection Rim Layer)
   const areaById = new Map(areas.map((a) => [a.id, a]));
+  const fallbackStaticGroup = new THREE.Group();
+  fallbackStaticGroup.name = 'ProceduralFallbackBatch';
+
+  // Persistent GLSL overlay & selection-rim group (NEVER hidden when Blender GLB shell hydrates!)
+  const overlayLayerGroup = new THREE.Group();
+  overlayLayerGroup.name = 'SpatialDataOverlayLayer';
+
+  const zoneColliderMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    }),
+  );
+
   canonical.zones.forEach((zone) => {
     const domainArea = areaById.get(zone.areaId);
     if (!domainArea) return;
@@ -384,14 +399,23 @@ export function buildArchitecturalFacility(
           ? mb.speckledRubber
           : mb.plinthConcrete;
 
+    // Procedural visual floor pad belongs to fallbackStaticGroup (avoids z-fighting GLB floors once hydrated)
     const padGeo = trackGeo(new THREE.BoxGeometry(zone.width, 0.08, zone.depth));
     const pad = new THREE.Mesh(padGeo, padMat);
     pad.position.set(zone.centerX, 0.04, zone.centerZ);
     pad.receiveShadow = true;
-    pad.userData = { kind: 'AREA', area: domainArea };
-    scene.add(pad);
-    interactiveMeshes.push(pad);
+    fallbackStaticGroup.add(pad);
 
+    // Persistent invisible raycast collider stays active regardless of GLB hydration
+    const colliderGeo = trackGeo(new THREE.PlaneGeometry(zone.width, zone.depth));
+    colliderGeo.rotateX(-Math.PI / 2);
+    const zoneCollider = new THREE.Mesh(colliderGeo, zoneColliderMat);
+    zoneCollider.position.set(zone.centerX, 0.084, zone.centerZ);
+    zoneCollider.userData = { kind: 'AREA', area: domainArea };
+    scene.add(zoneCollider);
+    interactiveMeshes.push(zoneCollider);
+
+    // Persistent GLSL floor data overlay (above GLB floor y=0.081, depth-tested against 3D equipment/walls)
     const overlayGeo = trackGeo(new THREE.PlaneGeometry(zone.width - 0.14, zone.depth - 0.14));
     overlayGeo.rotateX(-Math.PI / 2);
     const surfaceShader = createZoneOverlayShaderMaterial(zone.baseColorHex);
@@ -399,8 +423,10 @@ export function buildArchitecturalFacility(
     areaSurfaceMats.set(zone.areaId, surfaceShader);
 
     const overlayMesh = new THREE.Mesh(overlayGeo, surfaceShader);
-    overlayMesh.position.set(zone.centerX, 0.086, zone.centerZ);
-    scene.add(overlayMesh);
+    overlayMesh.position.set(zone.centerX, 0.091, zone.centerZ);
+    overlayMesh.renderOrder = 10;
+    overlayMesh.userData = { isSpatialOverlay: true, areaId: zone.areaId };
+    overlayLayerGroup.add(overlayMesh);
 
     const rimGeo = trackGeo(new THREE.PlaneGeometry(zone.width + 0.08, zone.depth + 0.08));
     rimGeo.rotateX(-Math.PI / 2);
@@ -409,9 +435,12 @@ export function buildArchitecturalFacility(
     areaRimMats.set(zone.areaId, rimShader);
 
     const rimMesh = new THREE.Mesh(rimGeo, rimShader);
-    rimMesh.position.set(zone.centerX, 0.096, zone.centerZ);
-    scene.add(rimMesh);
+    rimMesh.position.set(zone.centerX, 0.102, zone.centerZ);
+    rimMesh.renderOrder = 11;
+    rimMesh.userData = { isSpatialRim: true, areaId: zone.areaId };
+    overlayLayerGroup.add(rimMesh);
   });
+  scene.add(overlayLayerGroup);
 
   // 4. Non-Bookable Architectural Fixtures & Studio Interiors
   const plaqueTex = createBrandPlaqueTexture();
@@ -444,11 +473,11 @@ export function buildArchitecturalFacility(
         if (Math.abs(sx) < 1.38) continue;
         addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.075, fx.height - 0.2, 0.06)), mb.europeanOak, sx, fx.height / 2, -fx.depth / 2 - 0.03, 0, 0, 0, false);
       }
-      // Illuminated brand plaque (unmerged 1 mesh)
+      // Illuminated brand plaque belongs to procedural fallback group
       const plaque = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.55, 0.66)), plaqueMat);
       plaque.position.set(fx.x, 1.48, fx.z - fx.depth / 2 - 0.025);
       plaque.rotation.y = Math.PI;
-      scene.add(plaque);
+      fallbackStaticGroup.add(plaque);
     } else if (fx.kind === 'QR_TURNSTILE') {
       addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.18, 0.94, 1.12)), mb.brushedChrome, 0, 0.47, 0);
       addLocalPart(fm, tempGeo(new THREE.BoxGeometry(0.2, 0.05, 1.14)), mb.graphiteSteel, 0, 0.96, 0, 0, 0, 0, false);
@@ -759,18 +788,9 @@ export function buildArchitecturalFacility(
 
   canonical.equipment.forEach(buildEquipmentModel);
 
-  // Flush all batched architectural, fixture, contact-shadow & static equipment parts cleanly into fallbackStaticGroup
-  const fallbackStaticGroup = new THREE.Group();
-  fallbackStaticGroup.name = 'ProceduralFallbackBatch';
-  batcher.flushToScene(scene, geometries);
-  // Reparent batched procedural visual meshes into fallbackStaticGroup so GLTFLoader swap is O(1) without touching Layer-1/Layer-2 nodes
-  scene.children
-    .filter((obj) => (obj as THREE.Mesh).isMesh && !obj.userData?.kind && !areaSurfaceMats.has(obj.userData?.areaId))
-    .forEach((mesh) => {
-      if (mesh.parent === scene && !(mesh as THREE.Mesh).geometry?.attributes?.aIsRim) {
-        fallbackStaticGroup.add(mesh);
-      }
-    });
+  // Flush all batched architectural, fixture, contact-shadow & static equipment parts directly into fallbackStaticGroup
+  // without ever touching persistent overlayLayerGroup, zone colliders, or equipment root beacons.
+  batcher.flushToScene(fallbackStaticGroup, geometries);
   scene.add(fallbackStaticGroup);
   tmpGeosToDispose.forEach((g) => g.dispose());
 
