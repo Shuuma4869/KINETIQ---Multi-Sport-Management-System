@@ -34,64 +34,64 @@ export interface CardFinishVisualSpec {
 
 export const CARD_FINISH_SPECS: Record<CardFinishPreset, CardFinishVisualSpec> = {
   SATIN_PLATINUM: {
-    baseTopHex: '#E6EAF0',
-    baseBottomHex: '#C2C9D4',
-    edgeMetalHex: '#CFD5DF',
-    reliefMetalHex: '#F3F5F8',
-    reliefEmissiveHex: '#25272C',
-    textPrimaryHex: '#17181C',
-    textSecondaryHex: '#4E545F',
-    roughness: 0.34,
-    metalness: 0.82,
-    reliefRoughness: 0.2,
-    reliefMetalness: 0.92,
-    clearcoat: 0.35,
-    sweepTintHex: '#FFFFFF',
-  },
-  BRUSHED_TITANIUM: {
-    baseTopHex: '#C4CCD8',
-    baseBottomHex: '#8E97A6',
-    edgeMetalHex: '#AEB6C3',
-    reliefMetalHex: '#ECEFF4',
-    reliefEmissiveHex: '#1E2026',
-    textPrimaryHex: '#121317',
-    textSecondaryHex: '#333842',
-    roughness: 0.26,
+    baseTopHex: '#F2F5FA',
+    baseBottomHex: '#C6D0DE',
+    edgeMetalHex: '#DCE2EC',
+    reliefMetalHex: '#F7F9FC',
+    reliefEmissiveHex: '#252830',
+    textPrimaryHex: '#15171C',
+    textSecondaryHex: '#464C58',
+    roughness: 0.28,
     metalness: 0.88,
     reliefRoughness: 0.16,
     reliefMetalness: 0.95,
-    clearcoat: 0.5,
-    sweepTintHex: '#F2F6FF',
+    clearcoat: 0.48,
+    sweepTintHex: '#FFFFFF',
+  },
+  BRUSHED_TITANIUM: {
+    baseTopHex: '#7A88A0',
+    baseBottomHex: '#3B4457',
+    edgeMetalHex: '#BAC5D8',
+    reliefMetalHex: '#F0F4FA',
+    reliefEmissiveHex: '#1A2438',
+    textPrimaryHex: '#F5F8FD',
+    textSecondaryHex: '#CBD8EE',
+    roughness: 0.22,
+    metalness: 0.92,
+    reliefRoughness: 0.14,
+    reliefMetalness: 0.96,
+    clearcoat: 0.65,
+    sweepTintHex: '#D8EAFF',
   },
   CARBON_BRUSHED_GOLD: {
-    baseTopHex: '#1D2027',
-    baseBottomHex: '#101216',
-    edgeMetalHex: '#C6A15B',
-    reliefMetalHex: '#D5B16A',
-    reliefEmissiveHex: '#3B2C11',
-    textPrimaryHex: '#F4EFE6',
-    textSecondaryHex: '#C6A15B',
-    roughness: 0.32,
-    metalness: 0.78,
-    reliefRoughness: 0.2,
-    reliefMetalness: 0.94,
-    clearcoat: 0.62,
-    sweepTintHex: '#F1D79C',
+    baseTopHex: '#1F232C',
+    baseBottomHex: '#0B0D12',
+    edgeMetalHex: '#D8B465',
+    reliefMetalHex: '#E6C073',
+    reliefEmissiveHex: '#42300E',
+    textPrimaryHex: '#F7F1E5',
+    textSecondaryHex: '#DFBC70',
+    roughness: 0.26,
+    metalness: 0.86,
+    reliefRoughness: 0.16,
+    reliefMetalness: 0.95,
+    clearcoat: 0.74,
+    sweepTintHex: '#F7DF9F',
   },
   OBSIDIAN_MIRROR_GOLD: {
-    baseTopHex: '#121318',
-    baseBottomHex: '#07080A',
-    edgeMetalHex: '#E2BE75',
-    reliefMetalHex: '#F0D28E',
-    reliefEmissiveHex: '#4A3612',
-    textPrimaryHex: '#FAF5EA',
-    textSecondaryHex: '#E2BE75',
-    roughness: 0.22,
-    metalness: 0.86,
-    reliefRoughness: 0.11,
-    reliefMetalness: 0.98,
-    clearcoat: 0.88,
-    sweepTintHex: '#FFE7B0',
+    baseTopHex: '#101218',
+    baseBottomHex: '#030407',
+    edgeMetalHex: '#EDC66A',
+    reliefMetalHex: '#F9DC8E',
+    reliefEmissiveHex: '#5A410F',
+    textPrimaryHex: '#FCF7EC',
+    textSecondaryHex: '#F2CC74',
+    roughness: 0.15,
+    metalness: 0.94,
+    reliefRoughness: 0.09,
+    reliefMetalness: 0.99,
+    clearcoat: 0.96,
+    sweepTintHex: '#FFEBA8',
   },
 };
 
@@ -299,16 +299,21 @@ function paint2DEmbossedReliefOverlay(
   const toX = (wx: number) => (wx / CARD_W + 0.5) * w;
   const toY = (wy: number) => (0.5 - wy / CARD_H) * h;
 
-  const isDark =
+  const isDark = artwork.finishPreset !== 'SATIN_PLATINUM';
+  const isGold =
     artwork.finishPreset === 'CARBON_BRUSHED_GOLD' ||
     artwork.finishPreset === 'OBSIDIAN_MIRROR_GOLD';
 
   const makeMetalFill = (x0: number, y0: number, x1: number, y1: number) => {
     const g = ctx.createLinearGradient(x0, y0, x1, y1);
-    if (isDark) {
-      g.addColorStop(0, '#FFF1C9');
+    if (isGold) {
+      g.addColorStop(0, '#FFF3CC');
       g.addColorStop(0.42, spec.reliefMetalHex);
-      g.addColorStop(1, '#8D6E33');
+      g.addColorStop(1, '#9E7B34');
+    } else if (isDark) {
+      g.addColorStop(0, '#FFFFFF');
+      g.addColorStop(0.45, spec.reliefMetalHex);
+      g.addColorStop(1, '#99A8BF');
     } else {
       g.addColorStop(0, '#FFFFFF');
       g.addColorStop(0.45, spec.reliefMetalHex);
@@ -492,7 +497,8 @@ function paintCardFrontFaceCanvas(
   if (!ctx) return null;
 
   const spec = CARD_FINISH_SPECS[artwork.finishPreset];
-  const isDark =
+  const isDark = artwork.finishPreset !== 'SATIN_PLATINUM';
+  const isGold =
     artwork.finishPreset === 'CARBON_BRUSHED_GOLD' ||
     artwork.finishPreset === 'OBSIDIAN_MIRROR_GOLD';
 
@@ -513,7 +519,7 @@ function paintCardFrontFaceCanvas(
 
   // Dark titanium architectural band for PRO tier differentiation
   if (artwork.finishPreset === 'BRUSHED_TITANIUM') {
-    ctx.fillStyle = 'rgba(23, 25, 31, 0.14)';
+    ctx.fillStyle = 'rgba(18, 22, 32, 0.24)';
     ctx.fillRect(0, h * 0.62, w, h * 0.24);
   }
 
@@ -523,13 +529,25 @@ function paintCardFrontFaceCanvas(
     w,
     h,
     artwork.engravingPattern,
-    isDark ? 'rgba(226, 190, 117, 0.15)' : 'rgba(23, 24, 28, 0.095)',
+    isGold
+      ? 'rgba(242, 204, 116, 0.20)'
+      : isDark
+        ? 'rgba(216, 232, 255, 0.16)'
+        : 'rgba(23, 24, 28, 0.10)',
   );
 
-  ctx.strokeStyle = isDark ? 'rgba(226, 190, 117, 0.36)' : 'rgba(23, 24, 28, 0.20)';
+  ctx.strokeStyle = isGold
+    ? 'rgba(242, 204, 116, 0.48)'
+    : isDark
+      ? 'rgba(216, 232, 255, 0.34)'
+      : 'rgba(23, 24, 28, 0.20)';
   ctx.lineWidth = 2;
   ctx.strokeRect(34, 34, w - 68, h - 68);
-  ctx.strokeStyle = isDark ? 'rgba(226, 190, 117, 0.18)' : 'rgba(23, 24, 28, 0.10)';
+  ctx.strokeStyle = isGold
+    ? 'rgba(242, 204, 116, 0.22)'
+    : isDark
+      ? 'rgba(216, 232, 255, 0.16)'
+      : 'rgba(23, 24, 28, 0.10)';
   ctx.lineWidth = 1;
   ctx.strokeRect(42, 42, w - 84, h - 84);
 
@@ -611,7 +629,7 @@ export function renderCardFaceDataUrl(
   artwork: CardArtworkVersion,
   person: CardPersonalizationPayload,
 ): string | null {
-  const sig = `v9|${tierCode}|${artwork.id}|${artwork.finishPreset}|${artwork.emblemVariant}|${artwork.engravingPattern}|${artwork.showMemberCode}|${artwork.showValidUntil}|${person.cardNumber}|${person.holderName}|${person.issuedLabel}|${person.validUntilLabel ?? ''}|${person.isSpecimen}`;
+  const sig = `v10|${tierCode}|${artwork.id}|${artwork.finishPreset}|${artwork.emblemVariant}|${artwork.engravingPattern}|${artwork.showMemberCode}|${artwork.showValidUntil}|${person.cardNumber}|${person.holderName}|${person.issuedLabel}|${person.validUntilLabel ?? ''}|${person.isSpecimen}`;
   const hit = dataUrlCache.get(sig);
   if (hit) return hit;
   const canvas = paintCardFrontFaceCanvas(tierCode, artwork, person, { include2DEmbossedRelief: true });
@@ -777,10 +795,13 @@ export function createCardBackFaceTexture(
 const CARD_SWEEP_VERT = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vNormalView;
+varying vec3 vViewDir;
 void main() {
   vUv = uv;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vNormalView = normalize(normalMatrix * normal);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vViewDir = normalize(-mvPosition.xyz);
+  gl_Position = projectionMatrix * mvPosition;
 }
 `;
 
@@ -788,31 +809,98 @@ const CARD_SWEEP_FRAG = /* glsl */ `
 precision mediump float;
 varying vec2 vUv;
 varying vec3 vNormalView;
+varying vec3 vViewDir;
 uniform float uSweepProgress;
+uniform float uHoverSheen;
 uniform vec3 uSweepColor;
 uniform float uIntensity;
 
 void main() {
-  if (uSweepProgress <= 0.001 || uSweepProgress >= 0.999) discard;
-
-  // Angled luxury specular sheen band sweeping across the metallic billet
+  // 1. Live view-angle anisotropic metallic glint & grazing Fresnel edge rim
+  float ndv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+  float fresnelRim = pow(1.0 - ndv, 2.2) * 0.24;
+  float tiltOffset = clamp(vNormalView.x * 1.15 - vNormalView.y * 0.65, -0.85, 0.85);
+  float liveCenter = 0.52 + tiltOffset * 0.58;
   float diag = (vUv.x * 0.82 + vUv.y * 0.45);
-  float center = -0.25 + uSweepProgress * 1.75;
-  float band = 1.0 - smoothstep(0.0, 0.16, abs(diag - center));
-  float core = 1.0 - smoothstep(0.0, 0.045, abs(diag - center));
+  float liveBand = (1.0 - smoothstep(0.0, 0.26, abs(diag - liveCenter))) * clamp(uHoverSheen, 0.0, 1.0) * 0.22;
 
-  // Modulate by view normal so grazing tilts catch richer anisotropic metallic sheen
-  float fresnel = 0.62 + 0.38 * (1.0 - abs(vNormalView.z));
-  float microGrain = 0.92 + 0.08 * sin(vUv.y * 420.0);
-  float alpha = clamp((band * 0.22 + core * 0.34) * uIntensity * fresnel * microGrain, 0.0, 0.50);
+  // 2. Finite-duration luxury diagonal specular sweep on tier change / flip / spin
+  float sweepActive = step(0.001, uSweepProgress) * step(uSweepProgress, 0.999);
+  float sweepCenter = -0.25 + uSweepProgress * 1.75;
+  float band = 1.0 - smoothstep(0.0, 0.16, abs(diag - sweepCenter));
+  float core = 1.0 - smoothstep(0.0, 0.045, abs(diag - sweepCenter));
+  float sweepAlpha = (band * 0.26 + core * 0.40) * sweepActive;
+
+  float microGrain = 0.90 + 0.10 * sin(vUv.y * 440.0);
+  float alpha = clamp((liveBand + fresnelRim + sweepAlpha) * uIntensity * microGrain, 0.0, 0.56);
+  if (alpha < 0.004) discard;
 
   gl_FragColor = vec4(uSweepColor, alpha);
 }
 `;
 
 /**
- * Finite-duration GLSL controlled specular light sweep shader (Section 19.4).
- * Zero idle animation when uSweepProgress is 0 or 1.
+ * Dedicated Luxury Studio Softbox Environment (PMREM) for dramatic brushed metal
+ * & beveled gold reflections — replaces flat gray RoomEnvironment.
+ */
+export function createLuxuryStudioEnvironment(
+  renderer: THREE.WebGLRenderer,
+  isBlackGold: boolean,
+): THREE.WebGLRenderTarget {
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(isBlackGold ? '#07080B' : '#10141E');
+
+  const addSoftbox = (
+    w: number,
+    h: number,
+    pos: [number, number, number],
+    lookAt: [number, number, number],
+    colorHex: string,
+    intensity: number,
+  ) => {
+    const geo = new THREE.PlaneGeometry(w, h);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(colorHex).multiplyScalar(intensity),
+      side: THREE.DoubleSide,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(...pos);
+    m.lookAt(...lookAt);
+    envScene.add(m);
+  };
+
+  // Broad front fill softbox behind camera so 0° FRONT face catches rich brushed grain & glowing gold/chrome relief
+  addSoftbox(22, 14, [0, 3.5, 18], [0, 0, 0], isBlackGold ? '#FFF3D4' : '#F2F7FF', isBlackGold ? 2.5 : 2.9);
+  // Warm key softbox strip (left-front)
+  addSoftbox(10, 18, [-10, 4, 8], [0, 0, 0], isBlackGold ? '#FFF4D8' : '#FFFFFF', 4.4);
+  // Cool / gold opposing rim strip (right-rear)
+  addSoftbox(8, 16, [11, 3, -6], [0, 0, 0], isBlackGold ? '#FFE099' : '#CBE0FF', 5.0);
+  // Overhead razor specular blade for crisp bevel edge highlights
+  addSoftbox(18, 2.6, [0, 11, 4], [0, 0, 0], '#FFFFFF', 5.4);
+  // Subtle rear halo card for back-face legibility
+  addSoftbox(18, 12, [0, 2, -16], [0, 0, 0], isBlackGold ? '#F2D28B' : '#DCE9FA', 2.8);
+  // Lower bounce fill card
+  addSoftbox(16, 10, [0, -10, 5], [0, 0, 0], isBlackGold ? '#3C321F' : '#2E3646', 1.9);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const rt = pmrem.fromScene(envScene, 0.02);
+
+  envScene.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      const m = obj as THREE.Mesh;
+      m.geometry.dispose();
+      if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+      else m.material.dispose();
+    }
+  });
+  pmrem.dispose();
+  return rt;
+}
+
+/**
+ * GLSL metallic sheen & finite-duration controlled specular light sweep shader.
+ * Responds dynamically to view angle while tilted/rotated and sweeps on selection/flip.
  */
 export function createCardLightSweepShaderMaterial(sweepHex: string): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -820,6 +908,7 @@ export function createCardLightSweepShaderMaterial(sweepHex: string): THREE.Shad
     fragmentShader: CARD_SWEEP_FRAG,
     uniforms: {
       uSweepProgress: { value: 0 },
+      uHoverSheen: { value: 0.48 },
       uSweepColor: { value: new THREE.Color(sweepHex) },
       uIntensity: { value: 1.0 },
     },
