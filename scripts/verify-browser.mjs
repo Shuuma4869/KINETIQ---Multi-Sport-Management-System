@@ -907,9 +907,85 @@ async function main() {
     assertCond(adminStaffLayout.rawSelectCount === 0, 'Zero raw <select> on Admin Staff RBAC table');
     await capture('staff/04-admin-staff-rbac-1440.png');
 
+    // Enterprise & Owner UAT Fix Verification Suite (Zero raw leaks, 50 CRM leads, dynamic counts, new department routes)
+    await setViewport(1440, 900, false);
+
+    // 1. Member Memberships clean Vietnamese display
+    await loginRole('member@kinetiq.demo');
+    await spaNavigate('/member/memberships', 650);
+    const memMsText = await evalJs('document.body.innerText');
+    for (const leak of ['pv_all_v1', 'SHARED_CREDITS', 'FIXED_CREDITS', 'disc_gym', 'Reserved:', 'Consumed:']) {
+      assertCond(!memMsText.includes(leak), `/member/memberships hides technical token "${leak}"`);
+    }
+
+    // 2. Reception: 50 CRM leads, clean trial display, aligned POS, documents & shift handover
+    await loginRole('reception@kinetiq.demo');
+    await spaNavigate('/reception/leads', 750);
+    const recLeadsText = await evalJs('document.body.innerText');
+    const leadCountMatch = recLeadsText.match(/(\d+)\s*\/\s*(\d+)\s*hồ sơ/);
+    assertCond(Boolean(leadCountMatch && Number(leadCountMatch[2]) >= 50), `Reception CRM displays >= 50 trial lead records (found ${leadCountMatch?.[2] ?? '0'})`);
+    assertCond(!recLeadsText.includes('WALK_IN'), '/reception/leads hides raw WALK_IN token');
+    assertCond(!recLeadsText.includes('ses_gym_demo'), '/reception/leads hides raw session ID');
+    await spaNavigate('/reception/sales', 650);
+    const posLayout = await checkLayout('reception-sales-pos');
+    assertCond(!posLayout.overflow, '/reception/sales zero overflow');
+    await spaNavigate('/reception/documents', 650);
+    const recDocsText = await evalJs('document.body.innerText');
+    assertCond(recDocsText.includes('Hồ sơ Hợp đồng'), '/reception/documents renders contract & locker operations');
+    await spaNavigate('/reception/shift-handover', 650);
+    const recShiftText = await evalJs('document.body.innerText');
+    assertCond(recShiftText.includes('Bàn giao Ca trực'), '/reception/shift-handover renders cash drawer reconciliation');
+
+    // 3. Finance: clean Vietnamese channels, gateway notes, KPI labels, books & VAT/deferred revenue
+    await loginRole('finance@kinetiq.demo');
+    await spaNavigate('/finance', 650);
+    const finDashText = await evalJs('document.body.innerText');
+    assertCond(!finDashText.includes('ONLINE_DEMO_SUCCESS') && !finDashText.includes('BANK_TRANSFER'), '/finance dashboard uses Vietnamese payment channels');
+    await spaNavigate('/finance/payments', 650);
+    const finPayText = await evalJs('document.body.innerText');
+    assertCond(!finPayText.includes('VERIFIED_SETTLED') && !finPayText.includes('ONLINE_DEMO_SUCCESS'), '/finance/payments hides raw gateway codes');
+    await spaNavigate('/finance/reports', 650);
+    const finRepText = await evalJs('document.body.innerText');
+    for (const enLabel of ['Active Members', 'Class Fill Rate', 'Attendance vs No-Show', 'Net Collected Revenue']) {
+      assertCond(!finRepText.includes(enLabel), `/finance/reports translates "${enLabel}" to Vietnamese`);
+    }
+    await spaNavigate('/finance/books', 650);
+    const finBooksText = await evalJs('document.body.innerText');
+    assertCond(finBooksText.includes('S07-DN') && finBooksText.includes('S08-DN'), '/finance/books renders S07-DN & S08-DN accounting books');
+    await spaNavigate('/finance/tax-deferred', 650);
+    const finTaxText = await evalJs('document.body.innerText');
+    assertCond(finTaxText.includes('TK 3387') && finTaxText.includes('GTGT'), '/finance/tax-deferred renders VAT & deferred revenue');
+
+    // 4. Trainer: InBody & Payroll page
+    await loginRole('trainer@kinetiq.demo');
+    await spaNavigate('/trainer/assessments', 650);
+    const trnAssessText = await evalJs('document.body.innerText');
+    assertCond(trnAssessText.includes('InBody'), '/trainer/assessments renders InBody & teaching summary');
+
+    // 5. Manager: dynamic member count, "Xem" button (not "360° →"), HR & Retention page
+    await loginRole('manager@kinetiq.demo');
+    await spaNavigate('/management/members', 750);
+    const mgrMembersCheck = await evalJs(`(() => {
+      const asideText = document.querySelector('aside')?.innerText || '';
+      const bodyText = document.body.innerText;
+      const hasOldNav = asideText.includes('(360)');
+      const hasOldRowAction = bodyText.includes('360° →');
+      const hasXem = Array.from(document.querySelectorAll('table a')).some((a) => (a.textContent || '').trim() === 'Xem');
+      return { hasOldNav, hasOldRowAction, hasXem, hasLiveCount: /\\d+/.test(bodyText) };
+    })()`);
+    assertCond(!mgrMembersCheck.hasOldNav, 'Manager sidebar removes static (360) label');
+    assertCond(!mgrMembersCheck.hasOldRowAction && mgrMembersCheck.hasXem, 'Manager members table uses "Xem" instead of "360° →"');
+    await spaNavigate('/management/hr-kpi', 650);
+    const mgrHrText = await evalJs('document.body.innerText');
+    assertCond(mgrHrText.includes('Bảng công'), '/management/hr-kpi renders trainer payroll & retention watchlist');
+
+    // 6. Admin: localized RBAC & System Integrity Monitor
+    await loginRole('admin@kinetiq.demo');
     await spaNavigate('/admin', 750);
     const adminBody = await evalJs('document.body.textContent');
     assertCond(adminBody.includes('DEMO-01') && adminBody.includes('Snapshot'), 'Admin console exclusively owns DemoClock & DEMO-01..24 & Snapshots');
+    assertCond(adminBody.includes('Giám sát Toàn vẹn Dữ liệu'), 'Admin console renders System Integrity Monitor');
+    assertCond(!adminBody.includes('PUBLIC_READ_ONLY'), 'Admin RBAC matrix localized to Vietnamese');
     await capture('staff/05-admin-console-1440.png');
 
     // Full Responsive Sweep (320px .. 2560px)
