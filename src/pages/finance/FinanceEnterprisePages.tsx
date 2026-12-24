@@ -3,6 +3,7 @@ import { BookOpen, CheckCircle2, Download, FileSpreadsheet, Printer, Receipt } f
 import {
   computeCashAndBankBooks,
   computeDeferredRevenueSchedule,
+  computeVatTaxDeclarationSummary,
 } from '../../domains/reporting/enterpriseAnalytics';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import {
@@ -513,7 +514,47 @@ export const FinanceTaxAndDeferredPage: React.FC = () => {
       />
 
       {tab === 'VAT' ? (
-        <Surface className="overflow-x-auto">
+        <div className="space-y-4">
+          {(() => {
+            const vatSum = computeVatTaxDeclarationSummary(db);
+            return (
+              <Surface className="p-4 bg-[#F8F7F4] border-[#E5E3DD] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <p className="text-[#565B64]">Nhóm thuế suất 8% (01/GTGT)</p>
+                  <p className="font-mono-tabular font-bold text-[#17181C] mt-0.5">
+                    DT: {formatVnd(vatSum.rate8PreTaxVnd, locale)}
+                  </p>
+                  <p className="font-mono-tabular text-[11px] text-[#15803D]">
+                    Thuế GTGT: {formatVnd(vatSum.rate8VatVnd, locale)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[#565B64]">Nhóm thuế suất 10% (01/GTGT)</p>
+                  <p className="font-mono-tabular font-bold text-[#17181C] mt-0.5">
+                    DT: {formatVnd(vatSum.rate10PreTaxVnd, locale)}
+                  </p>
+                  <p className="font-mono-tabular text-[11px] text-[#15803D]">
+                    Thuế GTGT: {formatVnd(vatSum.rate10VatVnd, locale)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[#565B64]">Tổng thuế đầu ra phải kê khai</p>
+                  <p className="font-mono-tabular font-extrabold text-sm text-[#17181C] mt-0.5">
+                    {formatVnd(vatSum.totalOutputVatVnd, locale)}
+                  </p>
+                  <p className="text-[11px] text-[#565B64]">{vatSum.issuedCount} HĐ hợp lệ</p>
+                </div>
+                <div>
+                  <p className="text-[#565B64]">Hóa đơn đã thu chưa xuất VAT</p>
+                  <p className="font-mono-tabular font-extrabold text-sm text-[#92400E] mt-0.5">
+                    {vatSum.pendingInvoicesCount} hóa đơn
+                  </p>
+                  <p className="text-[11px] text-[#565B64]">Sẵn sàng phát hành 01/GTGT</p>
+                </div>
+              </Surface>
+            );
+          })()}
+          <Surface className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
               <tr>
@@ -578,7 +619,8 @@ export const FinanceTaxAndDeferredPage: React.FC = () => {
               })}
             </tbody>
           </table>
-        </Surface>
+          </Surface>
+        </div>
       ) : (
         <div className="space-y-4">
           <Surface className="overflow-x-auto">

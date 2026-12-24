@@ -988,6 +988,96 @@ async function main() {
     assertCond(!adminBody.includes('PUBLIC_READ_ONLY'), 'Admin RBAC matrix localized to Vietnamese');
     await capture('staff/05-admin-console-1440.png');
 
+    // === PHASE 10 EXCELLENCE VISUAL QA SUITE (docs/screenshots/phase-10/) ===
+    const p10Dir = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-10');
+    fs.mkdirSync(p10Dir, { recursive: true });
+    async function captureP10(fname) {
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(p10Dir, fname), Buffer.from(data, 'base64'));
+      console.log(`[phase-10 screenshot] ${fname}`);
+    }
+
+    await setViewport(1440, 900, false);
+
+    // 1–4: Expanded 3D Facility (Daylight, Evening, Wellness Spa preset, 2D Blueprint)
+    await spaNavigate('/facility', 1200);
+    await waitForSelector('[data-spatial-mode="3d"]', 10000);
+    await sleep(1600);
+    const facText = await evalJs('document.body.innerText');
+    assertCond(facText.includes('1,180 M²') || facText.includes('1,180'), 'Expanded 3D facility displays 1,180 M² flagship label');
+    await captureP10('01-3d-dollhouse-daylight.png');
+
+    await evalJs(`(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      const eve = btns.find((b) => (b.textContent || '').includes('Buổi tối'));
+      if (eve) eve.click();
+    })()`);
+    await sleep(500);
+    const lightingAttr = await evalJs(`document.querySelector('[data-spatial-mode="3d"]')?.getAttribute('data-lighting-mode')`);
+    assertCond(lightingAttr === 'evening', '3D lighting mode toggles smoothly to evening');
+    await captureP10('02-3d-dollhouse-evening.png');
+
+    await evalJs(`(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      const spa = btns.find((b) => (b.textContent || '').includes('Spa & Locker'));
+      if (spa) spa.click();
+    })()`);
+    await sleep(1300);
+    await captureP10('03-3d-wellness-spa.png');
+
+    await evalJs(`(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      const day = btns.find((b) => (b.textContent || '').includes('Ban ngày'));
+      if (day) day.click();
+      const b2d = btns.find((b) => (b.textContent || '').includes('2D') || (b.textContent || '').includes('Sơ đồ'));
+      if (b2d) b2d.click();
+    })()`);
+    await sleep(600);
+    await captureP10('04-2d-expanded-blueprint.png');
+
+    // 5–8: Member Home (InBody), Explore (14-day rich classes), Collection (Card Control Center), Profile & Password
+    await loginRole('member@kinetiq.demo');
+    await spaNavigate('/member', 750);
+    const mHomeText = await evalJs('document.body.innerText');
+    assertCond(mHomeText.includes('InBody') || mHomeText.includes('Chỉ số'), 'Member Home displays InBody & Training Activity card');
+    await captureP10('05-member-home-inbody.png');
+
+    await spaNavigate('/member/explore', 750);
+    const mExpText = await evalJs('document.body.innerText');
+    assertCond(mExpText.includes('Đặt chỗ ngay') || mExpText.includes('Chỉ lớp còn chỗ'), 'Member Explore displays rich classes & quick booking filter');
+    await captureP10('06-member-explore-classes.png');
+
+    await spaNavigate('/membership-collection', 900);
+    const mColText = await evalJs('document.body.innerText');
+    assertCond(mColText.includes('Trung tâm Quản lý Thẻ') || mColText.includes('Nâng hạng'), 'Member Collection renders self-service Card Control Center');
+    await captureP10('07-member-collection-card-center.png');
+
+    await spaNavigate('/member/profile', 650);
+    const mProfText = await evalJs('document.body.innerText');
+    assertCond(mProfText.includes('Đổi mật khẩu') || mProfText.includes('Mật khẩu'), 'Member Profile renders universal Profile & Password Management');
+    await captureP10('08-member-profile-password.png');
+
+    // 9: Reception Leads clean layout (zero horizontal clipping)
+    await loginRole('reception@kinetiq.demo');
+    await spaNavigate('/reception/leads', 750);
+    const recLeadsLayout = await checkLayout('p10-reception-leads');
+    assertCond(!recLeadsLayout.overflow, '/reception/leads zero horizontal overflow after action bar wrap fix');
+    await captureP10('09-reception-leads-clean.png');
+
+    // 10: Accountant P&L B02-DN, Operating Expenses & AR Aging
+    await loginRole('finance@kinetiq.demo');
+    await spaNavigate('/finance/pnl', 750);
+    const finPnlText = await evalJs('document.body.innerText');
+    assertCond(finPnlText.includes('B02-DN') && finPnlText.includes('Phiếu chi'), 'Accountant /finance/pnl renders B02-DN P&L and 02-TT operating expenses');
+    await captureP10('10-finance-pnl-expenses.png');
+
+    // 11: System Admin Governance
+    await loginRole('admin@kinetiq.demo');
+    await spaNavigate('/admin/governance', 750);
+    const admGovText = await evalJs('document.body.innerText');
+    assertCond(admGovText.includes('Chính sách Bảo mật') && admGovText.includes('Pháp nhân'), 'Admin /admin/governance renders security policies & legal entity settings');
+    await captureP10('11-admin-governance.png');
+
     // Full Responsive Sweep (320px .. 2560px)
     await loginRole('manager@kinetiq.demo');
     const viewports = [

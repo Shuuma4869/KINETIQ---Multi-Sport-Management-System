@@ -7,7 +7,9 @@ import {
 import {
   ensureMembershipIdentityHydrated,
   evaluateMemberIdentity,
+  evaluatePurchaseBenefitDiscount,
   formatCardSerial,
+  getTierRank,
   resolveTierForContracts,
   syncMemberTierAndCardInDraft,
 } from '../../domains/membership/tierDomain';
@@ -38,6 +40,7 @@ import {
   MembershipCard,
   MembershipTierCode,
   MembershipTierPolicyVersion,
+  PaymentMethod,
   PromotionalOffer,
   PromotionalOfferStatus,
   TierServiceCategory,
@@ -45,6 +48,7 @@ import {
   TierServiceRequestStatus,
   UserAccount,
 } from '../../domains/shared/types';
+import { purchaseMembershipCmd } from './membershipHandlers';
 import { assertOrReplayIdempotency, recordCommandIdempotency } from '../shared/idempotency';
 import {
   addAudit,
@@ -1545,4 +1549,388 @@ export function amendTierServiceRequestCmd(
   );
   ctx.commit(draft);
   return req;
+}
+
+// ============================================================================
+// MEMBER SELF-SERVICE CARD LIFECYCLE & TIER UPGRADE COMMANDS
+// ============================================================================
+
+const SELF_LOCK_PREFIX = 'MEMBER_SELF_LOCK:';
+
+export function memberSelfManageCardCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    action: 'ISSUE' | 'LOCK' | 'UNLOCK' | 'REPLACE' | 'CANCEL';
+    reason: string;
+    idempotencyKey?: string;
+  },
+): MembershipCard {
+  if (!actor || actor.status !== 'ACTIVE' || actor.role !== 'MEMBER' || !actor.memberId) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Chức năng tự quản lý thẻ chỉ dành cho tài khoản hội viên đang hoạt động.',
+      overrideEn: 'Self-service card management requires an active member account.',
+    });
+  }
+  const state = ctx.getState();
+  if (state.governanceConfig?.featureFlags?.memberCardSelfService === false) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Chức năng tự quản lý thẻ hiện đang tạm tắt bởi Quản trị Hệ thống.',
+      overrideEn: 'Member self-service card controls are currently disabled by system governance.',
+    });
+  }
+  const cleanReason = input.reason.trim();
+  if (!cleanReason && (input.action === 'LOCK' || input.action === 'CANCEL' || input.action === 'REPLACE')) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập lý do trước khi thực hiện thao tác thẻ hội viên.',
+      overrideEn: 'Please provide a reason for this card action.',
+    });
+  }
+
+  const canonicalPayload = {
+    memberId: actor.memberId,
+    action: input.action,
+    reason: cleanReason,
+  };
+  const idem = assertOrReplayIdempotency(
+    state,
+    actor,
+    'MEMBER_SELF_MANAGE_CARD',
+    input.idempotencyKey,
+    canonicalPayload,
+  );
+  if (idem?.status === 'SUCCEEDED' && idem.resultSummary?.entityId) {
+    const found = (state.membershipCards ?? []).find((c) => c.id === idem.resultSummary?.entityId);
+    if (found) return found;
+  }
+
+  const draft = ensureMembershipIdentityHydrated(cloneState(state));
+  const member = draft.members.find((m) => m.id === actor.memberId);
+  if (!member) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const identity = evaluateMemberIdentity(draft, member.id);
+  const cards = draft.membershipCards!;
+  const currentCard = cards.find((c) => c.memberId === member.id && c.status !== 'REPLACED');
+  const nowIso = draft.demoClockIso;
+
+  if (input.action === 'ISSUE') {
+    if ((identity.standing !== 'ACTIVE' && identity.standing !== 'EXPIRING_SOON') || !identity.effectiveTier) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Bạn cần có ít nhất một gói hội viên đang hoạt động để đăng ký mở thẻ.',
+        overrideEn: 'An active membership plan is required before opening a card.',
+      });
+    }
+    if (currentCard && currentCard.status === 'ACTIVE') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Thẻ hội viên hiện tại đang hoạt động. Bạn có thể chọn Cấp lại thẻ mới hoặc Nâng hạng.',
+        overrideEn: 'You already have an active card. Choose Replace or Upgrade instead.',
+      });
+    }
+    const seq = cards.filter((c) => c.memberId === member.id).length + 1;
+    const issued: MembershipCard = {
+      id: uid('card'),
+      cardNumber: formatCardSerial(identity.effectiveTier.code, member.memberCode, seq),
+      memberId: member.id,
+      tierId: identity.effectiveTier.id,
+      tierCode: identity.effectiveTier.code,
+      status: 'ACTIVE',
+      issuedAt: nowIso,
+      validUntil: identity.validUntilIso,
+      artworkVersionId: identity.effectiveTier.activeArtworkVersionId,
+      replacesCardId: currentCard?.id,
+      statusReason: cleanReason || 'Hội viên tự đăng ký mở thẻ điện tử & định danh',
+      updatedAt: nowIso,
+    };
+    if (currentCard && currentCard.status !== 'REVOKED' && currentCard.status !== 'EXPIRED') {
+      currentCard.status = 'REPLACED';
+      currentCard.updatedAt = nowIso;
+    }
+    cards.unshift(issued);
+    recordCommandIdempotency(draft, {
+      key: input.idempotencyKey,
+      command: 'MEMBER_SELF_MANAGE_CARD',
+      actor,
+      canonicalPayload,
+      status: 'SUCCEEDED',
+      entityId: issued.id,
+    });
+    addNotification(draft, {
+      recipientActorId: actor.id,
+      category: 'MEMBERSHIP',
+      titleVi: `Mở thẻ ${issued.tierCode} thành công`,
+      titleEn: `${issued.tierCode} Card Opened`,
+      bodyVi: `Thẻ hội viên ${issued.cardNumber} đã sẵn sàng sử dụng tại quầy Lễ tân & Studio 3D.`,
+      bodyEn: `Card ${issued.cardNumber} is now active for check-in and 3D Studio.`,
+      linkTo: '/member/collection',
+    });
+    addAudit(draft, actor, 'MEMBER_CARD_SELF_ISSUED', 'MembershipCard', issued.id, undefined, 'ACTIVE', issued.statusReason);
+    ctx.commit(draft);
+    return issued;
+  }
+
+  if (!currentCard) {
+    throw new KinetiqBusinessError('NOT_FOUND', undefined, {
+      overrideVi: 'Bạn chưa có thẻ hội viên để thực hiện thao tác này.',
+      overrideEn: 'No membership card found to manage.',
+    });
+  }
+
+  if (input.action === 'LOCK') {
+    if (currentCard.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Chỉ có thể tạm khóa thẻ đang ở trạng thái hoạt động.',
+        overrideEn: 'Only an active card can be locked.',
+      });
+    }
+    currentCard.status = 'SUSPENDED';
+    currentCard.statusReason = `${SELF_LOCK_PREFIX} ${cleanReason}`;
+    currentCard.updatedAt = nowIso;
+    recordCommandIdempotency(draft, {
+      key: input.idempotencyKey,
+      command: 'MEMBER_SELF_MANAGE_CARD',
+      actor,
+      canonicalPayload,
+      status: 'SUCCEEDED',
+      entityId: currentCard.id,
+    });
+    addNotification(draft, {
+      recipientActorId: actor.id,
+      category: 'MEMBERSHIP',
+      titleVi: 'Đã tạm khóa thẻ hội viên',
+      titleEn: 'Membership Card Locked',
+      bodyVi: `Thẻ ${currentCard.cardNumber} đã được tạm khóa theo yêu cầu của bạn.`,
+      bodyEn: `Card ${currentCard.cardNumber} has been locked per your request.`,
+      linkTo: '/member/collection',
+    });
+    addAudit(draft, actor, 'MEMBER_CARD_SELF_LOCKED', 'MembershipCard', currentCard.id, 'ACTIVE', 'SUSPENDED', cleanReason);
+    ctx.commit(draft);
+    return currentCard;
+  }
+
+  if (input.action === 'UNLOCK') {
+    if (currentCard.status !== 'SUSPENDED') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Chỉ có thể mở khóa thẻ đang tạm khóa.',
+        overrideEn: 'Only suspended cards can be unlocked.',
+      });
+    }
+    if (!currentCard.statusReason?.startsWith(SELF_LOCK_PREFIX)) {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Thẻ này đang bị tạm khóa bởi Ban Quản lý. Vui lòng liên hệ quầy Lễ tân để được hỗ trợ mở khóa.',
+        overrideEn: 'This card was suspended by management. Please contact front desk to restore it.',
+      });
+    }
+    if (identity.standing !== 'ACTIVE' && identity.standing !== 'EXPIRING_SOON') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Bạn cần có gói hội viên còn hiệu lực để mở lại thẻ.',
+        overrideEn: 'An active membership contract is required to unlock this card.',
+      });
+    }
+    currentCard.status = 'ACTIVE';
+    currentCard.statusReason = cleanReason || 'Hội viên tự mở khóa thẻ';
+    currentCard.updatedAt = nowIso;
+    recordCommandIdempotency(draft, {
+      key: input.idempotencyKey,
+      command: 'MEMBER_SELF_MANAGE_CARD',
+      actor,
+      canonicalPayload,
+      status: 'SUCCEEDED',
+      entityId: currentCard.id,
+    });
+    addAudit(draft, actor, 'MEMBER_CARD_SELF_UNLOCKED', 'MembershipCard', currentCard.id, 'SUSPENDED', 'ACTIVE', currentCard.statusReason);
+    ctx.commit(draft);
+    return currentCard;
+  }
+
+  if (input.action === 'REPLACE') {
+    if ((identity.standing !== 'ACTIVE' && identity.standing !== 'EXPIRING_SOON') || !identity.effectiveTier) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Không thể cấp lại thẻ khi không còn gói hội viên hoạt động.',
+        overrideEn: 'Cannot replace card without an active membership contract.',
+      });
+    }
+    if (currentCard.status === 'SUSPENDED' && !currentCard.statusReason?.startsWith(SELF_LOCK_PREFIX)) {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Thẻ đang bị khóa bởi Ban Quản lý, không thể tự cấp lại thẻ thay thế.',
+        overrideEn: 'Cards locked by management cannot be self-replaced.',
+      });
+    }
+    const prevId = currentCard.id;
+    currentCard.status = 'REPLACED';
+    currentCard.statusReason = `Replaced by member: ${cleanReason}`;
+    currentCard.updatedAt = nowIso;
+
+    const seq = cards.filter((c) => c.memberId === member.id).length + 1;
+    const replacement: MembershipCard = {
+      id: uid('card'),
+      cardNumber: formatCardSerial(identity.effectiveTier.code, member.memberCode, seq),
+      memberId: member.id,
+      tierId: identity.effectiveTier.id,
+      tierCode: identity.effectiveTier.code,
+      status: 'ACTIVE',
+      issuedAt: nowIso,
+      validUntil: identity.validUntilIso,
+      artworkVersionId: identity.effectiveTier.activeArtworkVersionId,
+      replacesCardId: prevId,
+      statusReason: cleanReason,
+      updatedAt: nowIso,
+    };
+    cards.unshift(replacement);
+    recordCommandIdempotency(draft, {
+      key: input.idempotencyKey,
+      command: 'MEMBER_SELF_MANAGE_CARD',
+      actor,
+      canonicalPayload,
+      status: 'SUCCEEDED',
+      entityId: replacement.id,
+    });
+    addNotification(draft, {
+      recipientActorId: actor.id,
+      category: 'MEMBERSHIP',
+      titleVi: 'Đã cấp lại thẻ hội viên mới',
+      titleEn: 'Replacement Card Issued',
+      bodyVi: `Thẻ mới ${replacement.cardNumber} đã thay thế cho thẻ cũ.`,
+      bodyEn: `New card ${replacement.cardNumber} has replaced your previous card.`,
+      linkTo: '/member/collection',
+    });
+    addAudit(draft, actor, 'MEMBER_CARD_SELF_REPLACED', 'MembershipCard', replacement.id, prevId, replacement.cardNumber, cleanReason);
+    ctx.commit(draft);
+    return replacement;
+  }
+
+  // CANCEL -> REVOKED (leaves paid memberships/credits intact)
+  if (currentCard.status === 'REVOKED' || currentCard.status === 'REPLACED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Thẻ này đã ở trạng thái đã hủy hoặc đã thay thế.',
+      overrideEn: 'This card is already cancelled or replaced.',
+    });
+  }
+  const prevStatus = currentCard.status;
+  currentCard.status = 'REVOKED';
+  currentCard.statusReason = `MEMBER_SELF_CANCEL: ${cleanReason}`;
+  currentCard.updatedAt = nowIso;
+  recordCommandIdempotency(draft, {
+    key: input.idempotencyKey,
+    command: 'MEMBER_SELF_MANAGE_CARD',
+    actor,
+    canonicalPayload,
+    status: 'SUCCEEDED',
+    entityId: currentCard.id,
+  });
+  addNotification(draft, {
+    recipientActorId: actor.id,
+    category: 'MEMBERSHIP',
+    titleVi: 'Đã hủy thẻ hội viên',
+    titleEn: 'Membership Card Cancelled',
+    bodyVi: `Thẻ ${currentCard.cardNumber} đã được hủy. Gói tập và số dư lượt của bạn vẫn được bảo toàn; bạn có thể đăng ký mở lại thẻ bất cứ lúc nào.`,
+    bodyEn: `Card ${currentCard.cardNumber} has been cancelled. Your active plans and credits remain intact.`,
+    linkTo: '/member/collection',
+  });
+  addAudit(draft, actor, 'MEMBER_CARD_SELF_CANCELLED', 'MembershipCard', currentCard.id, prevStatus, 'REVOKED', cleanReason);
+  ctx.commit(draft);
+  return currentCard;
+}
+
+export function previewTierUpgradeQuery(
+  state: KinetiqDatabaseState,
+  actor: UserAccount | null,
+  input: { memberId: string; targetTierCode: MembershipTierCode; targetPlanId?: string; offerId?: string },
+) {
+  assertMemberReadScope(actor, input.memberId);
+  const hydrated = ensureMembershipIdentityHydrated(cloneState(state));
+  const identity = evaluateMemberIdentity(hydrated, input.memberId);
+  const targetTier = hydrated.membershipTiers!.find((t) => t.code === input.targetTierCode);
+  const targetPolicy = hydrated.tierPolicies!.find((p) => p.tierCode === input.targetTierCode && p.isCurrent);
+  if (!targetTier || !targetPolicy) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const qualifyingPlans = hydrated.plans.filter(
+    (p) => p.isActive && targetPolicy.eligiblePlanIds.includes(p.id),
+  );
+  const chosenPlan =
+    qualifyingPlans.find((p) => p.id === input.targetPlanId) ?? qualifyingPlans[0] ?? null;
+  const pv = chosenPlan
+    ? chosenPlan.versions.find((v) => v.id === chosenPlan.currentVersionId) ?? chosenPlan.versions[0]
+    : null;
+
+  const hasCurrentActiveTier = Boolean(identity.effectiveTier);
+  const discountEval =
+    chosenPlan && pv
+      ? evaluatePurchaseBenefitDiscount(hydrated, {
+          memberId: input.memberId,
+          planId: chosenPlan.id,
+          basePriceVnd: pv.priceVnd,
+          offerId: input.offerId,
+          applyTierRenewalPrivilege: hasCurrentActiveTier && identity.addonDiscountPercent > 0,
+        })
+      : null;
+
+  const currentRank = identity.effectiveTier ? getTierRank(identity.effectiveTier.code) : 0;
+  const targetRank = getTierRank(targetTier.code);
+
+  return {
+    currentTierCode: identity.effectiveTier?.code ?? null,
+    targetTier,
+    targetPolicy,
+    isElevation: targetRank > currentRank,
+    qualifyingPlans,
+    chosenPlan,
+    chosenPlanVersion: pv,
+    pricing: discountEval,
+    deltas: {
+      bookingAdvanceDays: targetPolicy.bookingAdvanceDays - identity.bookingAdvanceDays,
+      addonDiscountPercent: targetPolicy.addonDiscountPercent - identity.addonDiscountPercent,
+      monthlyGuestPassAllowance:
+        targetPolicy.monthlyGuestPassAllowance - identity.monthlyGuestPassAllowance,
+    },
+  };
+}
+
+export function memberUpgradeTierCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    targetPlanId: string;
+    paymentMethod: PaymentMethod;
+    offerId?: string;
+    idempotencyKey?: string;
+  },
+) {
+  if (!actor || actor.status !== 'ACTIVE' || actor.role !== 'MEMBER' || !actor.memberId) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Vui lòng đăng nhập tài khoản hội viên để thực hiện nâng hạng thẻ.',
+      overrideEn: 'Active member account required to upgrade tier.',
+    });
+  }
+  const beforeIdentity = evaluateMemberIdentity(ensureMembershipIdentityHydrated(cloneState(ctx.getState())), actor.memberId);
+  const useTierDiscount =
+    Boolean(beforeIdentity.effectiveTier) && beforeIdentity.addonDiscountPercent > 0 && !input.offerId;
+
+  const purchased = purchaseMembershipCmd(ctx, actor, {
+    memberId: actor.memberId,
+    planId: input.targetPlanId,
+    paymentMethod: input.paymentMethod,
+    offerId: input.offerId,
+    applyTierRenewalPrivilege: useTierDiscount,
+    idempotencyKey: input.idempotencyKey,
+  });
+
+  const afterIdentity = evaluateMemberIdentity(ensureMembershipIdentityHydrated(cloneState(ctx.getState())), actor.memberId);
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  addAudit(
+    draft,
+    actor,
+    'MEMBER_TIER_UPGRADED',
+    'Member',
+    actor.memberId,
+    beforeIdentity.effectiveTier?.code ?? 'NONE',
+    afterIdentity.effectiveTier?.code ?? 'NONE',
+    `Upgraded via plan ${input.targetPlanId}`,
+  );
+  ctx.commit(draft);
+
+  return {
+    ...purchased,
+    previousTierCode: beforeIdentity.effectiveTier?.code ?? null,
+    identity: afterIdentity,
+  };
 }

@@ -1,5 +1,6 @@
 import {
   advanceDemoClockCmd,
+  broadcastSystemAnnouncementCmd,
   createFacilityClosureCmd,
   deleteFacilityClosureCmd,
   markAllNotificationsReadCmd,
@@ -7,24 +8,31 @@ import {
   previewCenterSettingsImpactQuery,
   previewFacilityClosureImpactQuery,
   processRefundCmd,
+  resetAccountPasswordByAdminCmd,
   syncDemoClockToNowCmd,
   updateCenterSettingsCmd,
   updateDisciplineCmd,
   updateServiceOfferingCmd,
+  updateSystemGovernanceConfigCmd,
 } from '../../application/admin/governanceHandlers';
 import {
   assignLockerCmd,
   closeAccountingPeriodCmd,
+  collectOutstandingInvoiceCmd,
   issueVatInvoiceCmd,
   logShiftHandoverCmd,
   recordFitnessAssessmentCmd,
+  recordOperatingExpenseCmd,
   returnLockerCmd,
+  transitionOperatingExpenseCmd,
   upsertMemberDossierCmd,
 } from '../../application/enterprise/enterpriseHandlers';
 import {
   addMemberNoteCmd,
   authenticateAccount,
+  authenticateAccountWithLoggingCmd,
   cancelTrialAppointmentCmd,
+  changeOwnPasswordCmd,
   convertLeadToMemberCmd,
   correctTrialAttendanceCmd,
   createMemberCmd,
@@ -40,10 +48,13 @@ import {
   updateLeadConsultationCmd,
   updateLeadStatusCmd,
   updateMemberProfileCmd,
+  updateOwnProfileCmd,
 } from '../../application/identity/identityHandlers';
 import {
   adjustEntitlementBalanceCmd,
   freezeMembershipCmd,
+  memberSelfFreezeMembershipCmd,
+  memberSelfResumeMembershipCmd,
   publishNewPlanVersionCmd,
   purchaseMembershipCmd,
   resumeMembershipCmd,
@@ -56,7 +67,10 @@ import {
   issueGuestPassCmd,
   manageMemberCardCmd,
   markGuestPassAttendanceCmd,
+  memberSelfManageCardCmd,
+  memberUpgradeTierCmd,
   previewTierPolicyChangeImpactQuery,
+  previewTierUpgradeQuery,
   publishCardArtworkVersionCmd,
   publishTierPolicyVersionCmd,
   redeemGuestPassCmd,
@@ -187,6 +201,24 @@ export class KinetiqServiceGateway implements MutationContext {
 
   authenticate(email: string, password: string): UserAccount {
     return authenticateAccount(this.state, email, password);
+  }
+
+  authenticateWithLogging(email: string, password: string): UserAccount {
+    return authenticateAccountWithLoggingCmd(this, email, password);
+  }
+
+  updateOwnProfile(
+    actor: UserAccount | null,
+    patch: Parameters<typeof updateOwnProfileCmd>[2],
+  ): UserAccount {
+    return updateOwnProfileCmd(this, actor, patch);
+  }
+
+  changeOwnPassword(
+    actor: UserAccount | null,
+    input: Parameters<typeof changeOwnPasswordCmd>[2],
+  ): UserAccount {
+    return changeOwnPasswordCmd(this, actor, input);
   }
 
   registerMemberAccount(input: {
@@ -431,6 +463,41 @@ export class KinetiqServiceGateway implements MutationContext {
     input: Parameters<typeof manageMemberCardCmd>[2],
   ) {
     return manageMemberCardCmd(this, actor, input);
+  }
+
+  memberSelfManageCard(
+    actor: UserAccount | null,
+    input: Parameters<typeof memberSelfManageCardCmd>[2],
+  ) {
+    return memberSelfManageCardCmd(this, actor, input);
+  }
+
+  previewTierUpgrade(
+    actor: UserAccount | null,
+    input: Parameters<typeof previewTierUpgradeQuery>[2],
+  ) {
+    return previewTierUpgradeQuery(this.state, actor, input);
+  }
+
+  memberUpgradeTier(
+    actor: UserAccount | null,
+    input: Parameters<typeof memberUpgradeTierCmd>[2],
+  ) {
+    return memberUpgradeTierCmd(this, actor, input);
+  }
+
+  memberSelfFreezeMembership(
+    actor: UserAccount | null,
+    membershipId: string,
+    reason: string,
+  ): { membership: Membership; affectedBookingIds: string[] } {
+    return memberSelfFreezeMembershipCmd(this, actor, membershipId, reason, (draft, sessionId) => {
+      evaluateWaitlistQueueInDraft(draft, sessionId);
+    });
+  }
+
+  memberSelfResumeMembership(actor: UserAccount | null, membershipId: string): Membership {
+    return memberSelfResumeMembershipCmd(this, actor, membershipId);
   }
 
   upsertPromotionalOffer(
@@ -901,19 +968,54 @@ export class KinetiqServiceGateway implements MutationContext {
 
   recordFitnessAssessment(
     actor: UserAccount | null,
-    input: {
-      memberId: string;
-      weightKg: number;
-      heightCm?: number;
-      bodyFatPercent: number;
-      muscleMassKg: number;
-      visceralFatLevel?: number;
-      goalVi: string;
-      injuryPrecautions?: string;
-      trainingPlanNote: string;
-    },
+    input: Parameters<typeof recordFitnessAssessmentCmd>[2],
   ): TrainerFitnessAssessment {
     return recordFitnessAssessmentCmd(this, actor, input);
+  }
+
+  recordOperatingExpense(
+    actor: UserAccount | null,
+    input: Parameters<typeof recordOperatingExpenseCmd>[2],
+  ) {
+    return recordOperatingExpenseCmd(this, actor, input);
+  }
+
+  transitionOperatingExpense(
+    actor: UserAccount | null,
+    expenseId: string,
+    action: Parameters<typeof transitionOperatingExpenseCmd>[3],
+    note?: string,
+  ) {
+    return transitionOperatingExpenseCmd(this, actor, expenseId, action, note);
+  }
+
+  collectOutstandingInvoice(
+    actor: UserAccount | null,
+    input: Parameters<typeof collectOutstandingInvoiceCmd>[2],
+  ) {
+    return collectOutstandingInvoiceCmd(this, actor, input);
+  }
+
+  updateSystemGovernanceConfig(
+    actor: UserAccount | null,
+    patch: Parameters<typeof updateSystemGovernanceConfigCmd>[2],
+    reason: string,
+  ) {
+    return updateSystemGovernanceConfigCmd(this, actor, patch, reason);
+  }
+
+  resetAccountPasswordByAdmin(
+    actor: UserAccount | null,
+    input: Parameters<typeof resetAccountPasswordByAdminCmd>[2],
+  ) {
+    return resetAccountPasswordByAdminCmd(this, actor, input);
+  }
+
+  broadcastSystemAnnouncement(
+    actor: UserAccount | null,
+    input: Parameters<typeof broadcastSystemAnnouncementCmd>[2],
+  ) {
+    return broadcastSystemAnnouncementCmd(this, actor, input);
   }
 
   resetToSeed(actor: UserAccount | null): KinetiqDatabaseState {

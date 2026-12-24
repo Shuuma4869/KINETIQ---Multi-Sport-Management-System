@@ -121,6 +121,21 @@ def create_packed_pbr_image(name, size, pixel_fn):
     return img
 
 
+def create_packed_pbr_image_fast(name, size, np_fn, py_fn):
+    try:
+        import numpy as np
+        yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+        rgb = np_fn(xx, yy, float(size), np)
+        rgba = np.ones((size, size, 4), dtype=np.float32)
+        rgba[:, :, :3] = np.clip(rgb, 0.0, 1.0)
+        img = bpy.data.images.new(name=name, width=size, height=size, alpha=False)
+        img.pixels.foreach_set(rgba.ravel())
+        img.pack()
+        return img
+    except Exception:
+        return create_packed_pbr_image(name, min(size, 256), py_fn)
+
+
 def make_textured_pbr_mat(name, img, roughness=0.52, metallic=0.0):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
@@ -182,29 +197,118 @@ def _turf_pixel(x, y, size):
     return (base * 0.92 + lane * 0.35, base * 0.98 + lane * 0.36, base * 1.04 + lane * 0.34)
 
 
+def _np_wood(xx, yy, size, np, base_rgb, grain_rgb, planks=6):
+    plank_h = size / planks
+    pid = np.floor(yy / plank_h)
+    py = (yy % plank_h) / plank_h
+    stagger = (pid % 2.0) * (size * 0.45)
+    px = (xx + stagger) % size
+    joint = (py < 0.022) | (px < 3.0)
+    h1 = np.mod(np.sin(pid * 13.7 + 1.1) * 43758.5453, 1.0)
+    tone = 0.90 + 0.18 * h1
+    grain = 0.5 + 0.5 * np.sin(yy * 0.30 + np.sin(xx * 0.048 + pid * 2.1) * 2.6)
+    micro = np.mod(np.sin((xx * 0.7 + yy * 3.3) * 91.73 + 17.13) * 43758.5453, 1.0) * 0.035
+    t = grain * 0.24 + micro
+    out = np.zeros((int(size), int(size), 3), dtype=np.float32)
+    for c in range(3):
+        col = (base_rgb[c] * (1.0 - t) + grain_rgb[c] * t) * tone
+        out[:, :, c] = np.where(joint, base_rgb[c] * 0.54, col)
+    return out
+
+
+def _np_rubber(xx, yy, size, np):
+    n = np.mod(np.sin((xx * 1.37 + yy * 7.91) * 91.73 + 17.13) * 43758.5453, 1.0)
+    fleck = np.where(n > 0.965, 0.26, np.where(n > 0.91, 0.12, 0.0))
+    base = 0.14 + n * 0.035 + fleck
+    return np.stack([base * 0.98, base, base * 1.04], axis=-1)
+
+
+def _np_travertine(xx, yy, size, np):
+    slab = size / 2.0
+    joint = (np.mod(xx, slab) < 2.5) | (np.mod(yy, slab) < 2.5)
+    vein = 0.5 + 0.5 * np.sin(xx * 0.032 + np.sin(yy * 0.055) * 2.6)
+    n = np.mod(np.sin((xx * 0.9 + yy * 2.7) * 91.73 + 17.13) * 43758.5453, 1.0) * 0.032
+    v = 0.80 + vein * 0.075 + n
+    out = np.stack([v * 1.01, v * 0.98, v * 0.93], axis=-1)
+    out[joint] = [0.66, 0.63, 0.58]
+    return out
+
+
+def _np_turf(xx, yy, size, np):
+    n = np.mod(np.sin((xx * 3.1 + yy * 5.7) * 91.73 + 17.13) * 43758.5453, 1.0)
+    lane = (np.mod(yy, 128.0) < 3.0).astype(np.float32)
+    base = 0.145 + n * 0.048
+    return np.stack([base * 0.92 + lane * 0.35, base * 0.98 + lane * 0.36, base * 1.04 + lane * 0.34], axis=-1)
+
+
+def _np_terrazzo(xx, yy, size, np):
+    n = np.mod(np.sin((xx * 2.3 + yy * 5.1) * 91.73 + 17.13) * 43758.5453, 1.0)
+    r = np.full((int(size), int(size)), 0.88, dtype=np.float32)
+    g = np.full((int(size), int(size)), 0.86, dtype=np.float32)
+    b = np.full((int(size), int(size)), 0.82, dtype=np.float32)
+    warm = n > 0.94
+    dark = (n > 0.88) & (n <= 0.94)
+    r[warm], g[warm], b[warm] = 0.78, 0.64, 0.38
+    r[dark], g[dark], b[dark] = 0.24, 0.26, 0.30
+    return np.stack([r, g, b], axis=-1)
+
+
+def _np_lightbox(xx, yy, size, np):
+    u = xx / size
+    v = yy / size
+    diag = np.clip(1.0 - np.abs(u - 0.52) * 1.4 - (1.0 - v) * 0.45, 0.0, 1.0)
+    stripe = (np.abs((u + v * 0.38) - 0.72) < 0.025).astype(np.float32)
+    r = 0.08 + diag * 0.22 + stripe * 0.82
+    g = 0.10 + diag * 0.30 + stripe * 0.70
+    b = 0.16 + diag * 0.54 + stripe * 0.14
+    return np.stack([r, g, b], axis=-1)
+
+
 def build_material_bank():
-    tex_oak = create_packed_pbr_image(
+    tex_oak = create_packed_pbr_image_fast(
         "KinetiqOakTex",
-        256,
+        512,
+        lambda xx, yy, s, np: _np_wood(xx, yy, s, np, (0.76, 0.59, 0.40), (0.58, 0.41, 0.24), planks=8),
         lambda x, y, s: _wood_pixel(x, y, s, (0.76, 0.59, 0.40), (0.58, 0.41, 0.24), planks=6),
     )
-    tex_sprung = create_packed_pbr_image(
+    tex_sprung = create_packed_pbr_image_fast(
         "KinetiqSprungOakTex",
-        256,
+        512,
+        lambda xx, yy, s, np: _np_wood(xx, yy, s, np, (0.82, 0.67, 0.48), (0.65, 0.48, 0.30), planks=12),
         lambda x, y, s: _wood_pixel(x, y, s, (0.82, 0.67, 0.48), (0.65, 0.48, 0.30), planks=10),
     )
-    tex_rubber = create_packed_pbr_image("KinetiqRubberTex", 256, _rubber_pixel)
-    tex_travertine = create_packed_pbr_image("KinetiqTravertineTex", 256, _travertine_pixel)
-    tex_turf = create_packed_pbr_image("KinetiqTurfTex", 256, _turf_pixel)
+    tex_cedar = create_packed_pbr_image_fast(
+        "KinetiqCedarSaunaTex",
+        512,
+        lambda xx, yy, s, np: _np_wood(xx, yy, s, np, (0.69, 0.44, 0.24), (0.48, 0.28, 0.14), planks=10),
+        lambda x, y, s: _wood_pixel(x, y, s, (0.69, 0.44, 0.24), (0.48, 0.28, 0.14), planks=8),
+    )
+    tex_rubber = create_packed_pbr_image_fast("KinetiqRubberTex", 512, _np_rubber, _rubber_pixel)
+    tex_travertine = create_packed_pbr_image_fast("KinetiqTravertineTex", 512, _np_travertine, _travertine_pixel)
+    tex_turf = create_packed_pbr_image_fast("KinetiqTurfTex", 512, _np_turf, _turf_pixel)
+    tex_terrazzo = create_packed_pbr_image_fast("KinetiqTerrazzoTex", 512, _np_terrazzo, _travertine_pixel)
+    tex_lightbox = create_packed_pbr_image_fast("KinetiqHeroLightboxTex", 512, _np_lightbox, _travertine_pixel)
+
+    mat_lightbox = make_textured_pbr_mat("KinetiqGymLightbox", tex_lightbox, roughness=0.22, metallic=0.05)
+    nt = mat_lightbox.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    if bsdf and "Emission Color" in bsdf.inputs:
+        for link in list(nt.links):
+            if link.to_socket == bsdf.inputs["Base Color"]:
+                nt.links.new(link.from_socket, bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = 2.1
 
     return {
         "concrete_floor": make_textured_pbr_mat("KinetiqFloorConcrete", tex_travertine, roughness=0.62, metallic=0.02),
         "podium_edge": make_pbr_mat("KinetiqPodiumPlinth", parse_hex_rgba("#2C3038"), roughness=0.45, metallic=0.18),
         "oak": make_textured_pbr_mat("KinetiqEuropeanOak", tex_oak, roughness=0.48, metallic=0.0),
+        "cedar_sauna": make_textured_pbr_mat("KinetiqCedarSauna", tex_cedar, roughness=0.52, metallic=0.0),
         "walnut": make_pbr_mat("KinetiqDarkWalnut", parse_hex_rgba("#5C4028"), roughness=0.48, metallic=0.0),
         "sprung_oak": make_textured_pbr_mat("KinetiqSprungOak", tex_sprung, roughness=0.38, metallic=0.0),
         "rubber": make_textured_pbr_mat("KinetiqRubberGym", tex_rubber, roughness=0.84, metallic=0.02),
         "turf": make_textured_pbr_mat("KinetiqTurfSlate", tex_turf, roughness=0.88, metallic=0.0),
+        "terrazzo_bar": make_textured_pbr_mat("KinetiqTerrazzoBar", tex_terrazzo, roughness=0.34, metallic=0.04),
+        "lounge_boucle": make_pbr_mat("KinetiqLoungeBoucle", parse_hex_rgba("#EFEAE0"), roughness=0.86, metallic=0.0),
         "wall_plaster": make_pbr_mat("KinetiqArchitecturalWall", parse_hex_rgba("#ECE8DF"), roughness=0.72, metallic=0.0),
         "anodized": make_pbr_mat("KinetiqAnodizedFrame", parse_hex_rgba("#202228"), roughness=0.34, metallic=0.82),
         "brass_trim": make_pbr_mat("KinetiqBrassTrim", parse_hex_rgba("#D6AE5E"), roughness=0.24, metallic=0.90),
@@ -217,15 +321,34 @@ def build_material_bank():
         "linen_mat": make_pbr_mat("KinetiqWovenYoga", parse_hex_rgba("#E2DAC8"), roughness=0.82, metallic=0.0),
         "cork": make_pbr_mat("KinetiqCork", parse_hex_rgba("#B08354"), roughness=0.85, metallic=0.0),
         "glass": make_pbr_mat("KinetiqStudioGlass", (0.74, 0.84, 0.93, 1.0), roughness=0.08, metallic=0.05, transmission=0.72, alpha=0.26),
+        "frosted_glass": make_pbr_mat("KinetiqFrostedGlass", (0.86, 0.90, 0.94, 1.0), roughness=0.34, metallic=0.02, transmission=0.45, alpha=0.46),
+        "spa_water": make_pbr_mat(
+            "KinetiqSpaWater",
+            (0.06, 0.56, 0.68, 1.0),
+            roughness=0.05,
+            metallic=0.08,
+            transmission=0.0,
+            alpha=0.94,
+            emission_rgba=(0.08, 0.62, 0.74, 1.0),
+            emission_strength=0.65,
+        ),
         "mirror": make_pbr_mat("KinetiqMirrorWall", (0.90, 0.92, 0.95, 1.0), roughness=0.03, metallic=0.97),
         "limestone": make_textured_pbr_mat("KinetiqLimestone", tex_travertine, roughness=0.44, metallic=0.02),
         "foliage": make_pbr_mat("KinetiqBotanical", parse_hex_rgba("#385842"), roughness=0.66, metallic=0.0),
+        "hero_lightbox": mat_lightbox,
         "warm_led": make_pbr_mat(
             "KinetiqWarmCoveLED",
             parse_hex_rgba("#FFF3D1"),
             roughness=0.2,
             emission_rgba=(1.0, 0.86, 0.56, 1.0),
             emission_strength=3.6,
+        ),
+        "sauna_amber_led": make_pbr_mat(
+            "KinetiqSaunaAmberLED",
+            parse_hex_rgba("#FFC870"),
+            roughness=0.2,
+            emission_rgba=(1.0, 0.68, 0.28, 1.0),
+            emission_strength=3.2,
         ),
         "gate_led": make_pbr_mat(
             "KinetiqGateGreenLED",
@@ -517,6 +640,9 @@ def build_architectural_shell(canonical, mats):
         "SPRUNG_OAK": mats["sprung_oak"],
         "STUDIO_CONCRETE": mats["concrete_floor"],
         "TURF_GRAPHITE": mats["turf"],
+        "TRAVERTINE_SPA": mats["limestone"],
+        "LOUNGE_OAK": mats["oak"],
+        "CEDAR_SAUNA": mats["cedar_sauna"],
     }
     for z in canonical["zones"]:
         zmat = zone_mat_map.get(z["floorMaterial"], mats["concrete_floor"])
@@ -541,6 +667,34 @@ def build_architectural_shell(canonical, mats):
             z["centerX"],
             0.068,
             z["centerZ"],
+            mats["brass_trim"],
+            bevel=0.002,
+            parent=root,
+        )
+
+    # Architectural Rooms (East Wellness Wing + North Lounge & Protein Bar)
+    for rm in canonical.get("architecturalRooms", []):
+        rmat = zone_mat_map.get(rm["floorMaterial"], mats["limestone"])
+        add_box(
+            f"Floor_{rm['id']}",
+            rm["width"] - 0.08,
+            0.020,
+            rm["depth"] - 0.08,
+            rm["centerX"],
+            0.073,
+            rm["centerZ"],
+            rmat,
+            bevel=0.004,
+            parent=root,
+        )
+        add_box(
+            f"Border_{rm['id']}",
+            rm["width"] - 0.02,
+            0.012,
+            rm["depth"] - 0.02,
+            rm["centerX"],
+            0.067,
+            rm["centerZ"],
             mats["brass_trim"],
             bevel=0.002,
             parent=root,
@@ -641,6 +795,103 @@ def build_architectural_shell(canonical, mats):
         elif kind == "BENCH_PRESS":
             add_box(f"{fx_id}_Pad", w, 0.09, 0.36, 0.0, 0.44, 0.0, mats["carbon_leather"], bevel=0.012, parent=f_root)
             add_box(f"{fx_id}_Base", w - 0.24, 0.34, 0.12, 0.0, 0.19, 0.0, mats["graphite"], bevel=0.008, parent=f_root)
+        elif kind == "PROTEIN_BAR":
+            add_box(f"{fx_id}_Base", w, h - 0.08, d - 0.14, 0.0, (h - 0.08) / 2.0, -0.05, mats["terrazzo_bar"], bevel=0.016, parent=f_root)
+            add_box(f"{fx_id}_Top", w + 0.18, 0.08, d + 0.14, 0.0, h - 0.04, 0.0, mats["oak"], bevel=0.012, parent=f_root)
+            add_box(f"{fx_id}_Glow", w - 0.20, 0.05, d, 0.0, 0.06, 0.02, mats["warm_led"], bevel=0.004, parent=f_root)
+            for sx in (-1.6, -0.55, 0.55, 1.6):
+                add_cyl(f"{fx_id}_StoolLeg_{sx}", 0.032, 0.68, sx, 0.34, d * 0.72, mats["graphite"], segments=10, parent=f_root)
+                add_cyl(f"{fx_id}_StoolPad_{sx}", 0.19, 0.075, sx, 0.70, d * 0.72, mats["sand_leather"], segments=16, parent=f_root)
+            add_box(f"{fx_id}_Espresso", 0.62, 0.38, 0.42, -1.2, h + 0.19, -0.10, mats["chrome"], bevel=0.012, parent=f_root)
+            add_box(f"{fx_id}_Blender", 0.28, 0.34, 0.26, 0.85, h + 0.17, -0.10, mats["anodized"], bevel=0.008, parent=f_root)
+        elif kind == "LOUNGE_SOFA":
+            add_box(f"{fx_id}_Plinth", w - 0.06, 0.16, d - 0.06, 0.0, 0.08, 0.0, mats["oak"], bevel=0.01, parent=f_root)
+            add_box(f"{fx_id}_Seat", w, 0.24, d, 0.0, 0.28, 0.0, mats["lounge_boucle"], bevel=0.035, parent=f_root)
+            add_box(f"{fx_id}_Back", w, 0.42, 0.22, 0.0, 0.56, -d / 2.0 + 0.12, mats["lounge_boucle"], bevel=0.035, parent=f_root)
+            for ax in (-w / 2.0 + 0.11, w / 2.0 - 0.11):
+                add_box(f"{fx_id}_Arm_{ax}", 0.20, 0.32, d - 0.04, ax, 0.48, 0.0, mats["lounge_boucle"], bevel=0.03, parent=f_root)
+            add_cyl(f"{fx_id}_TableTop", 0.44, 0.05, 0.0, 0.38, d * 0.92, mats["terrazzo_bar"], segments=20, parent=f_root)
+            add_cyl(f"{fx_id}_TableBase", 0.12, 0.35, 0.0, 0.18, d * 0.92, mats["brass_trim"], segments=14, parent=f_root)
+        elif kind == "LOCKER_BANK":
+            add_box(f"{fx_id}_Carcass", w, h, d, 0.0, h / 2.0, 0.0, mats["oak"], bevel=0.012, parent=f_root)
+            add_box(f"{fx_id}_ToeLED", w - 0.08, 0.06, d + 0.04, 0.0, 0.03, 0.0, mats["warm_led"], bevel=0.003, parent=f_root)
+            cols = max(4, int(round(w / 0.6)))
+            cw = w / cols
+            for ci in range(cols):
+                cx = -w / 2.0 + cw * (ci + 0.5)
+                add_box(f"{fx_id}_Door_{ci}", cw - 0.04, h - 0.22, 0.035, cx, h / 2.0 + 0.04, d / 2.0 + 0.015, mats["walnut"] if ci % 2 == 0 else mats["oak"], bevel=0.005, parent=f_root)
+                add_box(f"{fx_id}_Handle_{ci}", 0.025, 0.22, 0.03, cx + cw * 0.32, h * 0.54, d / 2.0 + 0.038, mats["brass_trim"], bevel=0.002, parent=f_root)
+        elif kind == "VANITY_MIRROR":
+            add_box(f"{fx_id}_Counter", w, 0.82, d, 0.0, 0.41, 0.0, mats["terrazzo_bar"], bevel=0.012, parent=f_root)
+            add_box(f"{fx_id}_BackLED", w - 0.16, 0.98, 0.05, 0.0, 1.38, -d / 2.0 + 0.05, mats["sauna_amber_led"], bevel=0.005, parent=f_root)
+            add_box(f"{fx_id}_Mirror", w - 0.28, 0.86, 0.04, 0.0, 1.38, -d / 2.0 + 0.09, mats["mirror"], bevel=0.004, parent=f_root)
+            for bx in (-w * 0.28, 0.0, w * 0.28):
+                add_cyl(f"{fx_id}_Basin_{bx}", 0.20, 0.11, bx, 0.87, 0.04, mats["lounge_boucle"], segments=16, parent=f_root)
+                add_cyl(f"{fx_id}_Tap_{bx}", 0.018, 0.18, bx, 0.94, -0.14, mats["brass_trim"], segments=10, parent=f_root)
+        elif kind == "SHOWER_CUBICLE":
+            add_box(f"{fx_id}_Tray", w, 0.06, d, 0.0, 0.03, 0.0, mats["limestone"], bevel=0.006, parent=f_root)
+            add_box(f"{fx_id}_WallL", 0.05, h, d, -w / 2.0 + 0.025, h / 2.0, 0.0, mats["frosted_glass"], bevel=0.002, parent=f_root)
+            add_box(f"{fx_id}_WallR", 0.05, h, d, w / 2.0 - 0.025, h / 2.0, 0.0, mats["frosted_glass"], bevel=0.002, parent=f_root)
+            add_box(f"{fx_id}_Door", w * 0.88, h - 0.08, 0.035, 0.0, h / 2.0, d / 2.0 - 0.02, mats["glass"], bevel=0.002, parent=f_root)
+            # Open-top perimeter rail frame so brass rain showerheads stay visible in dollhouse view
+            add_box(f"{fx_id}_RailF", w, 0.05, 0.06, 0.0, h - 0.025, d / 2.0 - 0.03, mats["anodized"], bevel=0.003, parent=f_root)
+            add_box(f"{fx_id}_RailB", w, 0.05, 0.06, 0.0, h - 0.025, -d / 2.0 + 0.03, mats["anodized"], bevel=0.003, parent=f_root)
+            add_box(f"{fx_id}_RailL", 0.06, 0.05, d, -w / 2.0 + 0.03, h - 0.025, 0.0, mats["anodized"], bevel=0.003, parent=f_root)
+            add_box(f"{fx_id}_RailR", 0.06, 0.05, d, w / 2.0 - 0.03, h - 0.025, 0.0, mats["anodized"], bevel=0.003, parent=f_root)
+            add_cyl(f"{fx_id}_Pipe", 0.02, 0.48, 0.0, h - 0.24, -d * 0.34, mats["brass_trim"], axis="Z", segments=10, parent=f_root)
+            add_cyl(f"{fx_id}_Head", 0.16, 0.035, 0.0, h - 0.26, -d * 0.18, mats["brass_trim"], segments=16, parent=f_root)
+        elif kind == "SAUNA_CABIN":
+            # Cedar Nordic Sauna with open-top rim frame so benches & glowing amber stones show in dollhouse view
+            add_box(f"{fx_id}_Floor", w, 0.05, d, 0.0, 0.025, 0.0, mats["cedar_sauna"], bevel=0.005, parent=f_root)
+            add_box(f"{fx_id}_BackW", w, h, 0.14, 0.0, h / 2.0, -d / 2.0 + 0.07, mats["cedar_sauna"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_SideE", 0.14, h, d, w / 2.0 - 0.07, h / 2.0, 0.0, mats["cedar_sauna"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_SideW", 0.14, h, d * 0.55, -w / 2.0 + 0.07, h / 2.0, -d * 0.22, mats["cedar_sauna"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_FrontGlass", w - 0.22, h - 0.18, 0.045, 0.0, h / 2.0, d / 2.0 - 0.06, mats["glass"], bevel=0.002, parent=f_root)
+            add_box(f"{fx_id}_BeamF", w, 0.10, 0.12, 0.0, h - 0.05, d / 2.0 - 0.06, mats["anodized"], bevel=0.004, parent=f_root)
+            add_box(f"{fx_id}_BeamB", w, 0.10, 0.12, 0.0, h - 0.05, -d / 2.0 + 0.06, mats["anodized"], bevel=0.004, parent=f_root)
+            add_box(f"{fx_id}_BeamL", 0.12, 0.10, d, -w / 2.0 + 0.06, h - 0.05, 0.0, mats["anodized"], bevel=0.004, parent=f_root)
+            add_box(f"{fx_id}_BeamR", 0.12, 0.10, d, w / 2.0 - 0.06, h - 0.05, 0.0, mats["anodized"], bevel=0.004, parent=f_root)
+            add_box(f"{fx_id}_BenchHigh", w - 0.34, 0.09, 0.72, 0.0, 0.88, -d / 2.0 + 0.52, mats["cedar_sauna"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_BenchLow", w - 0.34, 0.09, 0.65, 0.0, 0.48, -d / 2.0 + 1.15, mats["cedar_sauna"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_AmberGlow", w - 0.42, 0.06, 0.08, 0.0, 0.82, -d / 2.0 + 0.88, mats["sauna_amber_led"], bevel=0.003, parent=f_root)
+            add_cyl(f"{fx_id}_Stove", 0.28, 0.76, -w * 0.28, 0.38, d * 0.18, mats["graphite"], segments=16, parent=f_root)
+            add_cyl(f"{fx_id}_Stones", 0.24, 0.10, -w * 0.28, 0.79, d * 0.18, mats["sauna_amber_led"], segments=14, parent=f_root)
+        elif kind == "COLD_PLUNGE":
+            add_box(f"{fx_id}_Shell", w, h - 0.08, d, 0.0, (h - 0.08) / 2.0, 0.0, mats["terrazzo_bar"], bevel=0.025, parent=f_root)
+            add_box(f"{fx_id}_Water", w - 0.26, 0.09, d - 0.26, 0.0, h - 0.03, 0.0, mats["spa_water"], bevel=0.004, parent=f_root)
+            add_box(f"{fx_id}_RimF", w, 0.06, 0.13, 0.0, h - 0.03, d / 2.0 - 0.065, mats["terrazzo_bar"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_RimB", w, 0.06, 0.13, 0.0, h - 0.03, -d / 2.0 + 0.065, mats["terrazzo_bar"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_RimL", 0.13, 0.06, d, -w / 2.0 + 0.065, h - 0.03, 0.0, mats["terrazzo_bar"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_RimR", 0.13, 0.06, d, w / 2.0 - 0.065, h - 0.03, 0.0, mats["terrazzo_bar"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_Step", w * 0.65, 0.24, 0.36, 0.0, 0.12, d / 2.0 + 0.18, mats["oak"], bevel=0.008, parent=f_root)
+        elif kind == "RECOVERY_LOUNGER":
+            add_box(f"{fx_id}_Frame", w, 0.22, d, 0.0, 0.14, 0.0, mats["oak"], bevel=0.012, parent=f_root)
+            add_box(f"{fx_id}_Pad", w - 0.06, 0.12, d - 0.12, 0.0, 0.31, 0.04, mats["lounge_boucle"], bevel=0.024, parent=f_root)
+            add_box(f"{fx_id}_Head", w - 0.06, 0.11, 0.56, 0.0, 0.48, -d * 0.28, mats["lounge_boucle"], rot_x=-0.42, bevel=0.02, parent=f_root)
+        elif kind == "GYM_LIGHTBOX":
+            add_box(f"{fx_id}_Frame", w, h, d, 0.0, h / 2.0 + 0.35, 0.0, mats["anodized"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_Panel", w - 0.12, h - 0.12, d + 0.03, 0.0, h / 2.0 + 0.35, 0.015, mats["hero_lightbox"], bevel=0.004, parent=f_root)
+        elif kind == "CABLE_CROSSOVER":
+            for sx in (-w / 2.0 + 0.25, w / 2.0 - 0.25):
+                add_box(f"{fx_id}_Tower_{sx}", 0.28, h, 0.42, sx, h / 2.0, 0.0, mats["graphite"], bevel=0.008, parent=f_root)
+                add_box(f"{fx_id}_Stack_{sx}", 0.22, 1.55, 0.20, sx, 0.88, -0.10, mats["carbon_leather"], bevel=0.006, parent=f_root)
+                add_cyl(f"{fx_id}_Rail_{sx}", 0.025, h - 0.25, sx, h / 2.0, 0.22, mats["chrome"], segments=10, parent=f_root)
+            add_box(f"{fx_id}_Beam", w - 0.22, 0.11, 0.18, 0.0, h - 0.08, 0.0, mats["graphite"], bevel=0.006, parent=f_root)
+            add_cyl(f"{fx_id}_PullUp", 0.022, w * 0.45, 0.0, h - 0.16, 0.16, mats["solar"], axis="X", segments=10, parent=f_root)
+        elif kind == "ARCHED_PROP_NICHE":
+            # Back wall sits at +d/2 so shelves + warm LEDs open forward toward -d (studio interior)
+            add_box(f"{fx_id}_Back", w, h, 0.06, 0.0, h / 2.0, d / 2.0 - 0.03, mats["wall_plaster"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_SideL", 0.06, h, d, -w / 2.0 + 0.03, h / 2.0, 0.0, mats["wall_plaster"], bevel=0.006, parent=f_root)
+            add_box(f"{fx_id}_SideR", 0.06, h, d, w / 2.0 - 0.03, h / 2.0, 0.0, mats["wall_plaster"], bevel=0.006, parent=f_root)
+            for sy in (0.58, 1.05, 1.48):
+                add_box(f"{fx_id}_Shelf_{sy}", w - 0.12, 0.04, d - 0.02, 0.0, sy, 0.0, mats["oak"], bevel=0.004, parent=f_root)
+                add_box(f"{fx_id}_LED_{sy}", w - 0.16, 0.03, 0.04, 0.0, sy + 0.34, d / 2.0 - 0.08, mats["warm_led"], bevel=0.002, parent=f_root)
+            for tx in (-0.18, 0.0, 0.18):
+                add_cyl(f"{fx_id}_Towel_{tx}", 0.055, 0.20, tx, 0.65, 0.0, mats["sand_leather"], axis="Z", segments=10, parent=f_root)
+            add_cyl(f"{fx_id}_ArchLED", w * 0.44, 0.05, 0.0, h - 0.14, d / 2.0 - 0.06, mats["warm_led"], axis="Z", segments=18, parent=f_root)
+        elif kind == "STEEL_COLUMN":
+            add_box(f"{fx_id}_Core", w, h, d, 0.0, h / 2.0, 0.0, mats["anodized"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_Base", w + 0.08, 0.10, d + 0.08, 0.0, 0.05, 0.0, mats["brass_trim"], bevel=0.004, parent=f_root)
 
     # Backlit Arched Feature Mirrors in Pilates Studio (East wall inspired by Sola Reformer reference)
     for idx, mz in enumerate([1.2, 3.0, 4.8]):
@@ -776,10 +1027,12 @@ def run_pipeline(canonical_path, out_dir, render_dir=None):
 
         anchors = canonical["cameraAnchors"]
         cam_specs = [
-            ("01-blender-dollhouse-overview.png", anchors["OVERVIEW"]["position"], anchors["OVERVIEW"]["target"], 40),
+            ("01-blender-dollhouse-overview.png", anchors["OVERVIEW"]["position"], anchors["OVERVIEW"]["target"], 38),
             ("02-blender-pilates-studio.png", anchors["PILATES"]["position"], anchors["PILATES"]["target"], 42),
             ("03-blender-gym-zone.png", anchors["GYM"]["position"], anchors["GYM"]["target"], 42),
             ("04-blender-reformer-closeup.png", (4.5, 1.85, 3.8), (2.2, 0.45, 2.2), 54),
+            ("05-blender-wellness-spa.png", anchors["WELLNESS_SPA"]["position"], anchors["WELLNESS_SPA"]["target"], 38),
+            ("06-blender-lounge-bar.png", anchors["LOUNGE_BAR"]["position"], anchors["LOUNGE_BAR"]["target"], 40),
         ]
         for fname, pos, tgt, lens in cam_specs:
             cam = add_studio_camera(f"Cam_{fname}", pos, tgt, lens=lens)

@@ -136,7 +136,7 @@ export const HomePage: React.FC = () => {
             {/* Quiet structural metrics strip */}
             <div className="pt-6 border-t border-[#E9EAEE] grid grid-cols-3 gap-6">
               <div>
-                <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#17181C]">850 m²</p>
+                <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#17181C]">1.180 m²</p>
                 <p className="text-xs sm:text-sm text-[#686D76] mt-0.5">
                   {locale === 'vi' ? '5 phân khu kiến trúc' : '5 architectural zones'}
                 </p>

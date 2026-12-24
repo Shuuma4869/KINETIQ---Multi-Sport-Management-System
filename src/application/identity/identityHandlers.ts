@@ -31,6 +31,7 @@ import {
   LeadStatus,
   Member,
   Role,
+  SystemGovernanceConfig,
   TrialAppointment,
   UserAccount,
 } from '../../domains/shared/types';
@@ -57,6 +58,63 @@ export const ALLOWED_LEAD_TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
   CANCELLED: [],
 };
 
+export function validatePasswordAgainstPolicy(
+  password: string,
+  config?: SystemGovernanceConfig,
+): { valid: boolean; checks: Array<{ key: string; ok: boolean; labelVi: string; labelEn: string }> } {
+  const minLen = config?.passwordMinLength ?? 8;
+  const reqUpper = config?.passwordRequireUppercase ?? true;
+  const reqNum = config?.passwordRequireNumber ?? true;
+  const reqSpecial = config?.passwordRequireSpecial ?? true;
+
+  const checks = [
+    {
+      key: 'length',
+      ok: password.length >= minLen,
+      labelVi: `Tối thiểu ${minLen} ký tự`,
+      labelEn: `At least ${minLen} characters`,
+    },
+    ...(reqUpper
+      ? [
+          {
+            key: 'upper',
+            ok: /[A-Z]/.test(password),
+            labelVi: 'Có ít nhất 1 chữ in hoa (A–Z)',
+            labelEn: 'At least 1 uppercase letter (A–Z)',
+          },
+        ]
+      : []),
+    {
+      key: 'lower',
+      ok: /[a-z]/.test(password),
+      labelVi: 'Có ít nhất 1 chữ thường (a–z)',
+      labelEn: 'At least 1 lowercase letter (a–z)',
+    },
+    ...(reqNum
+      ? [
+          {
+            key: 'number',
+            ok: /\d/.test(password),
+            labelVi: 'Có ít nhất 1 chữ số (0–9)',
+            labelEn: 'At least 1 digit (0–9)',
+          },
+        ]
+      : []),
+    ...(reqSpecial
+      ? [
+          {
+            key: 'special',
+            ok: /[^A-Za-z0-9]/.test(password),
+            labelVi: 'Có ít nhất 1 ký tự đặc biệt (!@#$...)',
+            labelEn: 'At least 1 special character (!@#$...)',
+          },
+        ]
+      : []),
+  ];
+
+  return { valid: checks.every((c) => c.ok), checks };
+}
+
 export function authenticateAccount(
   state: KinetiqDatabaseState,
   email: string,
@@ -76,11 +134,112 @@ export function authenticateAccount(
   return acc;
 }
 
+export function authenticateAccountWithLoggingCmd(
+  ctx: MutationContext,
+  email: string,
+  password: string,
+): UserAccount {
+  const draft = cloneState(ctx.getState());
+  const normalized = email.trim().toLowerCase();
+  const nowIso = draft.demoClockIso;
+  const maxAttempts = draft.governanceConfig?.maxFailedLoginAttempts ?? 5;
+  if (!Array.isArray(draft.securityEvents)) draft.securityEvents = [];
+
+  const acc = draft.accounts.find((a) => a.email.toLowerCase() === normalized);
+  if (!acc) {
+    draft.securityEvents.unshift({
+      id: uid('sec'),
+      actorEmail: normalized || 'unknown',
+      eventType: 'LOGIN_FAILED',
+      summaryVi: 'Đăng nhập thất bại: email không tồn tại trong hệ thống.',
+      createdAt: nowIso,
+    });
+    ctx.commit(draft);
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Email hoặc mật khẩu không chính xác.',
+      overrideEn: 'Invalid email or password.',
+    });
+  }
+
+  if (acc.status !== 'ACTIVE') {
+    draft.securityEvents.unshift({
+      id: uid('sec'),
+      actorId: acc.id,
+      actorEmail: acc.email,
+      actorRole: acc.role,
+      eventType: 'LOGIN_FAILED',
+      summaryVi: 'Từ chối đăng nhập: tài khoản đang tạm khóa hoặc ngưng hoạt động.',
+      createdAt: nowIso,
+    });
+    ctx.commit(draft);
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Tài khoản hiện đang bị khóa hoặc ngưng hoạt động. Vui lòng liên hệ Quản trị Hệ thống.',
+      overrideEn: 'Account is suspended or inactive. Contact System Admin.',
+    });
+  }
+
+  if (acc.passwordDemo !== password) {
+    const nextFails = (acc.failedLoginAttempts ?? 0) + 1;
+    acc.failedLoginAttempts = nextFails;
+    if (nextFails >= maxAttempts) {
+      acc.lockedUntil = addMinutesIso(nowIso, 15);
+      draft.securityEvents.unshift({
+        id: uid('sec'),
+        actorId: acc.id,
+        actorEmail: acc.email,
+        actorRole: acc.role,
+        eventType: 'ACCOUNT_LOCKED',
+        summaryVi: `Cảnh báo bảo mật: nhập sai mật khẩu ${nextFails}/${maxAttempts} lần liên tiếp.`,
+        createdAt: nowIso,
+      });
+    } else {
+      draft.securityEvents.unshift({
+        id: uid('sec'),
+        actorId: acc.id,
+        actorEmail: acc.email,
+        actorRole: acc.role,
+        eventType: 'LOGIN_FAILED',
+        summaryVi: `Sai mật khẩu (lần ${nextFails}/${maxAttempts}).`,
+        createdAt: nowIso,
+      });
+    }
+    ctx.commit(draft);
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi:
+        nextFails >= maxAttempts
+          ? `Bạn đã nhập sai mật khẩu ${nextFails} lần. Vui lòng kiểm tra lại hoặc liên hệ Quản trị viên đặt lại mật khẩu.`
+          : `Email hoặc mật khẩu không chính xác (còn ${Math.max(0, maxAttempts - nextFails)} lần thử theo chính sách bảo mật).`,
+      overrideEn: 'Invalid email or password.',
+    });
+  }
+
+  acc.failedLoginAttempts = 0;
+  acc.lockedUntil = undefined;
+  acc.lastLoginAt = nowIso;
+  draft.securityEvents.unshift({
+    id: uid('sec'),
+    actorId: acc.id,
+    actorEmail: acc.email,
+    actorRole: acc.role,
+    eventType: 'LOGIN_SUCCESS',
+    summaryVi: 'Đăng nhập thành công vào hệ thống.',
+    createdAt: nowIso,
+  });
+  ctx.commit(draft);
+  return acc;
+}
+
 export function registerMemberAccountCmd(
   ctx: MutationContext,
   input: { fullName: string; email: string; phone: string; password: string },
 ): { account: UserAccount; member: Member } {
   const draft = cloneState(ctx.getState());
+  if (draft.governanceConfig?.featureFlags?.selfRegistration === false) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Cổng tự đăng ký hội viên hiện đang tạm đóng bởi Quản trị Hệ thống.',
+      overrideEn: 'Public self-registration is currently disabled by system governance.',
+    });
+  }
   const emailNorm = input.email.trim().toLowerCase();
   const phoneNorm = input.phone.trim();
 
@@ -1466,6 +1625,187 @@ export function updateAccountStatusCmd(
     );
   }
   addAudit(draft, auth, 'ACCOUNT_STATUS_UPDATED', 'UserAccount', acc.id, prev, status);
+  ctx.commit(draft);
+  return acc;
+}
+
+export function updateOwnProfileCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  patch: {
+    displayName?: string;
+    phone?: string;
+    address?: string;
+    emergencyContact?: string;
+    bioVi?: string;
+    bioEn?: string;
+  },
+): UserAccount {
+  if (!actor || actor.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Vui lòng đăng nhập tài khoản đang hoạt động để cập nhật hồ sơ.',
+      overrideEn: 'Active authentication required to update your profile.',
+    });
+  }
+  const draft = cloneState(ctx.getState());
+  const acc = draft.accounts.find((a) => a.id === actor.id);
+  if (!acc) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const cleanName = patch.displayName?.trim();
+  const cleanPhone = patch.phone?.trim();
+  if (patch.displayName !== undefined && (!cleanName || cleanName.length < 2)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Họ và tên hiển thị phải có tối thiểu 2 ký tự.',
+      overrideEn: 'Display name must be at least 2 characters.',
+    });
+  }
+  if (cleanPhone && !/^[0-9+\-\s]{9,15}$/.test(cleanPhone)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Số điện thoại không đúng định dạng (9–15 chữ số).',
+      overrideEn: 'Invalid phone number format (9–15 digits).',
+    });
+  }
+
+  const prevName = acc.displayName;
+  if (cleanName) acc.displayName = cleanName;
+
+  if (acc.memberId) {
+    const member = draft.members.find((m) => m.id === acc.memberId);
+    if (member) {
+      if (cleanPhone && draft.members.some((m) => m.id !== member.id && m.phone === cleanPhone)) {
+        throw new KinetiqBusinessError('DUPLICATE_CONTACT', undefined, {
+          overrideVi: 'Số điện thoại này đã được sử dụng bởi hồ sơ hội viên khác.',
+          overrideEn: 'Phone number is already registered by another member.',
+        });
+      }
+      if (cleanName) member.fullName = cleanName;
+      if (cleanPhone) member.phone = cleanPhone;
+      if (patch.address !== undefined && patch.address.trim()) {
+        member.address = patch.address.trim();
+      }
+      if (patch.emergencyContact !== undefined && patch.emergencyContact.trim()) {
+        member.emergencyContact = patch.emergencyContact.trim();
+      }
+      member.version += 1;
+    }
+  }
+
+  if (acc.staffId) {
+    const st = draft.staff.find((s) => s.id === acc.staffId);
+    if (st) {
+      if (cleanName) st.fullName = cleanName;
+      if (cleanPhone) st.phone = cleanPhone;
+    }
+  }
+
+  if (acc.trainerId) {
+    const tr = draft.trainers.find((t) => t.id === acc.trainerId);
+    if (tr) {
+      if (cleanName) tr.fullName = cleanName;
+      if (cleanPhone) tr.phone = cleanPhone;
+      if (patch.bioVi !== undefined) tr.bioVi = patch.bioVi.trim();
+      if (patch.bioEn !== undefined) tr.bioEn = patch.bioEn.trim();
+    }
+  }
+
+  addAudit(
+    draft,
+    acc,
+    'ACCOUNT_PROFILE_UPDATED',
+    'UserAccount',
+    acc.id,
+    prevName,
+    acc.displayName,
+    'Cập nhật hồ sơ cá nhân tự phục vụ',
+  );
+  ctx.commit(draft);
+  return acc;
+}
+
+export function changeOwnPasswordCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+  },
+): UserAccount {
+  if (!actor || actor.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Phiên đăng nhập không hợp lệ.',
+      overrideEn: 'Active authentication required.',
+    });
+  }
+  const draft = cloneState(ctx.getState());
+  const acc = draft.accounts.find((a) => a.id === actor.id);
+  if (!acc) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (acc.passwordDemo !== input.currentPassword) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Mật khẩu hiện tại không chính xác.',
+      overrideEn: 'Current password is incorrect.',
+    });
+  }
+  if (input.newPassword !== input.confirmPassword) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Mật khẩu mới và xác nhận mật khẩu không khớp.',
+      overrideEn: 'New password and confirmation do not match.',
+    });
+  }
+  if (input.newPassword === input.currentPassword) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Mật khẩu mới không được trùng với mật khẩu hiện tại.',
+      overrideEn: 'New password must be different from your current password.',
+    });
+  }
+
+  const check = validatePasswordAgainstPolicy(input.newPassword, draft.governanceConfig);
+  if (!check.valid) {
+    const failed = check.checks.filter((c) => !c.ok).map((c) => c.labelVi).join(', ');
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Mật khẩu mới chưa đạt tiêu chuẩn bảo mật: ${failed}.`,
+      overrideEn: 'New password does not meet security policy requirements.',
+    });
+  }
+
+  acc.passwordDemo = input.newPassword;
+  acc.passwordUpdatedAt = draft.demoClockIso;
+  acc.failedLoginAttempts = 0;
+  acc.lockedUntil = undefined;
+
+  if (!Array.isArray(draft.securityEvents)) draft.securityEvents = [];
+  draft.securityEvents.unshift({
+    id: uid('sec'),
+    actorId: acc.id,
+    actorEmail: acc.email,
+    actorRole: acc.role,
+    eventType: 'PASSWORD_CHANGED',
+    summaryVi: 'Tài khoản đã tự đổi mật khẩu thành công.',
+    createdAt: draft.demoClockIso,
+  });
+
+  addNotification(draft, {
+    recipientActorId: acc.id,
+    category: 'SYSTEM',
+    titleVi: 'Mật khẩu đã được cập nhật',
+    titleEn: 'Password Updated',
+    bodyVi: 'Mật khẩu đăng nhập tài khoản KINETIQ của bạn vừa được thay đổi thành công.',
+    bodyEn: 'Your KINETIQ account password has been changed successfully.',
+    linkTo:
+      acc.role === 'MEMBER'
+        ? '/member/profile'
+        : acc.role === 'RECEPTIONIST'
+          ? '/reception/account'
+          : acc.role === 'TRAINER'
+            ? '/trainer/account'
+            : acc.role === 'ACCOUNTANT'
+              ? '/finance/account'
+              : acc.role === 'MANAGER'
+                ? '/management/account'
+                : '/admin/account',
+  });
+  addAudit(draft, acc, 'ACCOUNT_PASSWORD_CHANGED', 'UserAccount', acc.id, undefined, 'UPDATED', 'Self-service password change');
   ctx.commit(draft);
   return acc;
 }

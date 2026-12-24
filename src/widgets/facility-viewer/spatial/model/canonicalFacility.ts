@@ -17,7 +17,10 @@ export type ZoneFloorMaterial =
   | 'OAK_WARM'
   | 'SPRUNG_OAK'
   | 'STUDIO_CONCRETE'
-  | 'TURF_GRAPHITE';
+  | 'TURF_GRAPHITE'
+  | 'TRAVERTINE_SPA'
+  | 'LOUNGE_OAK'
+  | 'CEDAR_SAUNA';
 
 export type WallKind = 'ARCHITECTURAL' | 'GLAZED_PARTITION' | 'MIRROR_WALL';
 
@@ -31,7 +34,35 @@ export type FixtureKind =
   | 'LIGHT_COVE'
   | 'PLANT_PLANTER'
   | 'PROP_SHELF'
-  | 'BRAND_WALL';
+  | 'BRAND_WALL'
+  | 'PROTEIN_BAR'
+  | 'LOUNGE_SOFA'
+  | 'LOCKER_BANK'
+  | 'SHOWER_CUBICLE'
+  | 'VANITY_MIRROR'
+  | 'SAUNA_CABIN'
+  | 'RECOVERY_LOUNGER'
+  | 'COLD_PLUNGE'
+  | 'CABLE_CROSSOVER'
+  | 'GYM_LIGHTBOX'
+  | 'ARCHED_PROP_NICHE'
+  | 'STEEL_COLUMN';
+
+export interface SpatialArchitecturalRoom {
+  id: string;
+  labelVi: string;
+  labelEn: string;
+  centerX: number;
+  centerZ: number;
+  width: number;
+  depth: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  floorMaterial: ZoneFloorMaterial;
+  baseColorHex: string;
+}
 
 export interface SpatialBounds {
   minX: number;
@@ -132,7 +163,9 @@ export type CanonicalCameraPresetKey =
   | 'PILATES'
   | 'DANCE'
   | 'PT'
-  | 'RECEPTION';
+  | 'RECEPTION'
+  | 'LOUNGE_BAR'
+  | 'WELLNESS_SPA';
 
 export interface SpatialCameraAnchor {
   key: CanonicalCameraPresetKey;
@@ -149,6 +182,7 @@ export interface CanonicalSpatialFacility {
   geometryRevision: string;
   bounds: SpatialBounds;
   zones: SpatialZone[];
+  architecturalRooms: SpatialArchitecturalRoom[];
   walls: SpatialWallSegment[];
   openings: SpatialOpening[];
   equipment: SpatialEquipmentNode[];
@@ -246,13 +280,13 @@ export function buildCanonicalSpatialFacility(
 ): CanonicalSpatialFacility {
   const bounds: SpatialBounds = {
     minX: -16.2,
-    maxX: 10.6,
-    minZ: -12.6,
-    maxZ: 10.2,
-    width: 26.8,
-    depth: 22.8,
-    centerX: -2.8,
-    centerZ: -1.2,
+    maxX: 18.6,
+    minZ: -14.6,
+    maxZ: 10.8,
+    width: 34.8,
+    depth: 25.4,
+    centerX: 1.2,
+    centerZ: -1.9,
   };
 
   const zones: SpatialZone[] = areas.map((area) => {
@@ -296,19 +330,99 @@ export function buildCanonicalSpatialFacility(
     };
   });
 
-  // Architectural Walls & Glazed Partitions aligned strictly with zone coordinates
+  // Non-bookable Architectural Rooms: East Wellness Wing + North Lounge & Protein Bar Pavilion
+  const architecturalRooms: SpatialArchitecturalRoom[] = [
+    {
+      id: 'room_reception_bar',
+      labelVi: 'Lounge & Quầy Protein',
+      labelEn: 'Lounge & Protein Bar',
+      minX: 2.2,
+      maxX: 8.6,
+      minZ: -13.8,
+      maxZ: -8.9,
+      centerX: 5.4,
+      centerZ: -11.35,
+      width: 6.4,
+      depth: 4.9,
+      floorMaterial: 'LOUNGE_OAK',
+      baseColorHex: '#F3ECE0',
+    },
+    {
+      id: 'room_locker_women',
+      labelVi: 'Phòng thay đồ Nữ & Tắm',
+      labelEn: 'Women’s Locker & Shower',
+      minX: 8.8,
+      maxX: 17.4,
+      minZ: -11.2,
+      maxZ: -4.6,
+      centerX: 13.1,
+      centerZ: -7.9,
+      width: 8.6,
+      depth: 6.6,
+      floorMaterial: 'TRAVERTINE_SPA',
+      baseColorHex: '#F2EEE7',
+    },
+    {
+      id: 'room_locker_men',
+      labelVi: 'Phòng thay đồ Nam & Tắm',
+      labelEn: 'Men’s Locker & Shower',
+      minX: 8.8,
+      maxX: 17.4,
+      minZ: -4.4,
+      maxZ: 1.8,
+      centerX: 13.1,
+      centerZ: -1.3,
+      width: 8.6,
+      depth: 6.2,
+      floorMaterial: 'TRAVERTINE_SPA',
+      baseColorHex: '#ECEAE4',
+    },
+    {
+      id: 'room_sauna_recovery',
+      labelVi: 'Xông hơi Cedar & Phục hồi',
+      labelEn: 'Cedar Sauna & Recovery',
+      minX: 8.8,
+      maxX: 17.4,
+      minZ: 2.0,
+      maxZ: 8.5,
+      centerX: 13.1,
+      centerZ: 5.25,
+      width: 8.6,
+      depth: 6.5,
+      floorMaterial: 'CEDAR_SAUNA',
+      baseColorHex: '#E9DFD0',
+    },
+  ];
+
+  // Architectural Walls & Glazed Partitions aligned strictly with zone coordinates & East Wellness Wing
   const walls: SpatialWallSegment[] = [
-    // North outer facade cutaway curb + clear lobby glass flanking main QR entrance
+    // North outer facade cutaway curb + clear lobby glass flanking main QR entrance + North Pavilion step
     { id: 'w-north-w', kind: 'ARCHITECTURAL', x1: -14.2, z1: -11.4, x2: -3.2, z2: -11.4, height: 0.44, thickness: 0.2 },
     { id: 'w-north-lobby-glass-l', kind: 'GLAZED_PARTITION', x1: -3.2, z1: -11.4, x2: -1.8, z2: -11.4, height: 2.2, thickness: 0.08 },
     { id: 'w-north-lobby-glass-r', kind: 'GLAZED_PARTITION', x1: 0.6, z1: -11.4, x2: 2.2, z2: -11.4, height: 2.2, thickness: 0.08 },
-    { id: 'w-north-e', kind: 'ARCHITECTURAL', x1: 2.2, z1: -11.4, x2: 8.6, z2: -11.4, height: 2.4, thickness: 0.2 },
+    { id: 'w-pavilion-west', kind: 'GLAZED_PARTITION', x1: 2.2, z1: -13.8, x2: 2.2, z2: -11.4, height: 2.35, thickness: 0.08 },
+    { id: 'w-pavilion-north', kind: 'ARCHITECTURAL', x1: 2.2, z1: -13.8, x2: 8.6, z2: -13.8, height: 0.52, thickness: 0.2 },
+    { id: 'w-pavilion-east', kind: 'GLAZED_PARTITION', x1: 8.6, z1: -13.8, x2: 8.6, z2: -11.4, height: 2.35, thickness: 0.08 },
 
-    // West & East outer architectural shell (cutaway stepped height on South for dollhouse sightlines)
+    // East Wellness Wing Outer Shell (North, East stepped cutaway, South low plinth)
+    { id: 'w-wellness-north', kind: 'ARCHITECTURAL', x1: 8.6, z1: -11.4, x2: 17.6, z2: -11.4, height: 2.55, thickness: 0.22 },
+    { id: 'w-wellness-east-n', kind: 'ARCHITECTURAL', x1: 17.6, z1: -11.4, x2: 17.6, z2: 1.8, height: 2.65, thickness: 0.22 },
+    { id: 'w-wellness-east-s', kind: 'ARCHITECTURAL', x1: 17.6, z1: 1.8, x2: 17.6, z2: 8.7, height: 1.55, thickness: 0.22 },
+    { id: 'w-wellness-south', kind: 'ARCHITECTURAL', x1: 8.6, z1: 8.7, x2: 17.6, z2: 8.7, height: 0.44, thickness: 0.22 },
+
+    // Wellness Wing Spine Partitions (x = 8.6) with clean doorway openings
+    { id: 'w-east-spine-1', kind: 'ARCHITECTURAL', x1: 8.6, z1: -11.4, x2: 8.6, z2: -10.1, height: 2.4, thickness: 0.16 },
+    { id: 'w-east-spine-2', kind: 'ARCHITECTURAL', x1: 8.6, z1: -8.6, x2: 8.6, z2: -2.4, height: 2.4, thickness: 0.16 },
+    { id: 'w-east-spine-3', kind: 'ARCHITECTURAL', x1: 8.6, z1: -0.8, x2: 8.6, z2: 6.7, height: 2.35, thickness: 0.16 },
+    { id: 'w-east-spine-4', kind: 'ARCHITECTURAL', x1: 8.6, z1: 8.2, x2: 8.6, z2: 8.7, height: 1.45, thickness: 0.16 },
+
+    // Wellness Internal Dividers (Women / Men / Sauna & Recovery)
+    { id: 'w-locker-divider-1', kind: 'ARCHITECTURAL', x1: 8.6, z1: -4.5, x2: 17.6, z2: -4.5, height: 2.15, thickness: 0.16 },
+    { id: 'w-sauna-divider-2', kind: 'GLAZED_PARTITION', x1: 8.6, z1: 1.9, x2: 17.6, z2: 1.9, height: 2.1, thickness: 0.08 },
+
+    // West outer architectural shell (cutaway stepped height on South for dollhouse sightlines)
     { id: 'w-west-north', kind: 'ARCHITECTURAL', x1: -14.2, z1: -11.4, x2: -14.2, z2: 0.8, height: 2.8, thickness: 0.2 },
     { id: 'w-west-south', kind: 'ARCHITECTURAL', x1: -14.2, z1: 0.8, x2: -14.2, z2: 8.7, height: 1.5, thickness: 0.2 },
-    { id: 'w-east-north', kind: 'ARCHITECTURAL', x1: 8.6, z1: -11.4, x2: 8.6, z2: 0.2, height: 2.8, thickness: 0.2 },
-    { id: 'w-east-south', kind: 'ARCHITECTURAL', x1: 8.6, z1: 0.2, x2: 8.6, z2: 8.7, height: 1.5, thickness: 0.2 },
 
     // Low perimeter south plinth rail (preserves camera dollhouse visibility while enclosing studio spaces)
     { id: 'w-south-low', kind: 'ARCHITECTURAL', x1: -14.2, z1: 8.7, x2: 8.6, z2: 8.7, height: 0.42, thickness: 0.22 },
@@ -347,6 +461,9 @@ export function buildCanonicalSpatialFacility(
     { id: 'open-pilates', x1: 0.0, z1: 1.6, x2: 0.0, z2: 3.8, labelVi: 'Cửa Pilates Studio', labelEn: 'Pilates Studio Door' },
     { id: 'open-dance', x1: -9.5, z1: 1.75, x2: -7.1, z2: 1.75, labelVi: 'Cửa Shuffle Dance', labelEn: 'Dance Studio Door' },
     { id: 'open-pt', x1: -3.2, z1: 1.75, x2: -1.2, z2: 1.75, labelVi: 'Lối vào PT Private', labelEn: 'PT Zone Entry' },
+    { id: 'open-locker-women', x1: 8.6, z1: -10.1, x2: 8.6, z2: -8.6, labelVi: 'Lối vào Locker Nữ', labelEn: 'Women’s Locker Door' },
+    { id: 'open-locker-men', x1: 8.6, z1: -2.4, x2: 8.6, z2: -0.8, labelVi: 'Lối vào Locker Nam', labelEn: 'Men’s Locker Door' },
+    { id: 'open-sauna', x1: 8.6, z1: 6.7, x2: 8.6, z2: 8.2, labelVi: 'Lối vào Sauna & Recovery', labelEn: 'Sauna & Recovery Door' },
   ];
 
   const equipmentNodes: SpatialEquipmentNode[] = equipment.map((eq) => {
@@ -525,6 +642,315 @@ export function buildCanonicalSpatialFacility(
       height: 0.48,
       zoneId: 'area_pt',
     },
+    // --- Stage 4 Flagship Expansion: Lounge Bar, Gym Lightboxes/Cable, Arched Niche, Lockers & Sauna ---
+    {
+      id: 'fix-protein-bar',
+      kind: 'PROTEIN_BAR',
+      labelVi: 'Quầy Protein & Matcha Bar',
+      labelEn: 'Protein & Matcha Bar',
+      x: 5.4,
+      z: -12.6,
+      rotY: 0,
+      width: 4.8,
+      depth: 1.05,
+      height: 1.08,
+    },
+    {
+      id: 'fix-lounge-sofa-pav',
+      kind: 'LOUNGE_SOFA',
+      labelVi: 'Sofa Bouclé Lounge Bar',
+      labelEn: 'Bouclé Lounge Sofa Set',
+      x: 5.8,
+      z: -10.35,
+      rotY: Math.PI,
+      width: 2.6,
+      depth: 0.92,
+      height: 0.78,
+    },
+    {
+      id: 'fix-gym-lightbox-1',
+      kind: 'GYM_LIGHTBOX',
+      labelVi: 'Hộp đèn Hero Gym Tây',
+      labelEn: 'Gym Feature Lightbox West',
+      x: -9.8,
+      z: -8.32,
+      rotY: 0,
+      width: 3.6,
+      depth: 0.1,
+      height: 1.5,
+      zoneId: 'area_gym',
+    },
+    {
+      id: 'fix-gym-lightbox-2',
+      kind: 'GYM_LIGHTBOX',
+      labelVi: 'Hộp đèn Hero Gym Đông',
+      labelEn: 'Gym Feature Lightbox East',
+      x: -5.2,
+      z: -8.32,
+      rotY: 0,
+      width: 3.6,
+      depth: 0.1,
+      height: 1.5,
+      zoneId: 'area_gym',
+    },
+    {
+      id: 'fix-gym-cable-crossover',
+      kind: 'CABLE_CROSSOVER',
+      labelVi: 'Giàn Cáp chéo Dual Cable Crossover',
+      labelEn: 'Dual Cable Crossover Station',
+      x: -7.3,
+      z: -0.05,
+      rotY: 0,
+      width: 2.75,
+      depth: 0.85,
+      height: 2.18,
+      zoneId: 'area_gym',
+    },
+    {
+      id: 'fix-pilates-arched-niche',
+      kind: 'ARCHED_PROP_NICHE',
+      labelVi: 'Hốc kệ vòm LED Pilates',
+      labelEn: 'Backlit Arched Pilates Niche',
+      x: 7.78,
+      z: 5.95,
+      rotY: Math.PI / 2,
+      width: 0.88,
+      depth: 0.34,
+      height: 2.05,
+      zoneId: 'area_pilates',
+    },
+    // Women’s Locker & Shower Suite
+    {
+      id: 'fix-locker-w-bank',
+      kind: 'LOCKER_BANK',
+      labelVi: 'Hệ tủ Locker Gỗ Sồi (Nữ)',
+      labelEn: 'Women’s Oak Locker Bank',
+      x: 11.8,
+      z: -10.85,
+      rotY: 0,
+      width: 4.8,
+      depth: 0.56,
+      height: 1.96,
+    },
+    {
+      id: 'fix-locker-w-bench',
+      kind: 'LOUNGE_BENCH',
+      labelVi: 'Ghế thay đồ Nữ',
+      labelEn: 'Women’s Dressing Bench',
+      x: 11.8,
+      z: -7.9,
+      rotY: 0,
+      width: 2.5,
+      depth: 0.58,
+      height: 0.46,
+    },
+    {
+      id: 'fix-vanity-w',
+      kind: 'VANITY_MIRROR',
+      labelVi: 'Bàn gương LED trang điểm Nữ',
+      labelEn: 'Women’s Backlit Vanity Counter',
+      x: 16.95,
+      z: -7.9,
+      rotY: -Math.PI / 2,
+      width: 3.3,
+      depth: 0.58,
+      height: 1.9,
+    },
+    {
+      id: 'fix-shower-w-1',
+      kind: 'SHOWER_CUBICLE',
+      labelVi: 'Buồng tắm kính Nữ #1',
+      labelEn: 'Women’s Rain Shower #1',
+      x: 13.6,
+      z: -5.45,
+      rotY: 0,
+      width: 1.32,
+      depth: 1.42,
+      height: 2.1,
+    },
+    {
+      id: 'fix-shower-w-2',
+      kind: 'SHOWER_CUBICLE',
+      labelVi: 'Buồng tắm kính Nữ #2',
+      labelEn: 'Women’s Rain Shower #2',
+      x: 15.1,
+      z: -5.45,
+      rotY: 0,
+      width: 1.32,
+      depth: 1.42,
+      height: 2.1,
+    },
+    // Men’s Locker & Shower Suite
+    {
+      id: 'fix-locker-m-bank',
+      kind: 'LOCKER_BANK',
+      labelVi: 'Hệ tủ Locker Gỗ Sồi (Nam)',
+      labelEn: 'Men’s Oak Locker Bank',
+      x: 11.8,
+      z: -4.05,
+      rotY: 0,
+      width: 4.8,
+      depth: 0.56,
+      height: 1.96,
+    },
+    {
+      id: 'fix-locker-m-bench',
+      kind: 'LOUNGE_BENCH',
+      labelVi: 'Ghế thay đồ Nam',
+      labelEn: 'Men’s Dressing Bench',
+      x: 11.8,
+      z: -1.3,
+      rotY: 0,
+      width: 2.5,
+      depth: 0.58,
+      height: 0.46,
+    },
+    {
+      id: 'fix-vanity-m',
+      kind: 'VANITY_MIRROR',
+      labelVi: 'Bàn gương LED Nam',
+      labelEn: 'Men’s Backlit Vanity Counter',
+      x: 16.95,
+      z: -1.3,
+      rotY: -Math.PI / 2,
+      width: 3.1,
+      depth: 0.58,
+      height: 1.9,
+    },
+    {
+      id: 'fix-shower-m-1',
+      kind: 'SHOWER_CUBICLE',
+      labelVi: 'Buồng tắm kính Nam #1',
+      labelEn: 'Men’s Rain Shower #1',
+      x: 13.6,
+      z: 0.95,
+      rotY: 0,
+      width: 1.32,
+      depth: 1.42,
+      height: 2.1,
+    },
+    {
+      id: 'fix-shower-m-2',
+      kind: 'SHOWER_CUBICLE',
+      labelVi: 'Buồng tắm kính Nam #2',
+      labelEn: 'Men’s Rain Shower #2',
+      x: 15.1,
+      z: 0.95,
+      rotY: 0,
+      width: 1.32,
+      depth: 1.42,
+      height: 2.1,
+    },
+    // Cedar Sauna & Recovery Sanctuary
+    {
+      id: 'fix-sauna-cabin',
+      kind: 'SAUNA_CABIN',
+      labelVi: 'Phòng Xông hơi Phần Lan Gỗ Tuyết Tùng',
+      labelEn: 'Finnish Cedar Sauna Cabin',
+      x: 15.15,
+      z: 4.15,
+      rotY: 0,
+      width: 3.9,
+      depth: 3.4,
+      height: 2.2,
+    },
+    {
+      id: 'fix-cold-plunge',
+      kind: 'COLD_PLUNGE',
+      labelVi: 'Bồn ngâm lạnh Phục hồi (Cold Plunge)',
+      labelEn: 'Cold Plunge Hydro Recovery Pool',
+      x: 10.95,
+      z: 3.7,
+      rotY: 0,
+      width: 2.25,
+      depth: 1.45,
+      height: 0.72,
+    },
+    {
+      id: 'fix-recovery-lounger-1',
+      kind: 'RECOVERY_LOUNGER',
+      labelVi: 'Ghế thư giãn Phục hồi #1',
+      labelEn: 'Recovery Daybed #1',
+      x: 10.55,
+      z: 6.95,
+      rotY: 0,
+      width: 0.85,
+      depth: 1.9,
+      height: 0.66,
+    },
+    {
+      id: 'fix-recovery-lounger-2',
+      kind: 'RECOVERY_LOUNGER',
+      labelVi: 'Ghế thư giãn Phục hồi #2',
+      labelEn: 'Recovery Daybed #2',
+      x: 12.25,
+      z: 6.95,
+      rotY: 0,
+      width: 0.85,
+      depth: 1.9,
+      height: 0.66,
+    },
+    {
+      id: 'fix-planter-spa',
+      kind: 'PLANT_PLANTER',
+      labelVi: 'Cây Olive góc Recovery',
+      labelEn: 'Recovery Corner Olive Tree',
+      x: 16.5,
+      z: 7.55,
+      rotY: 0,
+      width: 0.9,
+      depth: 0.9,
+      height: 1.35,
+    },
+    // Architectural Structural Steel Columns framing central atrium & corners
+    {
+      id: 'fix-col-spine-n',
+      kind: 'STEEL_COLUMN',
+      labelVi: 'Cột thép chịu lực Bắc',
+      labelEn: 'Structural Steel Column North',
+      x: 8.6,
+      z: -11.4,
+      rotY: 0,
+      width: 0.36,
+      depth: 0.36,
+      height: 2.8,
+    },
+    {
+      id: 'fix-col-spine-mid',
+      kind: 'STEEL_COLUMN',
+      labelVi: 'Cột thép chịu lực Trung tâm',
+      labelEn: 'Structural Steel Column Mid',
+      x: 8.6,
+      z: -4.5,
+      rotY: 0,
+      width: 0.36,
+      depth: 0.36,
+      height: 2.6,
+    },
+    {
+      id: 'fix-col-spine-s',
+      kind: 'STEEL_COLUMN',
+      labelVi: 'Cột thép chịu lực Nam',
+      labelEn: 'Structural Steel Column South',
+      x: 8.6,
+      z: 1.9,
+      rotY: 0,
+      width: 0.36,
+      depth: 0.36,
+      height: 2.4,
+    },
+    {
+      id: 'fix-col-ne',
+      kind: 'STEEL_COLUMN',
+      labelVi: 'Cột thép góc Đông Bắc',
+      labelEn: 'Structural Steel Column NE',
+      x: 17.6,
+      z: -11.4,
+      rotY: 0,
+      width: 0.36,
+      depth: 0.36,
+      height: 2.65,
+    },
   ];
 
   // Dynamically aligned camera anchors per actual zone coordinates
@@ -540,29 +966,43 @@ export function buildCanonicalSpatialFacility(
       key: 'OVERVIEW',
       labelVi: 'Toàn cảnh',
       labelEn: 'Dollhouse',
-      position: [18.0, 18.8, 23.2],
-      target: [bounds.centerX, 0.4, bounds.centerZ],
+      position: [26.5, 22.8, 28.4],
+      target: [bounds.centerX, 0.45, bounds.centerZ],
     },
     ISOMETRIC: {
       key: 'ISOMETRIC',
       labelVi: 'Góc chéo',
       labelEn: 'Isometric',
-      position: [-21.8, 16.4, 20.2],
-      target: [bounds.centerX, 0.4, bounds.centerZ],
+      position: [-26.4, 20.6, 25.2],
+      target: [bounds.centerX, 0.45, bounds.centerZ],
     },
     TOP_DOWN: {
       key: 'TOP_DOWN',
       labelVi: 'Mặt bằng',
       labelEn: 'Top-Down',
-      position: [bounds.centerX, 30.8, bounds.centerZ + 0.01],
+      position: [bounds.centerX, 38.5, bounds.centerZ + 0.01],
       target: [bounds.centerX, 0.0, bounds.centerZ],
     },
     RECEPTION: {
       key: 'RECEPTION',
       labelVi: 'Lễ tân & QR',
       labelEn: 'Reception',
-      position: [-11.8, 5.6, -16.8],
+      position: [-11.8, 5.8, -18.2],
       target: [-4.4, 0.85, -9.8],
+    },
+    LOUNGE_BAR: {
+      key: 'LOUNGE_BAR',
+      labelVi: 'Protein Bar',
+      labelEn: 'Protein Bar',
+      position: [11.6, 7.6, -18.8],
+      target: [5.4, 0.75, -11.8],
+    },
+    WELLNESS_SPA: {
+      key: 'WELLNESS_SPA',
+      labelVi: 'Spa & Locker',
+      labelEn: 'Spa & Locker',
+      position: [25.4, 13.8, 12.6],
+      target: [13.2, 0.7, 0.2],
     },
     GYM: {
       key: 'GYM',
@@ -609,9 +1049,10 @@ export function buildCanonicalSpatialFacility(
   return {
     id: 'kinetiq-flagship-hcmc',
     unit: 'meter',
-    geometryRevision: '6.0.0-canonical',
+    geometryRevision: '7.0.0-flagship-expanded',
     bounds,
     zones,
+    architecturalRooms,
     walls,
     openings,
     equipment: equipmentNodes,

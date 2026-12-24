@@ -13,7 +13,9 @@ import { translateRole, translateStatus } from '../../shared/i18n/translations';
 import { ConfirmDialog, FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
+  Dialog,
   EmptyState,
+  ErrorState,
   Input,
   Pagination,
   SearchField,
@@ -627,6 +629,13 @@ export const StaffAdminPage: React.FC = () => {
     email: string;
     nextStatus: 'ACTIVE' | 'SUSPENDED';
   } | null>(null);
+  const [resetPwTarget, setResetPwTarget] = useState<{
+    accountId: string;
+    email: string;
+  } | null>(null);
+  const [tempPassword, setTempPassword] = useState('');
+  const [resetReason, setResetReason] = useState('');
+  const [resetErr, setResetErr] = useState<string | null>(null);
 
   const rolePreview = useMemo(() => {
     if (!pendingRoleChange || !account) return null;
@@ -783,6 +792,18 @@ export const StaffAdminPage: React.FC = () => {
                             >
                               {acc.status}
                             </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setResetPwTarget({ accountId: acc.id, email: acc.email });
+                                setTempPassword('');
+                                setResetReason('');
+                                setResetErr(null);
+                              }}
+                            >
+                              {locale === 'vi' ? 'Đặt lại MK' : 'Reset PW'}
+                            </Button>
                           </div>
                         ) : (
                           <span>{translateRole(st.role, locale)}</span>
@@ -903,6 +924,61 @@ export const StaffAdminPage: React.FC = () => {
           }
         }}
       />
+
+      <Dialog
+        open={Boolean(resetPwTarget)}
+        onClose={() => setResetPwTarget(null)}
+        title={locale === 'vi' ? 'Cấp lại mật khẩu tạm thời (Quản trị viên)' : 'Admin Password Reset'}
+        subtitle={resetPwTarget?.email}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!resetPwTarget) return;
+            setResetErr(null);
+            try {
+              serviceGateway.resetAccountPasswordByAdmin(account, {
+                accountId: resetPwTarget.accountId,
+                newTemporaryPassword: tempPassword,
+                reason: resetReason,
+              });
+              pushToast({
+                kind: 'success',
+                title: locale === 'vi' ? `Đã đặt lại mật khẩu cho ${resetPwTarget.email}` : 'Password reset complete',
+              });
+              setResetPwTarget(null);
+            } catch (err) {
+              setResetErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+            }
+          }}
+          className="space-y-3.5 text-xs"
+        >
+          {resetErr && <ErrorState message={resetErr} />}
+          <Input
+            label={locale === 'vi' ? 'Mật khẩu tạm thời (đạt chuẩn chính sách)' : 'Temporary Password'}
+            type="text"
+            value={tempPassword}
+            onChange={(e) => setTempPassword(e.target.value)}
+            placeholder="Ví dụ: KinetiqTemp#2026"
+            required
+          />
+          <Input
+            label={locale === 'vi' ? 'Lý do cấp lại mật khẩu (bắt buộc)' : 'Audit Reason (required)'}
+            value={resetReason}
+            onChange={(e) => setResetReason(e.target.value)}
+            placeholder="Ví dụ: Nhân sự quên mật khẩu, xác nhận trực tiếp"
+            required
+          />
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={() => setResetPwTarget(null)}>
+              {locale === 'vi' ? 'Hủy' : 'Cancel'}
+            </Button>
+            <Button type="submit" variant="solar">
+              {locale === 'vi' ? 'Xác nhận đặt lại' : 'Reset Password'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 };

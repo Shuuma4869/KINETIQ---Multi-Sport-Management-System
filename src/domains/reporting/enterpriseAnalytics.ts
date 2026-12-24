@@ -1,6 +1,6 @@
 import { assertBucketInvariants } from '../entitlements/ledger';
 import { addDaysIso, getVnDateKey, parseMs } from '../shared/time';
-import { KinetiqDatabaseState } from '../shared/types';
+import { KinetiqDatabaseState, OperatingExpenseCategory } from '../shared/types';
 
 export interface DeferredRevenueRow {
   membershipId: string;
@@ -141,6 +141,24 @@ export function computeCashAndBankBooks(
       memberName: m?.fullName ?? r.memberId,
       inVnd: 0,
       outVnd: r.amountVnd,
+    });
+  }
+
+  for (const exp of state.operatingExpenses ?? []) {
+    if (exp.status !== 'PAID') continue;
+    const expIso = exp.paidAt ?? exp.createdAt;
+    if (!inRange(expIso)) continue;
+    raw.push({
+      id: `exp_${exp.id}`,
+      book: exp.paymentMethod === 'CASH' ? 'CASH' : 'BANK',
+      date: exp.expenseDate,
+      timestamp: expIso,
+      refNo: exp.voucherNumber,
+      description: `Chi phí vận hành: ${exp.description}`,
+      method: exp.paymentMethod,
+      memberName: exp.vendorName,
+      inVnd: 0,
+      outVnd: exp.amountVnd,
     });
   }
 
@@ -386,5 +404,171 @@ export function computeSystemIntegrityReport(state: KinetiqDatabaseState): Syste
     totalLeadsCount: state.leads.length,
     totalTrialAppointmentsCount: (state.trialAppointments ?? []).length,
     overallHealthy,
+  };
+}
+
+export const EXPENSE_CATEGORY_LABELS_VI: Record<OperatingExpenseCategory, string> = {
+  RENT: 'Thuê mặt bằng & Hạ tầng',
+  UTILITIES: 'Điện, Nước & HVAC',
+  PAYROLL_COMMISSION: 'Lương & Hoa hồng nhân sự / HLV',
+  EQUIPMENT_MAINTENANCE: 'Bảo trì & Thay thế thiết bị',
+  MARKETING: 'Marketing & Tuyển sinh',
+  SUPPLIES: 'Vật tư tiêu hao & Khăn tập',
+  OTHER: 'Chi phí vận hành khác',
+};
+
+export interface IncomeStatementPnL {
+  grossCollectedVnd: number;
+  refundsVnd: number;
+  netCollectedVnd: number;
+  recognizedRevenueTk5113Vnd: number;
+  deferredRevenueTk3387Vnd: number;
+  paidExpensesVnd: number;
+  pendingExpensesVnd: number;
+  estimatedTrainerPayrollVnd: number;
+  expensesByCategory: Array<{ category: OperatingExpenseCategory; labelVi: string; amountVnd: number }>;
+  operatingProfitEbitdaVnd: number;
+  operatingMarginPercent: number;
+  cashBookClosingVnd: number;
+  bankBookClosingVnd: number;
+}
+
+export function computeIncomeStatementPnL(state: KinetiqDatabaseState): IncomeStatementPnL {
+  const grossCollectedVnd = state.payments
+    .filter((p) => p.status !== 'FAILED')
+    .reduce((s, p) => s + p.amountVnd, 0);
+  const refundsVnd = state.refunds.reduce((s, r) => s + r.amountVnd, 0);
+  const netCollectedVnd = Math.max(0, grossCollectedVnd - refundsVnd);
+
+  const deferred = computeDeferredRevenueSchedule(state);
+  const expenses = state.operatingExpenses ?? [];
+  const paidExpenses = expenses.filter((e) => e.status === 'PAID');
+  const paidExpensesVnd = paidExpenses.reduce((s, e) => s + e.amountVnd, 0);
+  const pendingExpensesVnd = expenses
+    .filter((e) => e.status === 'PENDING_APPROVAL' || e.status === 'APPROVED')
+    .reduce((s, e) => s + e.amountVnd, 0);
+
+  const catTotals = new Map<OperatingExpenseCategory, number>();
+  paidExpenses.forEach((e) => {
+    catTotals.set(e.category, (catTotals.get(e.category) ?? 0) + e.amountVnd);
+  });
+  const expensesByCategory = (Object.keys(EXPENSE_CATEGORY_LABELS_VI) as OperatingExpenseCategory[])
+    .map((cat) => ({
+      category: cat,
+      labelVi: EXPENSE_CATEGORY_LABELS_VI[cat],
+      amountVnd: catTotals.get(cat) ?? 0,
+    }))
+    .filter((row) => row.amountVnd > 0)
+    .sort((a, b) => b.amountVnd - a.amountVnd);
+
+  const operatingProfitEbitdaVnd = netCollectedVnd - paidExpensesVnd;
+  const operatingMarginPercent =
+    netCollectedVnd > 0 ? Number(((operatingProfitEbitdaVnd / netCollectedVnd) * 100).toFixed(1)) : 0;
+
+  const estimatedTrainerPayrollVnd = computeTrainerKpiAndPayroll(state).reduce(
+    (s, r) => s + r.estimatedTotalVnd,
+    0,
+  );
+  const books = computeCashAndBankBooks(state);
+
+  return {
+    grossCollectedVnd,
+    refundsVnd,
+    netCollectedVnd,
+    recognizedRevenueTk5113Vnd: deferred.totalRecognizedVnd,
+    deferredRevenueTk3387Vnd: deferred.totalDeferredVnd,
+    paidExpensesVnd,
+    pendingExpensesVnd,
+    estimatedTrainerPayrollVnd,
+    expensesByCategory,
+    operatingProfitEbitdaVnd,
+    operatingMarginPercent,
+    cashBookClosingVnd: books.cashTotals.closingVnd,
+    bankBookClosingVnd: books.bankTotals.closingVnd,
+  };
+}
+
+export interface ReceivableAgingRow {
+  invoiceId: string;
+  invoiceNumber: string;
+  memberId: string;
+  memberCode: string;
+  memberName: string;
+  memberPhone: string;
+  issuedAt: string;
+  dueAt: string;
+  outstandingVnd: number;
+  daysOutstanding: number;
+  bucket: '0_7_DAYS' | '8_30_DAYS' | 'OVER_30_DAYS';
+  status: string;
+  descriptionVi: string;
+}
+
+export function computeAccountsReceivableAging(state: KinetiqDatabaseState): {
+  rows: ReceivableAgingRow[];
+  totalOutstandingVnd: number;
+  bucket0to7Vnd: number;
+  bucket8to30Vnd: number;
+  bucketOver30Vnd: number;
+} {
+  const nowMs = parseMs(state.demoClockIso);
+  const memberMap = new Map(state.members.map((m) => [m.id, m]));
+  const rows: ReceivableAgingRow[] = state.invoices
+    .filter((i) => i.status === 'UNPAID' || i.status === 'FAILED')
+    .map((inv) => {
+      const m = memberMap.get(inv.memberId);
+      const outstandingVnd = Math.max(0, inv.amountVnd - inv.collectedAmountVnd);
+      const daysOutstanding = Math.max(
+        0,
+        Math.floor((nowMs - parseMs(inv.issuedAt)) / 86_400_000),
+      );
+      const bucket: ReceivableAgingRow['bucket'] =
+        daysOutstanding <= 7 ? '0_7_DAYS' : daysOutstanding <= 30 ? '8_30_DAYS' : 'OVER_30_DAYS';
+      return {
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        memberId: inv.memberId,
+        memberCode: m?.memberCode ?? inv.memberId,
+        memberName: m?.fullName ?? inv.memberId,
+        memberPhone: m?.phone ?? '—',
+        issuedAt: inv.issuedAt,
+        dueAt: inv.dueAt,
+        outstandingVnd,
+        daysOutstanding,
+        bucket,
+        status: inv.status,
+        descriptionVi: inv.descriptionVi,
+      };
+    })
+    .filter((r) => r.outstandingVnd > 0)
+    .sort((a, b) => b.daysOutstanding - a.daysOutstanding);
+
+  return {
+    rows,
+    totalOutstandingVnd: rows.reduce((s, r) => s + r.outstandingVnd, 0),
+    bucket0to7Vnd: rows.filter((r) => r.bucket === '0_7_DAYS').reduce((s, r) => s + r.outstandingVnd, 0),
+    bucket8to30Vnd: rows.filter((r) => r.bucket === '8_30_DAYS').reduce((s, r) => s + r.outstandingVnd, 0),
+    bucketOver30Vnd: rows.filter((r) => r.bucket === 'OVER_30_DAYS').reduce((s, r) => s + r.outstandingVnd, 0),
+  };
+}
+
+export function computeVatTaxDeclarationSummary(state: KinetiqDatabaseState) {
+  const issued = (state.vatInvoices ?? []).filter((v) => v.status === 'ISSUED');
+  const rate8 = issued.filter((v) => v.vatRatePercent === 8);
+  const rate10 = issued.filter((v) => v.vatRatePercent === 10);
+  const invoicedIds = new Set(issued.map((v) => v.invoiceId));
+  const pendingInvoicesCount = state.invoices.filter(
+    (inv) => (inv.status === 'PAID' || inv.status === 'PARTIALLY_REFUNDED') && !invoicedIds.has(inv.id),
+  ).length;
+  return {
+    issuedCount: issued.length,
+    voidedCount: (state.vatInvoices ?? []).filter((v) => v.status === 'VOIDED').length,
+    pendingInvoicesCount,
+    rate8PreTaxVnd: rate8.reduce((s, v) => s + v.preTaxAmountVnd, 0),
+    rate8VatVnd: rate8.reduce((s, v) => s + v.vatAmountVnd, 0),
+    rate10PreTaxVnd: rate10.reduce((s, v) => s + v.preTaxAmountVnd, 0),
+    rate10VatVnd: rate10.reduce((s, v) => s + v.vatAmountVnd, 0),
+    totalPreTaxVnd: issued.reduce((s, v) => s + v.preTaxAmountVnd, 0),
+    totalOutputVatVnd: issued.reduce((s, v) => s + v.vatAmountVnd, 0),
   };
 }

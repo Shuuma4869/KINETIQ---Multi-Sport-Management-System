@@ -302,6 +302,10 @@ export interface UserAccount {
   staffId?: string;
   trainerId?: string;
   status: AccountStatus;
+  passwordUpdatedAt?: string;
+  failedLoginAttempts?: number;
+  lockedUntil?: string;
+  lastLoginAt?: string;
 }
 
 export interface MemberNote {
@@ -1166,6 +1170,93 @@ export interface TrainerFitnessAssessment {
   createdByActorId: string;
 }
 
+export type OperatingExpenseCategory =
+  | 'RENT'
+  | 'UTILITIES'
+  | 'PAYROLL_COMMISSION'
+  | 'EQUIPMENT_MAINTENANCE'
+  | 'MARKETING'
+  | 'SUPPLIES'
+  | 'OTHER';
+
+export interface OperatingExpenseRecord {
+  id: string;
+  voucherNumber: string; // PC-2026-0001
+  expenseDate: string; // YYYY-MM-DD
+  category: OperatingExpenseCategory;
+  paymentMethod: 'CASH' | 'BANK_TRANSFER';
+  vendorName: string;
+  description: string;
+  amountVnd: number;
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'PAID' | 'REJECTED';
+  createdByActorId: string;
+  approvedByActorId?: string;
+  approvedAt?: string;
+  paidAt?: string;
+  rejectionReason?: string;
+  createdAt: string;
+}
+
+export interface SystemFeatureFlags {
+  selfRegistration: boolean;
+  memberCardSelfService: boolean;
+  cardStudio3D: boolean;
+  guestPasses: boolean;
+  memberSelfFreeze: boolean;
+  trialLeadPortal: boolean;
+}
+
+export interface SystemGovernanceConfig {
+  legalEntityName: string;
+  taxCode: string;
+  legalAddressVi: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  bankName: string;
+  vatInvoiceSerialPrefix: string;
+  passwordMinLength: number;
+  passwordRequireUppercase: boolean;
+  passwordRequireNumber: boolean;
+  passwordRequireSpecial: boolean;
+  maxFailedLoginAttempts: number;
+  sessionTimeoutMinutes: number;
+  maintenanceModeEnabled: boolean;
+  maintenanceBannerVi: string;
+  featureFlags: SystemFeatureFlags;
+  updatedAt?: string;
+  updatedByActorId?: string;
+}
+
+export interface SecurityAccessEvent {
+  id: string;
+  actorId?: string;
+  actorEmail: string;
+  actorRole?: Role;
+  eventType:
+    | 'LOGIN_SUCCESS'
+    | 'LOGIN_FAILED'
+    | 'ACCOUNT_LOCKED'
+    | 'PASSWORD_CHANGED'
+    | 'ADMIN_PASSWORD_RESET'
+    | 'GOVERNANCE_UPDATED'
+    | 'BROADCAST_SENT';
+  summaryVi: string;
+  createdAt: string;
+}
+
+export interface BroadcastAnnouncementRecord {
+  id: string;
+  targetScope: 'ALL' | 'MEMBERS' | 'ALL_STAFF' | Role;
+  category: NotificationItem['category'];
+  titleVi: string;
+  titleEn: string;
+  bodyVi: string;
+  bodyEn: string;
+  recipientCount: number;
+  sentByActorId: string;
+  sentAt: string;
+}
+
 export type PersistenceStatus =
   | 'IDLE'
   | 'SAVING'
@@ -1233,4 +1324,8 @@ export interface KinetiqDatabaseState {
   vatInvoices?: VatInvoiceRecord[];
   accountingClosings?: AccountingPeriodClosing[];
   fitnessAssessments?: TrainerFitnessAssessment[];
+  operatingExpenses?: OperatingExpenseRecord[];
+  governanceConfig?: SystemGovernanceConfig;
+  securityEvents?: SecurityAccessEvent[];
+  broadcastHistory?: BroadcastAnnouncementRecord[];
 }

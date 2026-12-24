@@ -1145,7 +1145,7 @@ export const LeadsCrmPage: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0 w-full xl:max-w-[540px] xl:justify-end">
                     {!isLockedLead && (
                       <Button
                         size="sm"

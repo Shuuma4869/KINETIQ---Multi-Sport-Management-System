@@ -47,6 +47,7 @@ import {
   Surface,
   useToastStore,
 } from '../../shared/ui/Primitives';
+import { MemberCardControlPanel } from '../../features/membership/MemberCardControlPanel';
 import { MembershipCoverflow } from '../../widgets/membership-card/MembershipCoverflow';
 
 const CardStudio360 = lazy(() =>
@@ -319,6 +320,11 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
               </Button>
             </div>
           )}
+          <MemberCardControlPanel
+            onCardUpdated={(tierCode) => {
+              if (tierCode) setSelectedTierCode(tierCode);
+            }}
+          />
         </div>
       )}
 

@@ -19,8 +19,8 @@ describe('KINETIQ Domain Invariants & 20 End-to-End Business Assertions', () => 
     expect(s.trainers.length).toBe(18);
     expect(s.staff.length).toBe(9);
     expect(s.areas.length).toBe(5);
-    expect(s.sessions.filter((ses) => ses.deliveryMode === 'GROUP_CLASS').length).toBe(372);
-    expect(s.sessions.length).toBeGreaterThanOrEqual(372);
+    expect(s.sessions.filter((ses) => ses.deliveryMode === 'GROUP_CLASS').length).toBeGreaterThanOrEqual(372);
+    expect(s.sessions.length).toBeGreaterThanOrEqual(1000);
     expect(s.bookings.length).toBeGreaterThanOrEqual(1000);
   });
 

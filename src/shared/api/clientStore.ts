@@ -109,7 +109,7 @@ export const useKinetiqStore = create<KinetiqAppStore>((set, get) => {
     },
 
     loginWithCredentials: (email, password) => {
-      const acc = serviceGateway.authenticate(email, password);
+      const acc = serviceGateway.authenticateWithLogging(email, password);
       if (typeof sessionStorage !== 'undefined') {
         sessionStorage.setItem(AUTH_STORAGE_KEY, acc.id);
       }
