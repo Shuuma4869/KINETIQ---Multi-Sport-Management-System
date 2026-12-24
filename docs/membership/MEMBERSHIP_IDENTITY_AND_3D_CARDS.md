@@ -2,8 +2,8 @@
 
 **Project:** KINETIQ — Multi-Sport Management System (Solar Velocity Edition)  
 **Author & Developer:** Nguyen Trong Tuan (Nguyễn Trọng Tuấn)  
-**Phase:** Phase 7 — Architectural Prestige, Membership Identity & Product Excellence  
-**Status:** `ACTIVE FRONTEND DEVELOPMENT — OWNER UAT PENDING`
+**Phase:** Phase 9 — Ultimate Frontend Completion, Business Integrity & Premium Experience  
+**Status:** `FRONTEND TECHNICAL ACCEPTANCE CANDIDATE — OWNER UAT PENDING`
 
 ---
 
@@ -22,7 +22,8 @@ Phase 7 introduces **KINETIQ Membership Identity** without conflating training p
 | **Card Artwork Version** | `CardArtworkVersion` | Versioned 3D finish preset, raised emblem variant, tangent-space engraving pattern, and back-face QR toggle (`DRAFT` → `PUBLISHED` → `ARCHIVED`) |
 | **Promotional Offer** | `PromotionalOffer` | Tier-gated campaign (`DRAFT`, `SCHEDULED`, `ACTIVE`, `PAUSED`, `EXPIRED`, `ARCHIVED`) with plan scope, `maxDiscountVnd` cap, and `usageLimitPerMember` |
 | **Benefit Usage Record** | `BenefitUsageRecord` | Immutable ledger of settled purchase discounts and issued Guest Passes |
-| **Guest Pass** | `GuestPass` | Single-use companion voucher (`ISSUED` → `USED` / `EXPIRED` / `CANCELLED`) with real studio & Reformer equipment allocation when bound to a group session |
+| **Guest Pass** | `GuestPass` | Companion voucher supporting full derived lifecycle (`UNACTIVATED`, `ISSUED`, `RESERVED`, `ARRIVED`, `PARTIALLY_USED`, `USED`, `COMPLETED`, `NO_SHOW`, `EXPIRED`, `CANCELLED`, `REVOKED`), half-open `[validFrom, expiresAt)` validity, multi-use counters, and centralized 14-point resource/equipment allocation |
+| **Tier Service Request** | `TierServiceRequest` | Consultation/concierge request with locked terminal states (`COMPLETED`, `CANCELLED`) and append-only `amendments[]` history via `amendTierServiceRequestCmd` |
 
 ---
 
@@ -35,7 +36,7 @@ Implemented in [`tierDomain.ts`](file:///D:/Kinetiq%20Multi%20Sport%20Management
    - **CORE — Platinum Essential (`Rank 1`):** `plan_gym_essential`, `plan_offpeak_morning`, `plan_dance_pass` (`7d` booking window, `0%` add-on discount, `0` monthly Guest Passes).
    - **PRO — Platinum Performance (`Rank 2`):** `plan_yoga_flex`, `plan_all_access` (`10d` booking window, `5%` add-on discount, `1` monthly Guest Pass).
    - **ELITE — Black Gold Exclusive (`Rank 3`):** `plan_pilates_8`, `plan_pilates_pro_16` (`14d` booking window, `10%` add-on discount, `2` monthly Guest Passes).
-   - **APEX — Black Gold Prestige (`Rank 4`):** `plan_pt_10`, **OR** any active multi-contract portfolio (`>= 2` concurrent `ACTIVE` contracts where highest single rank is at least `PRO`/`ELITE`) (`21d` booking window, `15%` add-on discount, `4` monthly Guest Passes).
+   - **APEX — Black Gold Prestige (`Rank 4`):** `plan_pt_10`, **OR** any active multi-contract portfolio (`>= 2` concurrent `ACTIVE` contracts where at least one contract meets `requiresMultiContractMinTierCode: 'ELITE'`, i.e., `rank >= 3`) (`21d` booking window, `15%` add-on discount, `4` monthly Guest Passes). All fixed tier rules (`freezePolicy`, `renewalPolicy`, `upgradePolicy`, `cancellationPolicy`) live on `MembershipTierPolicyVersion` as the single source of truth for both domain checks and UI cards.
 3. **Lifecycle Synchronization (`syncMemberTierAndCardInDraft`):**
    - **Partial Contract Expiry:** When one contract expires while another remains `ACTIVE`, the member stays `ACTIVE` (or `EXPIRING_SOON`) and recomputes tier from remaining active contracts.
    - **Expiring Soon:** Within `settings.expiringSoonThresholdDays` (`14` days), standing reports `EXPIRING_SOON` with exact `daysRemaining`.
@@ -58,7 +59,8 @@ Implemented in [`cardGeometryBuilder.ts`](file:///D:/Kinetiq%20Multi%20Sport%20M
   - Distinct 3D raised rank crests per tier: `MINIMAL_BAR` (`CORE`), `TWIN_CHEVRON` (`PRO`), `HEX_CREST` (`ELITE`), and `SOVEREIGN_APEX` (`APEX`, featuring multi-layered sovereign crest + full perimeter machined gold bezel frame).
 - **Anisotropic Metal & Tangent-Space Engraving Normals:** Procedural brushed metallic grain + mathematical security engraving patterns (`LINEAR_PRECISION`, `ANISOTROPIC_GRID`, `RADIAL_STRATA`, `GUILLOCHE_WAVE`) converted into RGB tangent-space normal maps (`THREE.NoColorSpace`) paired with `MeshPhysicalMaterial` clearcoat and `RoomEnvironment` PMREM reflections.
 - **Controlled GLSL Specular Sweep:** `createCardLightSweepShaderMaterial` executes a finite `850ms` Ease-Out metallic light band on card selection, camera preset switch, or flip — stopping render-on-demand immediately upon completion (`0` idle RAF loops; bypassed when `prefers-reduced-motion` is active).
-- **Privacy-Safe Dynamic Personalization:** Public visitors on `/membership-collection` strictly view `KINETIQ SPECIMEN` credentials; authenticated members on `/member/collection` view their own name, `memberCode`, issued card serial, validity window, and simulated QR matrix.
+- **1:1 Coverflow ↔ 3D Studio Visual Parity & Camera Precision:** `renderCardFaceDataUrl` paints shaded 2D metallic relief (`paint2DEmbossedReliefOverlay`: KINETIQ emblem, 6-pad chip, tier crest & machined gold frame) for Coverflow cards & 2D fallbacks while `createCardFrontFaceTexture` omits flat 2D relief under true extruded 3D meshes in `CardStudio360`. Camera presets (`FRONT/BACK ±13.4`, `ANGLE_45 [8.8, 2.55, 10.4]`, `EDGE_90 [11.2, 0.42, 1.15]`, `minDistance = 3.6`) prevent corner clipping and support keyboard orbit (`Arrow` keys, `R`, `Space`, `Escape`).
+- **Privacy-Safe Dynamic Personalization:** Public visitors on `/membership-collection` strictly view commercial `KINETIQ MEMBER` preview credentials (zero `SPECIMEN`/internal leaks); authenticated members on `/member/collection` view their own name, `memberCode`, issued card serial, validity window, and simulated QR matrix.
 
 ---
 

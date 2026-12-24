@@ -1,9 +1,9 @@
-# KINETIQ — Canonical Spatial Model, Batched Architectural PBR & Hybrid Asset Pipeline (Phase 7)
+# KINETIQ — Canonical Spatial Model, Blender 5.3.0 Asset Pipeline, Material-Batched PBR & Persistent GLSL Overlays (Phase 9)
 
 **Project:** KINETIQ — Multi-Sport Management System (Solar Velocity Edition)  
 **Author & Developer:** Nguyen Trong Tuan (Nguyễn Trọng Tuấn)  
 **Branch:** `nguyen-trong-tuan/frontend-demo`  
-**Geometry Revision:** `7.0.0-architectural-prestige`  
+**Geometry Revision:** `9.0.0-blender53-batched-glsl`  
 
 ---
 
@@ -29,19 +29,22 @@ Prior to Phase 6, 3D zones (`area.spatial3D`), equipment placement (`equipment.s
 
 ---
 
-## 2. Hybrid 3D Asset Pipeline, Static Draw-Call Batching & Blender Tooling Disclosure
+## 2. Real Blender 5.3.0 Asset Pipeline, Runtime Material Batching & Procedural Fallback
 
-Before executing Phase 7 Stage 4, the Windows host environment was re-inspected (`Get-Command blender`, `where.exe blender`, `C:\Program Files\Blender Foundation`): **Blender is NOT installed in this execution environment.**
+**Blender 5.3.0** (`D:\Blender\blender.exe`, release `02f0899d78e3`) is installed and actively executes the reproducible headless production pipeline:
 
-In strict compliance with Phase 7 engineering integrity rules:
-- **Zero fabricated `.blend` / `.glb` binaries or fake Cycles renders** were created (`Gate 06` remains honestly classified as `BLOCKED` pending local Blender installation).
-- A reproducible offline Blender 4.x Python generator script is provided at [`scripts/blender/build_kinetiq_dollhouse.py`](../../scripts/blender/build_kinetiq_dollhouse.py) so high-poly beveled `.glb` assets can be baked and exported whenever Blender 4.x is installed.
-- At WebGL runtime, Phase 7 upgrades the **Architectural Prestige Procedural PBR + Tangent-Space Normal & Static Batching Pipeline**:
-  - **88.8% Draw-Call Reduction (`587 → 66` draw calls) & +91% Geometry Detail (`12,428 → 23,782` triangles):** [`geometryBuilders.ts`](../../src/widgets/facility-viewer/spatial/geometryBuilders.ts) introduces `StaticMaterialBatcher` (`BufferGeometryUtils.mergeGeometries`) across world-transformed static architectural shell, interior gallery walls, baseboards, doorway frames, and equipment sub-parts, while placing all 28 interactive equipment bounding boxes on **Three.js Layer `1`** (`collider.layers.set(1)`, `raycaster.layers.enableAll()`). This eliminates collider draw calls completely while preserving 1-to-1 raycast picking.
-  - **Tangent-Space RGB Normal Maps & Contact-AO Shadows ([`pbrMaterials.ts`](../../src/widgets/facility-viewer/spatial/materials/pbrMaterials.ts)):** Synthesizes heightfield-derived tangent-space RGB normal textures (`THREE.NoColorSpace`) for European Oak planks, Honed Limestone/Concrete, Speckled Commercial Gym Rubber, Brushed Anodized Steel, and Warm Gallery Plaster, paired with baked radial floor contact-AO shadow quads beneath every machine and fixture.
-  - **High-Silhouette Equipment & Interior Architecture:** Curved `CatmullRomCurve3` `TubeGeometry` Reformer footbars & Treadmill handrails, Reformer pulley ropes & spring carriages, Gym flat benches & crimson/gold bumper plates, Yoga cubby credenza, Dance mirror warm LED halo & brass warmup barre, Reception dual terminals, fluted oak desk & lounge sofa.
-  - **Architectural Camera Framing (`FOV 36°`):** Tightened focal framing + `OVERVIEW`, `ISOMETRIC`, `TOP_DOWN`, `RECEPTION`, `GYM`, `YOGA`, `PILATES`, `DANCE`, `PT`, and `Equipment Focus` presets, with clean separation between Public architectural exploration (`STANDARD` default) and Management 5-layer operational telemetry.
-  - **Material-Preserving GLSL Overlays ([`shaders.ts`](../../src/widgets/facility-viewer/spatial/shaders.ts)):** Translucent zone shader (`0.08` tint in `STANDARD` mode, `0.56` in operational telemetry modes) preserves underlying wood grain and speckled rubber normal reflections beneath semantic data colors.
+1. **Canonical Export (`npx tsx scripts/blender/export-canonical.ts`):** Emits exact meter-scale zone footprints, 25 architectural walls, 12 non-bookable fixtures, 28 equipment placements, and non-clipping camera anchors into `scripts/blender/kinetiq_canonical.json`.
+2. **Blender 5.3.0 Headless Build (`D:\Blender\blender.exe --background --python scripts/blender/build_kinetiq_dollhouse.py`):**
+   - Builds `assets/blender/kinetiq_dollhouse_master.blend` with chamfered/beveled architectural shell, dark plinth skirt, brass reveal borders, glazed acoustic partitions, reception desk, lounge, and 6 distinct high-detail equipment kits (Reformer with oak rails/carriage/straps/pulleys/springs, Power Rack with calibrated bumper plates & bench, Treadmill, PT Rig, Yoga Station, Dance Audio Rig).
+   - Exports **7 production `.glb` binaries** to `public/assets/spatial/glb/` (`kinetiq-architectural-shell.glb`, `eq-reformer.glb`, `eq-power-rack.glb`, `eq-treadmill.glb`, `eq-pt-rig.glb`, `eq-yoga-station.glb`, `eq-sound-console.glb`) totaling **83,164 triangles**.
+   - Renders **4 Cycles reference stills** to `docs/screenshots/phase-9/blender-renders/` (`01-blender-dollhouse-overview.png`, `02-blender-pilates-studio.png`, `03-blender-gym-zone.png`, `04-blender-reformer-closeup.png`).
+3. **Runtime GLTFLoader + Material-Level Draw-Call Batching ([`gltfLoaderCache.ts`](../../src/widgets/facility-viewer/spatial/assets/gltfLoaderCache.ts), [`ThreeFacilityScene.tsx`](../../src/widgets/facility-viewer/ThreeFacilityScene.tsx)):**
+   - `mergeGlbHierarchyByMaterial` normalizes and merges all static meshes sharing each PBR material inside `kinetiq-architectural-shell.glb` and across all 28 positioned equipment GLB instances — slashing runtime draw calls by **91.4%** (**`1,613 → 139` draw calls**) while preserving 100% of the **83,164 beveled Blender triangles** and PBR shading.
+   - If offline or in headless Vitest without HTTP serving, the scene retains its synchronized procedural PBR fallback (`fallbackStaticGroup`) seamlessly.
+4. **Persistent GLSL Overlay Layer & Bidirectional Sync ([`geometryBuilders.ts`](../../src/widgets/facility-viewer/spatial/geometryBuilders.ts), [`shaders.ts`](../../src/widgets/facility-viewer/spatial/shaders.ts)):**
+   - Zone overlays (`overlayMesh` at `y = 0.091`) and Solar selection rims (`rimMesh` at `y = 0.102`) live in a persistent `overlayLayerGroup` that is **never hidden** when Blender GLBs hydrate, using `depthTest: true`, `depthWrite: false`, and `polygonOffset` to float crisply over Blender studio floors without z-fighting.
+   - Users can toggle operational GLSL overlays **ON / OFF** instantaneously via `[data-overlay-toggle="true"]` (`STANDARD` 0% wash vs semantic translucent `BOOKING_UTILIZATION`, `PHYSICAL_OCCUPANCY`, `EQUIPMENT_AVAILABILITY`, `MAINTENANCE_IMPACT` tints synced 1:1 with the toolbar legend).
+   - Top zone pills, 3D camera preset dock, and 3D raycast clicks synchronize bidirectionally with clamped `OrbitControls`.
 
 ---
 
