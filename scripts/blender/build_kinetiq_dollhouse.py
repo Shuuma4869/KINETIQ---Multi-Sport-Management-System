@@ -84,43 +84,155 @@ def make_pbr_mat(
     return mat
 
 
+def apply_box_uv(bm, scale=0.45):
+    uv_layer = bm.loops.layers.uv.verify()
+    for face in bm.faces:
+        n = face.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for loop in face.loops:
+            co = loop.vert.co
+            if az >= ax and az >= ay:
+                u, v = co.x * scale, co.y * scale
+            elif ax >= ay:
+                u, v = co.y * scale, co.z * scale
+            else:
+                u, v = co.x * scale, co.z * scale
+            loop[uv_layer].uv = (u, v)
+
+
+def _hash01(seed):
+    x = math.sin(seed * 91.73 + 17.13) * 43758.5453
+    return x - math.floor(x)
+
+
+def create_packed_pbr_image(name, size, pixel_fn):
+    img = bpy.data.images.new(name=name, width=size, height=size, alpha=False)
+    buf = [0.0] * (size * size * 4)
+    for y in range(size):
+        for x in range(size):
+            r, g, b = pixel_fn(x, y, size)
+            i = (y * size + x) * 4
+            buf[i] = max(0.0, min(1.0, r))
+            buf[i + 1] = max(0.0, min(1.0, g))
+            buf[i + 2] = max(0.0, min(1.0, b))
+            buf[i + 3] = 1.0
+    img.pixels.foreach_set(buf)
+    img.pack()
+    return img
+
+
+def make_textured_pbr_mat(name, img, roughness=0.52, metallic=0.0):
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    if bsdf:
+        tex_node = nt.nodes.new("ShaderNodeTexImage")
+        tex_node.image = img
+        tex_node.location = (-360, 260)
+        nt.links.new(tex_node.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = roughness
+        bsdf.inputs["Metallic"].default_value = metallic
+    return mat
+
+
+def _wood_pixel(x, y, size, base_rgb, grain_rgb, planks=6):
+    plank_h = size / planks
+    pid = int(y / plank_h)
+    py = (y % plank_h) / plank_h
+    stagger = (pid % 2) * (size * 0.45)
+    px = (x + stagger) % size
+    joint = py < 0.025 or px < 3
+    if joint:
+        return (base_rgb[0] * 0.56, base_rgb[1] * 0.54, base_rgb[2] * 0.50)
+    tone = 0.90 + 0.18 * _hash01(pid * 13.7 + 1.1)
+    grain = 0.5 + 0.5 * math.sin((y * 0.35 + math.sin(x * 0.055 + pid * 2.1) * 2.4))
+    micro = _hash01(x * 0.7 + y * 3.3) * 0.04
+    t = grain * 0.24 + micro
+    return (
+        (base_rgb[0] * (1.0 - t) + grain_rgb[0] * t) * tone,
+        (base_rgb[1] * (1.0 - t) + grain_rgb[1] * t) * tone,
+        (base_rgb[2] * (1.0 - t) + grain_rgb[2] * t) * tone,
+    )
+
+
+def _rubber_pixel(x, y, size):
+    n = _hash01(x * 1.37 + y * 7.91)
+    fleck = 0.24 if n > 0.96 else (0.14 if n > 0.90 else 0.0)
+    base = 0.145 + n * 0.032 + fleck
+    return (base * 0.98, base, base * 1.04)
+
+
+def _travertine_pixel(x, y, size):
+    slab = size // 2
+    gx = x % slab
+    gy = y % slab
+    if gx < 2 or gy < 2:
+        return (0.68, 0.65, 0.60)
+    vein = 0.5 + 0.5 * math.sin(x * 0.04 + math.sin(y * 0.07) * 2.2)
+    n = _hash01(x * 0.9 + y * 2.7) * 0.035
+    v = 0.80 + vein * 0.065 + n
+    return (v * 1.01, v * 0.98, v * 0.92)
+
+
+def _turf_pixel(x, y, size):
+    n = _hash01(x * 3.1 + y * 5.7)
+    lane = 1.0 if (y % 64 < 2) else 0.0
+    base = 0.15 + n * 0.045
+    return (base * 0.92 + lane * 0.35, base * 0.98 + lane * 0.36, base * 1.04 + lane * 0.34)
+
+
 def build_material_bank():
+    tex_oak = create_packed_pbr_image(
+        "KinetiqOakTex",
+        256,
+        lambda x, y, s: _wood_pixel(x, y, s, (0.76, 0.59, 0.40), (0.58, 0.41, 0.24), planks=6),
+    )
+    tex_sprung = create_packed_pbr_image(
+        "KinetiqSprungOakTex",
+        256,
+        lambda x, y, s: _wood_pixel(x, y, s, (0.82, 0.67, 0.48), (0.65, 0.48, 0.30), planks=10),
+    )
+    tex_rubber = create_packed_pbr_image("KinetiqRubberTex", 256, _rubber_pixel)
+    tex_travertine = create_packed_pbr_image("KinetiqTravertineTex", 256, _travertine_pixel)
+    tex_turf = create_packed_pbr_image("KinetiqTurfTex", 256, _turf_pixel)
+
     return {
-        "concrete_floor": make_pbr_mat("KinetiqFloorConcrete", parse_hex_rgba("#DCD9D0"), roughness=0.74, metallic=0.02),
-        "podium_edge": make_pbr_mat("KinetiqPodiumPlinth", parse_hex_rgba("#383C46"), roughness=0.48, metallic=0.14),
-        "oak": make_pbr_mat("KinetiqEuropeanOak", parse_hex_rgba("#B88B5D"), roughness=0.52, metallic=0.0),
-        "walnut": make_pbr_mat("KinetiqDarkWalnut", parse_hex_rgba("#5C4028"), roughness=0.50, metallic=0.0),
-        "sprung_oak": make_pbr_mat("KinetiqSprungOak", parse_hex_rgba("#C59D6D"), roughness=0.44, metallic=0.0),
-        "rubber": make_pbr_mat("KinetiqRubberGym", parse_hex_rgba("#272A32"), roughness=0.82, metallic=0.02),
-        "turf": make_pbr_mat("KinetiqTurfSlate", parse_hex_rgba("#222830"), roughness=0.90, metallic=0.0),
-        "wall_plaster": make_pbr_mat("KinetiqArchitecturalWall", parse_hex_rgba("#EAE7DF"), roughness=0.72, metallic=0.0),
-        "anodized": make_pbr_mat("KinetiqAnodizedFrame", parse_hex_rgba("#202228"), roughness=0.36, metallic=0.80),
-        "brass_trim": make_pbr_mat("KinetiqBrassTrim", parse_hex_rgba("#C6A15B"), roughness=0.28, metallic=0.88),
-        "graphite": make_pbr_mat("KinetiqGraphiteSteel", parse_hex_rgba("#1C1F26"), roughness=0.44, metallic=0.68),
-        "chrome": make_pbr_mat("KinetiqBrushedChrome", parse_hex_rgba("#D8DCE4"), roughness=0.19, metallic=0.93),
-        "solar": make_pbr_mat("KinetiqSolarAccent", parse_hex_rgba("#FFD43B"), roughness=0.28, metallic=0.72),
-        "crimson": make_pbr_mat("KinetiqCrimsonPlate", parse_hex_rgba("#B42318"), roughness=0.40, metallic=0.18),
-        "sand_leather": make_pbr_mat("KinetiqSandLeather", parse_hex_rgba("#E4DCCB"), roughness=0.58, metallic=0.0),
-        "carbon_leather": make_pbr_mat("KinetiqCarbonLeather", parse_hex_rgba("#1A1C22"), roughness=0.55, metallic=0.04),
-        "linen_mat": make_pbr_mat("KinetiqWovenYoga", parse_hex_rgba("#DDD5C4"), roughness=0.84, metallic=0.0),
-        "cork": make_pbr_mat("KinetiqCork", parse_hex_rgba("#B08354"), roughness=0.86, metallic=0.0),
-        "glass": make_pbr_mat("KinetiqStudioGlass", (0.74, 0.84, 0.93, 1.0), roughness=0.08, metallic=0.05, transmission=0.72, alpha=0.28),
-        "mirror": make_pbr_mat("KinetiqMirrorWall", (0.86, 0.89, 0.93, 1.0), roughness=0.04, metallic=0.96),
-        "limestone": make_pbr_mat("KinetiqLimestone", parse_hex_rgba("#ECE7DC"), roughness=0.46, metallic=0.02),
+        "concrete_floor": make_textured_pbr_mat("KinetiqFloorConcrete", tex_travertine, roughness=0.62, metallic=0.02),
+        "podium_edge": make_pbr_mat("KinetiqPodiumPlinth", parse_hex_rgba("#2C3038"), roughness=0.45, metallic=0.18),
+        "oak": make_textured_pbr_mat("KinetiqEuropeanOak", tex_oak, roughness=0.48, metallic=0.0),
+        "walnut": make_pbr_mat("KinetiqDarkWalnut", parse_hex_rgba("#5C4028"), roughness=0.48, metallic=0.0),
+        "sprung_oak": make_textured_pbr_mat("KinetiqSprungOak", tex_sprung, roughness=0.38, metallic=0.0),
+        "rubber": make_textured_pbr_mat("KinetiqRubberGym", tex_rubber, roughness=0.84, metallic=0.02),
+        "turf": make_textured_pbr_mat("KinetiqTurfSlate", tex_turf, roughness=0.88, metallic=0.0),
+        "wall_plaster": make_pbr_mat("KinetiqArchitecturalWall", parse_hex_rgba("#ECE8DF"), roughness=0.72, metallic=0.0),
+        "anodized": make_pbr_mat("KinetiqAnodizedFrame", parse_hex_rgba("#202228"), roughness=0.34, metallic=0.82),
+        "brass_trim": make_pbr_mat("KinetiqBrassTrim", parse_hex_rgba("#D6AE5E"), roughness=0.24, metallic=0.90),
+        "graphite": make_pbr_mat("KinetiqGraphiteSteel", parse_hex_rgba("#1C1F26"), roughness=0.40, metallic=0.72),
+        "chrome": make_pbr_mat("KinetiqBrushedChrome", parse_hex_rgba("#DCE0E8"), roughness=0.17, metallic=0.94),
+        "solar": make_pbr_mat("KinetiqSolarAccent", parse_hex_rgba("#FFD43B"), roughness=0.24, metallic=0.76),
+        "crimson": make_pbr_mat("KinetiqCrimsonPlate", parse_hex_rgba("#B42318"), roughness=0.38, metallic=0.20),
+        "sand_leather": make_pbr_mat("KinetiqSandLeather", parse_hex_rgba("#E8DFCF"), roughness=0.54, metallic=0.0),
+        "carbon_leather": make_pbr_mat("KinetiqCarbonLeather", parse_hex_rgba("#1A1C22"), roughness=0.52, metallic=0.05),
+        "linen_mat": make_pbr_mat("KinetiqWovenYoga", parse_hex_rgba("#E2DAC8"), roughness=0.82, metallic=0.0),
+        "cork": make_pbr_mat("KinetiqCork", parse_hex_rgba("#B08354"), roughness=0.85, metallic=0.0),
+        "glass": make_pbr_mat("KinetiqStudioGlass", (0.74, 0.84, 0.93, 1.0), roughness=0.08, metallic=0.05, transmission=0.72, alpha=0.26),
+        "mirror": make_pbr_mat("KinetiqMirrorWall", (0.90, 0.92, 0.95, 1.0), roughness=0.03, metallic=0.97),
+        "limestone": make_textured_pbr_mat("KinetiqLimestone", tex_travertine, roughness=0.44, metallic=0.02),
         "foliage": make_pbr_mat("KinetiqBotanical", parse_hex_rgba("#385842"), roughness=0.66, metallic=0.0),
         "warm_led": make_pbr_mat(
             "KinetiqWarmCoveLED",
             parse_hex_rgba("#FFF3D1"),
             roughness=0.2,
-            emission_rgba=(1.0, 0.86, 0.58, 1.0),
-            emission_strength=3.0,
+            emission_rgba=(1.0, 0.86, 0.56, 1.0),
+            emission_strength=3.6,
         ),
         "gate_led": make_pbr_mat(
             "KinetiqGateGreenLED",
             parse_hex_rgba("#16A34A"),
             roughness=0.2,
             emission_rgba=(0.12, 0.78, 0.34, 1.0),
-            emission_strength=2.4,
+            emission_strength=2.6,
         ),
     }
 
@@ -132,6 +244,7 @@ def add_box(name, w_x, h_y_up, d_z, tx, ty_up, tz, mat, rot_y=0.0, rot_x=0.0, ro
     bmesh.ops.scale(bm, vec=(w_x, d_z, h_y_up), verts=bm.verts)
     if bevel > 0.0 and min(w_x, h_y_up, d_z) > bevel * 2.5:
         bmesh.ops.bevel(bm, geom=bm.edges[:], offset=bevel, segments=2, affect="EDGES")
+    apply_box_uv(bm, scale=0.42)
     bm.to_mesh(mesh)
     bm.free()
 
@@ -529,6 +642,15 @@ def build_architectural_shell(canonical, mats):
             add_box(f"{fx_id}_Pad", w, 0.09, 0.36, 0.0, 0.44, 0.0, mats["carbon_leather"], bevel=0.012, parent=f_root)
             add_box(f"{fx_id}_Base", w - 0.24, 0.34, 0.12, 0.0, 0.19, 0.0, mats["graphite"], bevel=0.008, parent=f_root)
 
+    # Backlit Arched Feature Mirrors in Pilates Studio (East wall inspired by Sola Reformer reference)
+    for idx, mz in enumerate([1.2, 3.0, 4.8]):
+        add_box(f"PilatesArchBacking_{idx}", 0.06, 1.98, 1.24, 7.82, 1.12, mz, mats["warm_led"], bevel=0.004, parent=root)
+        add_box(f"PilatesArchGlass_{idx}", 0.08, 1.88, 1.08, 7.77, 1.10, mz, mats["mirror"], bevel=0.004, parent=root)
+        add_cyl(f"PilatesArchTopLED_{idx}", 0.62, 0.055, 7.82, 2.08, mz, mats["warm_led"], axis="X", segments=20, parent=root)
+        add_cyl(f"PilatesArchTopGlass_{idx}", 0.54, 0.075, 7.77, 2.08, mz, mats["mirror"], axis="X", segments=20, parent=root)
+
+    # Warm Overhead Reception Lighting Bar
+    add_box("ReceptionLightBlade", 5.8, 0.06, 0.14, -7.4, 2.38, -10.1, mats["warm_led"], bevel=0.005, parent=root)
     return root
 
 

@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { Award, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import {
   CardArtworkVersion,
@@ -42,6 +42,14 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
     ordered.findIndex((t) => t.code === selectedTierCode),
   );
   const dragStartX = useRef<number | null>(null);
+  const wheelLockRef = useRef<number>(0);
+  const [tilt, setTilt] = useState<{ rx: number; ry: number; mx: number; my: number; hovering: boolean }>({
+    rx: 0,
+    ry: 0,
+    mx: 50,
+    my: 40,
+    hovering: false,
+  });
   const reduced = prefersReducedMotion();
 
   const stepBy = (delta: number) => {
@@ -76,6 +84,16 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
           stepBy(dx < 0 ? 1 : -1);
         }
       }}
+      onWheel={(e) => {
+        if (Math.abs(e.deltaX) < 12 && Math.abs(e.deltaY) < 28) return;
+        const now = e.timeStamp;
+        if (now - wheelLockRef.current < 260) return;
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+          e.preventDefault();
+          wheelLockRef.current = now;
+          stepBy(e.deltaX > 0 ? 1 : -1);
+        }
+      }}
       tabIndex={0}
       className="relative rounded-[24px] overflow-hidden bg-gradient-to-b from-[#13151B] via-[#1A1D25] to-[#101217] border border-[#2B2F3B] px-4 sm:px-8 py-8 sm:py-10 text-white select-none focus:outline-none focus:ring-2 focus:ring-[#FFD43B]"
     >
@@ -85,9 +103,13 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
         className="pointer-events-none absolute inset-0 opacity-60"
         style={{
           background:
-            selectedTierCode === 'ELITE' || selectedTierCode === 'APEX'
-              ? 'radial-gradient(circle at 50% 42%, rgba(198,161,91,0.22), transparent 64%)'
-              : 'radial-gradient(circle at 50% 42%, rgba(217,221,227,0.18), transparent 64%)',
+            selectedTierCode === 'APEX'
+              ? 'radial-gradient(circle at 50% 42%, rgba(242,204,116,0.28), transparent 64%)'
+              : selectedTierCode === 'ELITE'
+                ? 'radial-gradient(circle at 50% 42%, rgba(216,180,101,0.22), transparent 64%)'
+                : selectedTierCode === 'PRO'
+                  ? 'radial-gradient(circle at 50% 42%, rgba(145,175,220,0.24), transparent 64%)'
+                  : 'radial-gradient(circle at 50% 42%, rgba(226,232,240,0.20), transparent 64%)',
         }}
       />
 
@@ -189,7 +211,17 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
               data-coverflow-card={tier.code}
               data-active={isCenter ? 'true' : 'false'}
               role="button"
-              tabIndex={0}
+              onWheel={(e) => {
+        if (Math.abs(e.deltaX) < 12 && Math.abs(e.deltaY) < 28) return;
+        const now = e.timeStamp;
+        if (now - wheelLockRef.current < 260) return;
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+          e.preventDefault();
+          wheelLockRef.current = now;
+          stepBy(e.deltaX > 0 ? 1 : -1);
+        }
+      }}
+      tabIndex={0}
               aria-label={`${tier.nameEn} — ${isCenter ? 'Open 360 Card Studio' : 'Select tier'}`}
               onClick={() => {
                 if (isCenter) {
@@ -207,15 +239,35 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
                   else onSelectTier(tier.code);
                 }
               }}
+              onPointerMove={(e) => {
+                if (!isCenter || reduced || e.pointerType === 'touch') return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const px = (e.clientX - rect.left) / Math.max(1, rect.width);
+                const py = (e.clientY - rect.top) / Math.max(1, rect.height);
+                setTilt({
+                  rx: (0.5 - py) * 10,
+                  ry: (px - 0.5) * 12,
+                  mx: Math.round(px * 100),
+                  my: Math.round(py * 100),
+                  hovering: true,
+                });
+              }}
+              onPointerLeave={() => {
+                if (isCenter) setTilt({ rx: 0, ry: 0, mx: 50, my: 40, hovering: false });
+              }}
               style={{
                 transform: reduced
                   ? `translateX(${offset * 190}px) scale(${isCenter ? 1 : 0.84})`
-                  : `translate3d(${translateX}px, 0px, ${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
+                  : isCenter && tilt.hovering
+                    ? `translate3d(${translateX}px, -4px, ${translateZ + 12}px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${scale})`
+                    : `translate3d(${translateX}px, 0px, ${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
                 zIndex: 30 - abs * 5,
                 opacity,
                 transition: reduced
                   ? 'opacity 120ms linear'
-                  : 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease',
+                  : isCenter && tilt.hovering
+                    ? 'transform 90ms ease-out, opacity 360ms ease'
+                    : 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease',
                 background: renderedFaceUrl
                   ? `#0F1117 url(${renderedFaceUrl}) center/cover no-repeat`
                   : `linear-gradient(135deg, ${finish.baseTopHex} 0%, ${finish.baseBottomHex} 55%, ${finish.baseTopHex} 100%)`,
@@ -231,14 +283,16 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
                     : 'border-white/50'
               }`}
             >
-              {/* Crisp Metallic Bevel Rim Highlight (Zero WebGL leak, synchronized w/ CardStudio360 canvas surface) */}
+              {/* Crisp Metallic Bevel Rim Highlight + Interactive Pointer Specular Sheen */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 rounded-[16px]"
                 style={{
-                  background: isDarkCard
-                    ? 'linear-gradient(135deg, rgba(255,255,255,0.12) 0%, transparent 45%, rgba(226,190,117,0.14) 100%)'
-                    : 'linear-gradient(135deg, rgba(255,255,255,0.28) 0%, transparent 45%, rgba(23,24,28,0.08) 100%)',
+                  background: isCenter && tilt.hovering
+                    ? `radial-gradient(circle at ${tilt.mx}% ${tilt.my}%, ${isDarkCard ? 'rgba(255,232,168,0.28)' : 'rgba(255,255,255,0.42)'}, transparent 52%), ${isDarkCard ? 'linear-gradient(135deg, rgba(255,255,255,0.12) 0%, transparent 45%, rgba(226,190,117,0.16) 100%)' : 'linear-gradient(135deg, rgba(255,255,255,0.28) 0%, transparent 45%, rgba(23,24,28,0.08) 100%)'}`
+                    : isDarkCard
+                      ? 'linear-gradient(135deg, rgba(255,255,255,0.12) 0%, transparent 45%, rgba(226,190,117,0.14) 100%)'
+                      : 'linear-gradient(135deg, rgba(255,255,255,0.28) 0%, transparent 45%, rgba(23,24,28,0.08) 100%)',
                 }}
               />
               {renderedFaceUrl ? (
@@ -341,6 +395,20 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
           );
         })}
       </div>
+
+      {/* Subtle Architectural Floor Reflection Pedestal */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none relative z-10 mx-auto -mt-3 h-7 w-[68%] max-w-[460px] rounded-full blur-xl opacity-45"
+        style={{
+          background:
+            selectedTierCode === 'APEX' || selectedTierCode === 'ELITE'
+              ? 'radial-gradient(ellipse, rgba(242,204,116,0.45), transparent 72%)'
+              : selectedTierCode === 'PRO'
+                ? 'radial-gradient(ellipse, rgba(145,175,220,0.42), transparent 72%)'
+                : 'radial-gradient(ellipse, rgba(226,232,240,0.38), transparent 72%)',
+        }}
+      />
 
       {/* Bottom Coverflow Controls & CTA */}
       <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-3">

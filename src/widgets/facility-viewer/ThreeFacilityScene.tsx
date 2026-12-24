@@ -152,18 +152,18 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.94;
+    renderer.toneMappingExposure = 0.96;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#E8E6E0');
+    scene.background = new THREE.Color('#E6E3DC');
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.045);
+    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
     roomEnv.dispose();
 
@@ -192,11 +192,11 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     controls.addEventListener('change', clampControlsTarget);
     controls.update();
 
-    // Balanced warm daylight architectural lighting (preserves oak, travertine & dark rubber contrast)
-    const hemi = new THREE.HemisphereLight('#FFFDF8', '#9FA6B5', 0.68);
+    // Balanced warm daylight architectural lookdev lighting (highlights packed oak/travertine/rubber PBR maps)
+    const hemi = new THREE.HemisphereLight('#FFFDF8', '#8D95A6', 0.62);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#FFF5E0', 1.25);
+    const sun = new THREE.DirectionalLight('#FFF5DE', 1.38);
     sun.position.set(16, 26, 15);
     if (!isSoftwareGl) {
       sun.castShadow = true;
@@ -209,17 +209,25 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     }
     scene.add(sun);
 
-    const rimFill = new THREE.DirectionalLight('#D2E0F7', 0.38);
+    const rimFill = new THREE.DirectionalLight('#CBDDF7', 0.44);
     rimFill.position.set(-18, 12, -16);
     scene.add(rimFill);
 
-    const receptionWarmLight = new THREE.PointLight('#FFE7B8', 1.8, 11);
-    receptionWarmLight.position.set(-6.5, 2.5, -9.8);
+    const receptionWarmLight = new THREE.PointLight('#FFE4B0', 2.4, 12);
+    receptionWarmLight.position.set(-7.4, 2.3, -10.1);
     scene.add(receptionWarmLight);
 
-    const pilatesWarmLight = new THREE.PointLight('#FFECD0', 1.45, 11);
-    pilatesWarmLight.position.set(4.0, 2.7, 3.0);
+    const pilatesWarmLight = new THREE.PointLight('#FFE8C4', 2.2, 12);
+    pilatesWarmLight.position.set(5.4, 2.6, 3.0);
     scene.add(pilatesWarmLight);
+
+    const yogaWarmLight = new THREE.PointLight('#FFF0D4', 1.6, 10);
+    yogaWarmLight.position.set(4.0, 2.5, -5.5);
+    scene.add(yogaWarmLight);
+
+    const danceWarmLight = new THREE.PointLight('#FFE6BE', 1.7, 11);
+    danceWarmLight.position.set(-8.5, 2.6, 5.0);
+    scene.add(danceWarmLight);
 
     const built = buildArchitecturalFacility(
       scene,

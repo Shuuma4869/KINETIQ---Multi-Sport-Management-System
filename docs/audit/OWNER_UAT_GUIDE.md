@@ -6,7 +6,9 @@
 
 ---
 
-## 1. Khởi chạy cục bộ để kiểm thử & trình diễn hội đồng
+## 1. Triển khai Vercel & Khởi chạy cục bộ
+
+> **Lưu ý Vercel (`https://kinetiqfit.vercel.app/`):** Trong lần audit trực tiếp ngày 24/12/2026, Vercel đang deploy từ nhánh cũ `main` (`2c7b311`, chưa có Card Studio 3D & Member sidebar mới) và thiếu `vercel.json` nên truy cập thẳng `/membership-collection`, `/member/collection`, `/facility` trả về HTTP 404. File [`vercel.json`](../../vercel.json) đã được bổ sung sẵn. Vui lòng vào **Vercel Project Settings → Git → Production Branch** chọn **`nguyen-trong-tuan/frontend-demo`** rồi **Redeploy** để link live đồng bộ toàn bộ bản mới.
 
 ```powershell
 # 1. Cài đặt sạch theo lockfile (nếu mới clone)

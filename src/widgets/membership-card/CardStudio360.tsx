@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   Eye,
   Maximize2,
@@ -20,7 +19,9 @@ import { prefersReducedMotion } from '../../shared/motion/presets';
 import { buildLuxuryMetalCard3D } from './cardGeometryBuilder';
 import {
   CardPersonalizationPayload,
+  CARD_FINISH_SPECS,
   createCardBackFaceTexture,
+  createLuxuryStudioEnvironment,
   renderCardFaceDataUrl,
 } from './cardMaterialsAndShaders';
 
@@ -107,8 +108,8 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     flyTo: (preset: CardStudioPreset) => void;
     zoomBy: (delta: number) => void;
     nudgeOrbit: (dTheta: number, dPhi: number) => void;
-    startFiniteSpin: (onDone: () => void) => void;
-    stopSpin: () => void;
+    startTurntable: () => void;
+    stopTurntable: () => void;
     triggerLightSweep: () => void;
   } | null>(null);
 
@@ -158,15 +159,13 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     const isBlackGold =
       specRef.current.artwork.finishPreset === 'CARBON_BRUSHED_GOLD' ||
       specRef.current.artwork.finishPreset === 'OBSIDIAN_MIRROR_GOLD';
+    const tierSpec = CARD_FINISH_SPECS[specRef.current.artwork.finishPreset];
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(isBlackGold ? '#0E1015' : '#181B22');
+    scene.background = new THREE.Color(isBlackGold ? '#0B0D12' : '#121620');
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envRT = pmrem.fromScene(roomEnv, 0.035);
+    const envRT = createLuxuryStudioEnvironment(renderer, isBlackGold);
     scene.environment = envRT.texture;
-    roomEnv.dispose();
 
     const camera = new THREE.PerspectiveCamera(
       computeCardStudioFov(width / Math.max(1, height)),
@@ -186,21 +185,49 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     controls.target.set(...initPose.target);
     controls.update();
 
-    // Luxury Product Studio 3-Point Metallic Lighting Choreography
-    const ambient = new THREE.HemisphereLight('#FFFFFF', '#262A34', 0.85);
+    // Luxury Photographic Studio 4-Point Metallic Rig
+    const ambient = new THREE.HemisphereLight(
+      isBlackGold ? '#FFF4DB' : '#EBF3FF',
+      isBlackGold ? '#2B2214' : '#1F2533',
+      0.92,
+    );
     scene.add(ambient);
 
-    const keySoftbox = new THREE.DirectionalLight('#FFF9EE', 2.2);
-    keySoftbox.position.set(6, 8, 9);
+    const keySoftbox = new THREE.DirectionalLight('#FFFBF0', 2.45);
+    keySoftbox.position.set(6, 9, 10);
     scene.add(keySoftbox);
 
-    const goldRim = new THREE.DirectionalLight('#FFE0A3', 1.65);
-    goldRim.position.set(-8, 4, -7);
-    scene.add(goldRim);
+    const rimLight = new THREE.DirectionalLight(isBlackGold ? '#FFD985' : '#C7DCFF', 2.1);
+    rimLight.position.set(-8, 4.5, -8);
+    scene.add(rimLight);
 
-    const grazingSide = new THREE.PointLight('#DCE8FF', 14, 24);
-    grazingSide.position.set(8, -2, 3);
+    const grazingSide = new THREE.PointLight(isBlackGold ? '#F2CC74' : '#DCE8FF', 18, 28);
+    grazingSide.position.set(8.5, -2.5, 4.5);
     scene.add(grazingSide);
+
+    // Subtle Dark Matte Studio Pedestal Halo beneath floating card (restrained reflection)
+    const pedestalGeo = new THREE.CircleGeometry(5.2, 64);
+    pedestalGeo.rotateX(-Math.PI / 2);
+    const pedestalMat = new THREE.MeshStandardMaterial({
+      color: isBlackGold ? '#101217' : '#161B26',
+      roughness: 0.78,
+      metalness: 0.18,
+      envMapIntensity: 0.25,
+    });
+    const pedestal = new THREE.Mesh(pedestalGeo, pedestalMat);
+    pedestal.position.y = -3.65;
+    scene.add(pedestal);
+
+    const rimRingGeo = new THREE.RingGeometry(5.12, 5.18, 72);
+    rimRingGeo.rotateX(-Math.PI / 2);
+    const rimRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(tierSpec.edgeMetalHex),
+      transparent: true,
+      opacity: isBlackGold ? 0.28 : 0.22,
+    });
+    const rimRing = new THREE.Mesh(rimRingGeo, rimRingMat);
+    rimRing.position.y = -3.63;
+    scene.add(rimRing);
 
     const builtCard = buildLuxuryMetalCard3D(
       specRef.current.tierCode,
@@ -209,17 +236,25 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     );
     scene.add(builtCard.root);
 
-    // Expose verifiable geometry & relief telemetry on DOM host
+    // Expose verifiable geometry, environment & relief telemetry on DOM host
     container.dataset.cardTier = specRef.current.tierCode;
     container.dataset.cardThickness = String(builtCard.telemetry.thicknessUnits);
     container.dataset.cardEmbossed = String(builtCard.telemetry.embossedMeshCount);
     container.dataset.cardTriangles = String(builtCard.telemetry.triangleCount);
+    container.dataset.studioEnv = 'luxury-softbox';
+    container.dataset.turntableActive = 'false';
 
     let renderRaf = 0;
     let flightRaf = 0;
     let spinRaf = 0;
+    let tiltRaf = 0;
     let sweepRaf = 0;
     let renderQueued = false;
+    let isSpinActive = false;
+    let isDragging = false;
+    let isIntersecting = true;
+    let targetTiltX = 0;
+    let targetTiltY = 0;
 
     const requestRender = () => {
       if (renderQueued) return;
@@ -232,19 +267,75 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
       });
     };
 
+    const stopTurntableInternal = (notify = false) => {
+      if (spinRaf) {
+        cancelAnimationFrame(spinRaf);
+        spinRaf = 0;
+      }
+      isSpinActive = false;
+      container.dataset.turntableActive = 'false';
+      if (notify) setIsSpinning(false);
+    };
+
     const cancelCameraAnimations = () => {
       if (flightRaf) {
         cancelAnimationFrame(flightRaf);
         flightRaf = 0;
       }
-      if (spinRaf) {
-        cancelAnimationFrame(spinRaf);
-        spinRaf = 0;
-        setIsSpinning(false);
-      }
+      stopTurntableInternal(true);
     };
-    controls.addEventListener('start', cancelCameraAnimations);
+
+    const onControlsStart = () => {
+      isDragging = true;
+      targetTiltX = 0;
+      targetTiltY = 0;
+      cancelCameraAnimations();
+    };
+    const onControlsEnd = () => {
+      isDragging = false;
+    };
+    controls.addEventListener('start', onControlsStart);
+    controls.addEventListener('end', onControlsEnd);
     controls.addEventListener('change', requestRender);
+
+    // Damped hover-parallax micro-tilt (±8°) for tactile metal showcase feel
+    const runTiltStep = () => {
+      if (isSpinActive || isDragging) {
+        tiltRaf = 0;
+        return;
+      }
+      builtCard.root.rotation.x += (targetTiltX - builtCard.root.rotation.x) * 0.12;
+      builtCard.root.rotation.y += (targetTiltY - builtCard.root.rotation.y) * 0.12;
+      requestRender();
+      if (
+        Math.abs(targetTiltX - builtCard.root.rotation.x) < 0.001 &&
+        Math.abs(targetTiltY - builtCard.root.rotation.y) < 0.001
+      ) {
+        builtCard.root.rotation.x = targetTiltX;
+        builtCard.root.rotation.y = targetTiltY;
+        tiltRaf = 0;
+        return;
+      }
+      tiltRaf = requestAnimationFrame(runTiltStep);
+    };
+
+    const onPointerMoveTilt = (ev: PointerEvent) => {
+      if (reduced || isSpinActive || isDragging || ev.pointerType === 'touch') return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      const nx = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ny = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+      targetTiltY = nx * 0.14;
+      targetTiltX = ny * 0.1;
+      if (!tiltRaf) tiltRaf = requestAnimationFrame(runTiltStep);
+    };
+    const onPointerLeaveTilt = () => {
+      if (isSpinActive || isDragging) return;
+      targetTiltX = 0;
+      targetTiltY = 0;
+      if (!tiltRaf) tiltRaf = requestAnimationFrame(runTiltStep);
+    };
+    renderer.domElement.addEventListener('pointermove', onPointerMoveTilt);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeaveTilt);
 
     const triggerLightSweep = () => {
       if (sweepRaf) cancelAnimationFrame(sweepRaf);
@@ -275,6 +366,9 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
 
     const flyTo = (preset: CardStudioPreset) => {
       cancelCameraAnimations();
+      builtCard.root.rotation.set(0, 0, 0);
+      targetTiltX = 0;
+      targetTiltY = 0;
       const pose = CARD_CAMERA_POSES[preset];
       const goalPos = new THREE.Vector3(...pose.pos);
       const goalTarget = new THREE.Vector3(...pose.target);
@@ -334,46 +428,71 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
       requestRender();
     };
 
-    const startFiniteSpin = (onDone: () => void) => {
-      cancelCameraAnimations();
+    // Continuous toggleable 360° luxury showcase turntable (pauses automatically when hidden / offscreen)
+    const startTurntable = () => {
       if (reduced) {
-        onDone();
+        setIsSpinning(false);
         return;
       }
-      const startOffset = camera.position.clone().sub(controls.target);
-      const radiusXZ = Math.max(4.5, Math.hypot(startOffset.x, startOffset.z));
-      const startAngle = Math.atan2(startOffset.x, startOffset.z);
-      const startY = startOffset.y;
-      const t0 = performance.now();
-      const dur = 4200;
-
+      if (flightRaf) {
+        cancelAnimationFrame(flightRaf);
+        flightRaf = 0;
+      }
+      if (tiltRaf) {
+        cancelAnimationFrame(tiltRaf);
+        tiltRaf = 0;
+      }
+      isSpinActive = true;
+      container.dataset.turntableActive = 'true';
+      let last = performance.now();
+      let phase = builtCard.root.rotation.y;
       const stepSpin = (now: number) => {
-        const p = Math.min(1, (now - t0) / dur);
-        const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-        const angle = startAngle + eased * Math.PI * 2;
-        camera.position.set(
-          controls.target.x + Math.sin(angle) * radiusXZ,
-          controls.target.y + startY + Math.sin(p * Math.PI) * 0.65,
-          controls.target.z + Math.cos(angle) * radiusXZ,
-        );
-        controls.update();
-        requestRender();
-        if (p < 1) {
-          spinRaf = requestAnimationFrame(stepSpin);
-        } else {
+        if (!isSpinActive || document.hidden || !isIntersecting) {
           spinRaf = 0;
-          onDone();
+          return;
         }
+        const dt = Math.min(0.05, Math.max(0.001, (now - last) * 0.001));
+        last = now;
+        phase += dt * 0.62;
+        builtCard.root.rotation.y = phase;
+        builtCard.root.rotation.x = Math.sin(phase * 1.1) * 0.095;
+        requestRender();
+        spinRaf = requestAnimationFrame(stepSpin);
       };
+      if (spinRaf) cancelAnimationFrame(spinRaf);
       spinRaf = requestAnimationFrame(stepSpin);
     };
+
+    const onVisibility = () => {
+      if (document.hidden && spinRaf) {
+        cancelAnimationFrame(spinRaf);
+        spinRaf = 0;
+      } else if (!document.hidden && isSpinActive && isIntersecting && !spinRaf) {
+        startTurntable();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let intObs: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intObs = new IntersectionObserver((entries) => {
+        isIntersecting = entries.some((e) => e.isIntersecting);
+        if (!isIntersecting && spinRaf) {
+          cancelAnimationFrame(spinRaf);
+          spinRaf = 0;
+        } else if (isIntersecting && isSpinActive && !document.hidden && !spinRaf) {
+          startTurntable();
+        }
+      });
+      intObs.observe(container);
+    }
 
     runtimeRef.current = {
       flyTo,
       zoomBy,
       nudgeOrbit,
-      startFiniteSpin,
-      stopSpin: cancelCameraAnimations,
+      startTurntable,
+      stopTurntable: () => stopTurntableInternal(false),
       triggerLightSweep,
     };
 
@@ -398,15 +517,24 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
       cancelCameraAnimations();
       if (renderRaf) cancelAnimationFrame(renderRaf);
       if (sweepRaf) cancelAnimationFrame(sweepRaf);
+      if (tiltRaf) cancelAnimationFrame(tiltRaf);
+      document.removeEventListener('visibilitychange', onVisibility);
+      intObs?.disconnect();
       resizeObs.disconnect();
-      controls.removeEventListener('start', cancelCameraAnimations);
+      renderer.domElement.removeEventListener('pointermove', onPointerMoveTilt);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeaveTilt);
+      controls.removeEventListener('start', onControlsStart);
+      controls.removeEventListener('end', onControlsEnd);
       controls.removeEventListener('change', requestRender);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       runtimeRef.current = null;
+      pedestalGeo.dispose();
+      pedestalMat.dispose();
+      rimRingGeo.dispose();
+      rimRingMat.dispose();
       controls.dispose();
       builtCard.dispose();
       envRT.dispose();
-      pmrem.dispose();
       renderer.dispose();
     };
   }, [artworkSignature, initialPreset, webglState.supported, webglState.isSoftwareGl]);
@@ -423,9 +551,9 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     }
     if (cmdState.spin !== undefined) {
       if (cmdState.spin) {
-        rt.startFiniteSpin(() => setIsSpinning(false));
+        rt.startTurntable();
       } else {
-        rt.stopSpin();
+        rt.stopTurntable();
       }
     }
     if (cmdState.sweep) {
