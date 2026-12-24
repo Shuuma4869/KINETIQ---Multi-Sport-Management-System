@@ -1,3 +1,4 @@
+import { ensureEnterpriseWorkflowsHydrated } from '../../domains/enterprise/hydration';
 import { ensureMembershipIdentityHydrated } from '../../domains/membership/tierDomain';
 import {
   addDaysIso,
@@ -1962,7 +1963,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     },
   ];
 
-  return ensureMembershipIdentityHydrated({
+  return ensureEnterpriseWorkflowsHydrated(ensureMembershipIdentityHydrated({
     schemaVersion: CURRENT_SCHEMA_VERSION,
     demoClockIso: nowIso,
     activeScenarioId: null,
@@ -2019,5 +2020,5 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     notifications,
     auditLogs,
     commandRecords: [],
-  });
+  }));
 }

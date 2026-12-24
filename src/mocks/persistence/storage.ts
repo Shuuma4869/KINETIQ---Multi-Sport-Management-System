@@ -1,3 +1,4 @@
+import { ensureEnterpriseWorkflowsHydrated } from '../../domains/enterprise/hydration';
 import { ensureMembershipIdentityHydrated } from '../../domains/membership/tierDomain';
 import { isValidIso } from '../../domains/shared/time';
 import { KinetiqDatabaseState, PersistenceStatus } from '../../domains/shared/types';
@@ -110,7 +111,9 @@ export function validateSnapshotState(candidate: unknown): {
   }
   return {
     valid: true,
-    state: ensureMembershipIdentityHydrated(candidate as KinetiqDatabaseState),
+    state: ensureEnterpriseWorkflowsHydrated(
+      ensureMembershipIdentityHydrated(candidate as KinetiqDatabaseState),
+    ),
   };
 }
 

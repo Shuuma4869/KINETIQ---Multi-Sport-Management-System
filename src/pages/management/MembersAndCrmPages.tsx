@@ -1,3 +1,4 @@
+import { Printer } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
@@ -7,6 +8,7 @@ import {
   buildVnIso,
   formatDisplayDate,
   formatDisplayDateTime,
+  formatDisplayTime,
   formatVnd,
   getVnDateKey,
   parseMs,
@@ -14,6 +16,21 @@ import {
 import { AccountStatus, Lead, LeadStatus, TrialAppointment } from '../../domains/shared/types';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
+import {
+  formatCheckInMethod,
+  formatDisciplineNames,
+  formatEntitlementModel,
+  formatEquipmentLabel,
+  formatLeadSource,
+  formatLedgerTxType,
+  formatPlanVersionLabel,
+} from '../../shared/i18n/displayFormatters';
+import { translateStatus } from '../../shared/i18n/translations';
+import {
+  buildMemberContractHtml,
+  buildTrialPassHtml,
+  openPrintableHtmlDocument,
+} from '../../shared/utils/printDocuments';
 import { ConfirmDialog, FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   MembershipStandingBadge,
@@ -102,15 +119,25 @@ export const MembersListPage: React.FC = () => {
     }
   };
 
+  const totalMembersCount = db.members.length;
+  const activeMembersCount = db.members.filter((m) => m.status === 'ACTIVE').length;
+  const nowMs = parseMs(db.demoClockIso);
+  const validContractMemberCount = new Set(
+    db.memberships
+      .filter((ms) => ms.status === 'ACTIVE' && parseMs(ms.startsAt) <= nowMs && nowMs <= parseMs(ms.endsAt))
+      .map((ms) => ms.memberId),
+  ).size;
+  const suspendedOrFrozenCount = db.members.filter((m) => m.status === 'SUSPENDED').length;
+
   return (
     <div className="space-y-5">
       <PageHeader
         overline={locale === 'vi' ? 'QUẢN LÝ HỒ SƠ HỘI VIÊN' : 'MEMBER DIRECTORY'}
-        title={locale === 'vi' ? 'Hội viên KINETIQ (360°)' : 'Members Directory (360°)'}
+        title={locale === 'vi' ? `Quản lý Hội viên (${totalMembersCount})` : `Members Directory (${totalMembersCount})`}
         subtitle={
           locale === 'vi'
-            ? `${db.members.length} hồ sơ đồng bộ xuyên suốt Lễ tân, Đặt lịch và Thanh toán.`
-            : `${db.members.length} profiles synchronized across Reception, Bookings, and Billing.`
+            ? `Số liệu cập nhật trực tiếp từ hệ thống: ${totalMembersCount} hội viên đồng bộ xuyên suốt Lễ tân, Đặt lịch và Thanh toán.`
+            : `Live count: ${totalMembersCount} profiles synchronized across Reception, Bookings, and Billing.`
         }
         actions={
           <Button variant="solar" onClick={() => setCreateOpen(true)}>
@@ -118,6 +145,25 @@ export const MembersListPage: React.FC = () => {
           </Button>
         }
       />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Surface className="p-4">
+          <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Tổng số hội viên' : 'Total Members'}</p>
+          <p className="font-mono-tabular text-2xl font-extrabold text-[#17181C] mt-1">{totalMembersCount}</p>
+        </Surface>
+        <Surface className="p-4">
+          <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Tài khoản đang hoạt động' : 'Active Accounts'}</p>
+          <p className="font-mono-tabular text-2xl font-extrabold text-[#15803D] mt-1">{activeMembersCount}</p>
+        </Surface>
+        <Surface className="p-4">
+          <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Đang giữ gói còn hiệu lực' : 'Valid Active Plans'}</p>
+          <p className="font-mono-tabular text-2xl font-extrabold text-[#17181C] mt-1">{validContractMemberCount}</p>
+        </Surface>
+        <Surface className="p-4">
+          <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Tài khoản đang tạm khóa' : 'Suspended Accounts'}</p>
+          <p className="font-mono-tabular text-2xl font-extrabold text-[#B42318] mt-1">{suspendedOrFrozenCount}</p>
+        </Surface>
+      </div>
 
       <FilterBar
         activeFilterCount={(query.trim() ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0)}
@@ -152,8 +198,8 @@ export const MembersListPage: React.FC = () => {
           className="w-full sm:w-48"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
-            { value: 'ACTIVE', label: 'ACTIVE' },
-            { value: 'SUSPENDED', label: 'SUSPENDED' },
+            { value: 'ACTIVE', label: translateStatus('ACTIVE', locale) },
+            { value: 'SUSPENDED', label: translateStatus('SUSPENDED', locale) },
           ]}
         />
       </FilterBar>
@@ -163,7 +209,7 @@ export const MembersListPage: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
               <tr>
-                <th className="py-3 px-4">Code</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Mã HV' : 'Code'}</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Họ tên' : 'Member'}</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Liên hệ' : 'Contact'}</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Hạng thẻ & Tình trạng' : 'Tier & Standing'}</th>
@@ -207,9 +253,9 @@ export const MembersListPage: React.FC = () => {
                     <td className="py-3 px-4 text-right">
                       <Link
                         to={`/management/members/${m.id}`}
-                        className="font-semibold text-[#17181C] hover:underline"
+                        className="inline-flex items-center px-3 py-1.5 rounded-[8px] border border-[#D8DBE2] bg-white hover:bg-[#17181C] hover:text-[#FFD43B] hover:border-[#17181C] font-semibold text-[#17181C] transition-colors"
                       >
-                        360° →
+                        {locale === 'vi' ? 'Xem' : 'View'}
                       </Link>
                     </td>
                   </tr>
@@ -386,11 +432,12 @@ export const MemberDetailPage: React.FC = () => {
         onChange={setTab}
         items={[
           { id: 'overview', label: locale === 'vi' ? 'Tổng quan' : 'Overview' },
-          { id: 'memberships', label: locale === 'vi' ? 'Gói & Sổ cái' : 'Memberships', count: overview.memberships.length },
+          { id: 'memberships', label: locale === 'vi' ? 'Gói & Quyền lợi' : 'Memberships', count: overview.memberships.length },
+          { id: 'documents', label: locale === 'vi' ? 'Hồ sơ & Hợp đồng' : 'Documents & Contract' },
           { id: 'bookings', label: locale === 'vi' ? 'Đặt chỗ' : 'Bookings', count: overview.bookings.length },
           { id: 'attendance', label: locale === 'vi' ? 'Ra vào & Điểm danh' : 'Visits', count: overview.visits.length },
           { id: 'payments', label: locale === 'vi' ? 'Hóa đơn' : 'Invoices', count: overview.invoices.length },
-          { id: 'activity', label: locale === 'vi' ? 'Ghi chú & Ledger' : 'Notes & Ledger', count: overview.transactions.length },
+          { id: 'activity', label: locale === 'vi' ? 'Ghi chú & Lịch sử lượt' : 'Notes & History', count: overview.transactions.length },
         ]}
       />
 
@@ -456,6 +503,82 @@ export const MemberDetailPage: React.FC = () => {
         </div>
       )}
 
+      {tab === 'documents' && (() => {
+        const dos = (db.memberDossiers ?? []).find((d) => d.memberId === member.id);
+        const activeMs = overview.memberships.find((x) => x.status === 'ACTIVE') ?? overview.memberships[0];
+        return (
+          <Surface className="p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-bold text-sm text-[#17181C]">
+                  {locale === 'vi' ? 'Hồ sơ Hợp đồng & Cam kết Sức khỏe PAR-Q' : 'Member Contract & PAR-Q Dossier'}
+                </h2>
+                <p className="text-[#686D76]">
+                  {dos ? `Số hợp đồng: ${dos.contractCode}` : 'Chưa phát hành mã hợp đồng lưu trữ'}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openPrintableHtmlDocument(
+                    `Hop-dong-${member.memberCode}`,
+                    buildMemberContractHtml({
+                      contractCode: dos?.contractCode ?? `HD-KNTQ-2026-${member.memberCode.replace(/\D/g, '').padStart(4, '0')}`,
+                      memberName: member.fullName,
+                      memberCode: member.memberCode,
+                      phone: member.phone,
+                      email: member.email,
+                      address: member.address,
+                      idCardLast4: dos?.idCardLast4,
+                      planName: activeMs?.planNameSnapshotVi ?? 'Chưa kích hoạt gói tập',
+                      period: activeMs ? `${formatDisplayDate(activeMs.startsAt, 'vi')} – ${formatDisplayDate(activeMs.endsAt, 'vi')}` : '—',
+                      pricePaidVnd: activeMs?.pricePaidSnapshotVnd ?? 0,
+                      parqCompleted: dos?.parqCompleted ?? false,
+                      medicalNotes: dos?.medicalNotes,
+                    }),
+                  )
+                }
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{locale === 'vi' ? 'In Hợp đồng Hội viên' : 'Print Contract'}</span>
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E9EAEE]">
+                <p className="text-[#686D76]">Hợp đồng dịch vụ</p>
+                <p className={`font-bold mt-1 ${dos?.contractSigned ? 'text-[#15803D]' : 'text-[#92400E]'}`}>
+                  {dos?.contractSigned ? 'Đã ký đầy đủ' : 'Chưa ký'}
+                </p>
+              </div>
+              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E9EAEE]">
+                <p className="text-[#686D76]">Đối chiếu CCCD</p>
+                <p className="font-bold text-[#17181C] mt-1">
+                  {dos?.idCardVerified ? `Đã xác minh (••••${dos.idCardLast4 ?? ''})` : 'Chưa đối chiếu'}
+                </p>
+              </div>
+              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E9EAEE]">
+                <p className="text-[#686D76]">Cam kết sức khỏe PAR-Q</p>
+                <p className={`font-bold mt-1 ${dos?.parqCompleted ? 'text-[#15803D]' : 'text-[#B42318]'}`}>
+                  {dos?.parqCompleted ? 'Đã hoàn tất' : 'Chưa hoàn tất'}
+                </p>
+              </div>
+              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E9EAEE]">
+                <p className="text-[#686D76]">Thẻ cứng hội viên</p>
+                <p className="font-bold text-[#17181C] mt-1">
+                  {dos?.physicalCardIssued ? 'Đã bàn giao' : 'Chưa cấp phát'}
+                </p>
+              </div>
+            </div>
+            {dos?.medicalNotes && (
+              <div className="p-3 rounded-[10px] bg-[#FFF7D6]/60 border border-[#F5B700]/45 text-[#17181C]">
+                <strong>Ghi chú y tế / Chấn thương:</strong> {dos.medicalNotes}
+              </div>
+            )}
+          </Surface>
+        );
+      })()}
+
       {tab === 'memberships' && (
         <div className="space-y-4">
           {overview.memberships.map((ms) => {
@@ -466,7 +589,9 @@ export const MemberDetailPage: React.FC = () => {
                   <div>
                     <div className="flex items-center gap-2">
                       <StatusBadge status={ms.status} locale={locale} />
-                      <span className="font-mono-tabular text-xs text-[#686D76]">{ms.planVersionId}</span>
+                      <span className="text-xs font-medium text-[#686D76]">
+                        {formatPlanVersionLabel(db, ms.planId, ms.planVersionId, locale)}
+                      </span>
                     </div>
                     <p className="text-base font-bold text-[#17181C] mt-1">
                       {locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn}
@@ -491,13 +616,25 @@ export const MemberDetailPage: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {buckets.map((b) => (
                     <div key={b.id} className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8] flex items-center justify-between gap-2">
-                      <div className="text-xs">
-                        <p className="font-mono-tabular font-bold">
-                          {b.model === 'UNLIMITED' ? 'UNLIMITED' : `${b.availableCredits}/${b.initialCredits} avail`}
+                      <div className="text-xs space-y-0.5">
+                        <p className="font-bold text-[#17181C]">
+                          {formatEntitlementModel(b.model, locale)} ·{' '}
+                          {b.model === 'UNLIMITED'
+                            ? locale === 'vi' ? 'Không giới hạn' : 'Unlimited'
+                            : locale === 'vi'
+                              ? `Còn ${b.availableCredits}/${b.initialCredits} lượt`
+                              : `${b.availableCredits}/${b.initialCredits} left`}
                         </p>
-                        <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                          {b.disciplineIds.join(', ')}
+                        <p className="text-[11px] text-[#686D76]">
+                          {formatDisciplineNames(db, b.disciplineIds, locale)}
                         </p>
+                        {b.model !== 'UNLIMITED' && (
+                          <p className="text-[11px] text-[#565B64]">
+                            {locale === 'vi'
+                              ? `Đang giữ chỗ: ${b.reservedCredits} · Đã sử dụng: ${b.consumedCredits}`
+                              : `Reserved: ${b.reservedCredits} · Used: ${b.consumedCredits}`}
+                          </p>
+                        )}
                       </div>
                       {b.model !== 'UNLIMITED' && (
                         <Button size="sm" variant="outline" onClick={() => setAdjustOpen({ bucketId: b.id })}>
@@ -538,7 +675,7 @@ export const MemberDetailPage: React.FC = () => {
         <Surface className="divide-y divide-[#E9EAEE]">
           {overview.visits.map((v) => (
             <div key={v.id} className="p-4 flex items-center justify-between text-xs">
-              <span className="font-mono-tabular">{formatDisplayDateTime(v.checkedInAt, locale)} · {v.method}</span>
+              <span>{formatDisplayDateTime(v.checkedInAt, locale)} · {formatCheckInMethod(v.method, locale)}</span>
               <StatusBadge status={v.status} locale={locale} />
             </div>
           ))}
@@ -567,7 +704,7 @@ export const MemberDetailPage: React.FC = () => {
           {overview.transactions.map((tx) => (
             <div key={tx.id} className="p-3.5 flex items-center justify-between text-xs">
               <div>
-                <span className="font-mono-tabular font-bold mr-2">{tx.type}</span>
+                <span className="font-semibold text-[#17181C] mr-2">{formatLedgerTxType(tx.type, locale)}</span>
                 <span className="text-[#686D76]">{tx.reason}</span>
               </div>
               <span className="font-mono-tabular font-bold">{tx.amount}</span>
@@ -579,7 +716,7 @@ export const MemberDetailPage: React.FC = () => {
       <Dialog
         open={Boolean(adjustOpen)}
         onClose={() => setAdjustOpen(null)}
-        title={locale === 'vi' ? 'Điều chỉnh số dư lượt tập (CreditBucket)' : 'Adjust Entitlement Credits'}
+        title={locale === 'vi' ? 'Điều chỉnh số dư lượt tập' : 'Adjust Entitlement Credits'}
       >
         <form onSubmit={handleAdjust} className="space-y-4">
           <Input
@@ -779,7 +916,7 @@ export const LeadsCrmPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        overline="CRM & TRIAL PIPELINE"
+        overline={locale === 'vi' ? 'CRM & KHÁCH TẬP THỬ' : 'CRM & TRIAL PIPELINE'}
         title={locale === 'vi' ? 'Khách tập thử & Chuyển đổi hội viên' : 'Trial Leads & CRM Pipeline'}
         subtitle={
           locale === 'vi'
@@ -834,7 +971,7 @@ export const LeadsCrmPage: React.FC = () => {
               ] as LeadStatus[]
             ).map((s) => ({
               value: s,
-              label: s,
+              label: translateStatus(s, locale),
             })),
           ]}
         />
@@ -868,57 +1005,127 @@ export const LeadsCrmPage: React.FC = () => {
               const activeTrial = (db.trialAppointments ?? []).find(
                 (t) => t.leadId === lead.id && (t.status === 'SCHEDULED' || t.status === 'ARRIVED'),
               );
+              const latestTrial = activeTrial
+                ?? (db.trialAppointments ?? []).find((t) => t.leadId === lead.id && t.status === 'COMPLETED')
+                ?? (db.trialAppointments ?? []).find((t) => t.leadId === lead.id && t.status === 'NO_SHOW');
               const latestNoShowTrial = !activeTrial
                 ? (db.trialAppointments ?? []).find((t) => t.leadId === lead.id && t.status === 'NO_SHOW')
                 : undefined;
               const isLockedLead =
                 lead.status === 'CONVERTED' || lead.status === 'CLOSED' || lead.status === 'CANCELLED';
-              const eqCode = activeTrial?.allocatedEquipmentId
-                ? db.equipment.find((e) => e.id === activeTrial.allocatedEquipmentId)?.code
+              const linkedTrialSession = latestTrial?.sessionId
+                ? db.sessions.find((s) => s.id === latestTrial.sessionId)
+                : lead.trialSessionId
+                  ? db.sessions.find((s) => s.id === lead.trialSessionId)
+                  : undefined;
+              const trialArea = latestTrial?.areaId
+                ? db.areas.find((a) => a.id === latestTrial.areaId)
+                : linkedTrialSession
+                  ? db.areas.find((a) => a.id === linkedTrialSession.areaId)
+                  : undefined;
+              const trialTrainer = latestTrial?.trainerId
+                ? db.trainers.find((tr) => tr.id === latestTrial.trainerId)
+                : linkedTrialSession
+                  ? db.trainers.find((tr) => tr.id === linkedTrialSession.trainerId)
+                  : lead.trialAssignedTrainerId
+                    ? db.trainers.find((tr) => tr.id === lead.trialAssignedTrainerId)
+                    : undefined;
+              const trialEqLabel = latestTrial?.allocatedEquipmentId
+                ? formatEquipmentLabel(db, latestTrial.allocatedEquipmentId, locale)
                 : undefined;
-              const trialTrainer = activeTrial?.trainerId
-                ? db.trainers.find((tr) => tr.id === activeTrial.trainerId)
-                : undefined;
+              const trialStartIso = latestTrial?.startTime ?? linkedTrialSession?.startTime ?? lead.trialScheduledAt;
+              const trialEndIso = latestTrial?.endTime ?? linkedTrialSession?.endTime;
+              const trialSessionTitle = linkedTrialSession
+                ? locale === 'vi' ? linkedTrialSession.titleVi : linkedTrialSession.titleEn
+                : locale === 'vi'
+                  ? `Tập thử 1-1 riêng — ${disc?.nameVi ?? 'Tư vấn chuyên sâu'}`
+                  : `Private 1-on-1 Trial — ${disc?.nameEn ?? 'Consultation'}`;
               return (
                 <div key={lead.id} className="py-4 first:pt-1 space-y-2.5">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge status={lead.status} locale={locale} />
                       {activeTrial && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#FFF7D6] border border-[#F5B700]/45 font-mono-tabular text-[11px] font-semibold text-[#17181C]">
-                          {activeTrial.status}
-                          {eqCode ? ` · ${eqCode}` : ''}
+                        <span className="px-2 py-0.5 rounded-full bg-[#FFF7D6] border border-[#F5B700]/45 text-[11px] font-semibold text-[#17181C]">
+                          {translateStatus(activeTrial.status, locale)}
+                          {trialEqLabel ? ` · ${trialEqLabel}` : ''}
                         </span>
                       )}
                       {latestNoShowTrial && (
                         <StatusBadge status="NO_SHOW" locale={locale} />
                       )}
-                      <span className="font-mono-tabular text-[11px] text-[#565B64]">
-                        {lead.source} · {formatDisplayDateTime(lead.createdAt, locale)}
+                      <span className="text-[11px] text-[#565B64]">
+                        {formatLeadSource(lead.source, locale)} · {formatDisplayDateTime(lead.createdAt, locale)}
                       </span>
                     </div>
                     <p className="text-sm font-bold text-[#17181C]">
                       {lead.fullName} · <span className="font-mono-tabular">{lead.phone}</span>
                     </p>
                     <p className="text-xs text-[#565B64]">
-                      {locale === 'vi' ? disc?.nameVi : disc?.nameEn} · {lead.preferredTimeSlot} · {lead.email}
+                      {locale === 'vi' ? disc?.nameVi : disc?.nameEn} · {locale === 'vi' ? 'Khung giờ mong muốn:' : 'Preferred:'} {lead.preferredTimeSlot} · {lead.email}
                     </p>
                     {lead.message && (
                       <p className="text-xs text-[#17181C] bg-[#F8F7F4] border border-[#ECEAE4] rounded-[8px] px-2.5 py-1.5 max-w-xl">
                         “{lead.message}”
                       </p>
                     )}
-                    {(activeTrial || lead.trialScheduledAt || lead.trialSessionId) && (
-                      <p className="text-xs font-medium text-[#15803D] font-mono-tabular">
-                        {locale === 'vi' ? 'Lịch hẹn tập thử:' : 'Scheduled trial:'}{' '}
-                        {activeTrial
-                          ? formatDisplayDateTime(activeTrial.startTime, locale)
-                          : lead.trialScheduledAt
-                            ? formatDisplayDateTime(lead.trialScheduledAt, locale)
-                            : lead.trialSessionId}
-                        {trialTrainer ? ` · ${trialTrainer.fullName}` : ''}
-                      </p>
+                    {latestTrial && trialStartIso && (
+                      <div className="p-3 rounded-[10px] bg-[#E8F5EB]/70 border border-[#15803D]/25 text-xs space-y-1 max-w-2xl">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-[#15803D]">
+                            {locale === 'vi' ? 'Lịch hẹn tập thử:' : 'Trial Appointment:'} {trialSessionTitle}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openPrintableHtmlDocument(
+                                `Phieu-tap-thu-${lead.id}`,
+                                buildTrialPassHtml({
+                                  guestName: lead.fullName,
+                                  phone: lead.phone,
+                                  disciplineName: disc?.nameVi ?? '—',
+                                  sessionTitle: trialSessionTitle,
+                                  scheduleTime: trialEndIso
+                                    ? `${formatDisplayDate(trialStartIso, 'vi')} · ${formatDisplayTime(trialStartIso)} – ${formatDisplayTime(trialEndIso)}`
+                                    : formatDisplayDateTime(trialStartIso, 'vi'),
+                                  areaName: trialArea?.nameVi ?? 'Quầy Lễ tân KINETIQ Quận 1',
+                                  trainerName: trialTrainer?.fullName ?? 'HLV trực ca phân công',
+                                  equipmentLabel: trialEqLabel ?? 'Không yêu cầu cố định',
+                                  statusLabel: translateStatus(latestTrial.status, 'vi'),
+                                }),
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#17181C] underline cursor-pointer"
+                          >
+                            <Printer className="w-3 h-3" />
+                            <span>{locale === 'vi' ? 'In phiếu mời' : 'Print Pass'}</span>
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-[#17181C]">
+                          <span>
+                            <strong>{locale === 'vi' ? 'Thời gian:' : 'Time:'}</strong>{' '}
+                            {trialEndIso
+                              ? `${formatDisplayDate(trialStartIso, locale)} · ${formatDisplayTime(trialStartIso)} – ${formatDisplayTime(trialEndIso)}`
+                              : formatDisplayDateTime(trialStartIso, locale)}
+                          </span>
+                          {trialArea && (
+                            <span>
+                              <strong>{locale === 'vi' ? 'Phòng / Khu:' : 'Room:'}</strong> {locale === 'vi' ? trialArea.nameVi : trialArea.nameEn}
+                            </span>
+                          )}
+                          {trialTrainer && (
+                            <span>
+                              <strong>{locale === 'vi' ? 'HLV:' : 'Coach:'}</strong> {trialTrainer.fullName}
+                            </span>
+                          )}
+                          {trialEqLabel && (
+                            <span>
+                              <strong>{locale === 'vi' ? 'Thiết bị:' : 'Station:'}</strong> {trialEqLabel}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     )}
                     {lead.activities.length > 0 && (
                       <button
@@ -1152,8 +1359,8 @@ export const LeadsCrmPage: React.FC = () => {
                     {lead.activities.map((act) => (
                       <div key={act.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEAE4] last:border-0 pb-1.5 last:pb-0">
                         <span className="text-[#17181C]">{act.note}</span>
-                        <span className="font-mono-tabular text-[10.5px] text-[#565B64]">
-                          {act.fromStatus ? `${act.fromStatus} → ` : ''}{act.toStatus} · {formatDisplayDateTime(act.createdAt, locale)}
+                        <span className="text-[11px] text-[#565B64]">
+                          {act.fromStatus ? `${translateStatus(act.fromStatus, locale)} → ` : ''}{translateStatus(act.toStatus, locale)} · {formatDisplayDateTime(act.createdAt, locale)}
                         </span>
                       </div>
                     ))}

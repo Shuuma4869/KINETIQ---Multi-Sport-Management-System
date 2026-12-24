@@ -5,7 +5,11 @@ import { formatDisplayDate, formatVnd, parseMs } from '../../domains/shared/time
 import { Role } from '../../domains/shared/types';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
-import { translateRole } from '../../shared/i18n/translations';
+import {
+  formatDeliveryModes,
+  formatPlanVersionLabel,
+} from '../../shared/i18n/displayFormatters';
+import { translateRole, translateStatus } from '../../shared/i18n/translations';
 import { ConfirmDialog, FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -206,7 +210,7 @@ export const PlanDetailPage: React.FC = () => {
               required
             />
             <Button type="submit" variant="solar" className="w-full">
-              {locale === 'vi' ? 'Phát hành PlanVersion mới' : 'Publish New PlanVersion'}
+              {locale === 'vi' ? 'Phát hành phiên bản gói mới' : 'Publish New Plan Version'}
             </Button>
           </form>
         </Surface>
@@ -284,7 +288,7 @@ export const MembershipsListPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        overline="MEMBERSHIPS REGISTRY"
+        overline={locale === 'vi' ? 'DANH SÁCH THẺ HỘI VIÊN' : 'MEMBERSHIPS REGISTRY'}
         title={
           locale === 'vi'
             ? `Danh sách Thẻ hội viên (${db.memberships.length})`
@@ -323,10 +327,10 @@ export const MembershipsListPage: React.FC = () => {
           className="w-full sm:w-48"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
-            { value: 'ACTIVE', label: 'ACTIVE' },
-            { value: 'FROZEN', label: 'FROZEN' },
-            { value: 'EXPIRED', label: 'EXPIRED' },
-            { value: 'PENDING_PAYMENT', label: 'PENDING_PAYMENT' },
+            { value: 'ACTIVE', label: translateStatus('ACTIVE', locale) },
+            { value: 'FROZEN', label: translateStatus('FROZEN', locale) },
+            { value: 'EXPIRED', label: translateStatus('EXPIRED', locale) },
+            { value: 'PENDING_PAYMENT', label: translateStatus('PENDING_PAYMENT', locale) },
           ]}
         />
       </FilterBar>
@@ -369,7 +373,7 @@ export const MembershipsListPage: React.FC = () => {
                       </td>
                       <td className="py-3 px-4">
                         <div>{locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn}</div>
-                        <div className="font-mono-tabular text-[11px] text-[#686D76]">{ms.planVersionId}</div>
+                        <div className="text-[11px] text-[#686D76]">{formatPlanVersionLabel(db, ms.planId, ms.planVersionId, locale)}</div>
                       </td>
                       <td className="py-3 px-4 font-mono-tabular">
                         {formatDisplayDate(ms.startsAt, locale)} → {formatDisplayDate(ms.endsAt, locale)}
@@ -416,7 +420,7 @@ export const DisciplinesAdminPage: React.FC = () => {
         {db.disciplines.map((d) => (
           <Surface key={d.id} className="p-5 space-y-2">
             <div className="flex items-center justify-between text-xs font-mono-tabular text-[#686D76]">
-              <span>{d.slug} · {d.supportedModes.join(' · ')}</span>
+              <span>{formatDeliveryModes(d.supportedModes, locale)}</span>
               <StatusBadge status={d.isActive ? 'ACTIVE' : 'INACTIVE'} locale={locale} />
             </div>
             <h2 className="font-display font-bold text-lg text-[#17181C]">

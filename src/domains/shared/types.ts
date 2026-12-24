@@ -1062,6 +1062,110 @@ export interface TierServiceRequest {
   updatedAt: string;
 }
 
+// ===========================================================================
+// ENTERPRISE DEPARTMENT WORKFLOWS (RECEPTION / FINANCE / MANAGER / TRAINER)
+// ===========================================================================
+
+export type ShiftSlot = 'MORNING' | 'AFTERNOON' | 'EVENING';
+
+export interface ReceptionShiftHandover {
+  id: string;
+  shiftDate: string; // YYYY-MM-DD
+  shiftSlot: ShiftSlot;
+  handedByActorId: string;
+  handedByName: string;
+  receivedByName: string;
+  openingCashVnd: number;
+  systemCashCollectedVnd: number;
+  actualCashCountedVnd: number;
+  varianceVnd: number;
+  bankTransferTotalVnd: number;
+  onlineTotalVnd: number;
+  activeLockersCount: number;
+  notes: string;
+  status: 'HANDED_OVER' | 'MATCHED' | 'VARIANCE';
+  createdAt: string;
+}
+
+export interface MemberDossierRecord {
+  id: string;
+  memberId: string;
+  contractCode: string;
+  contractSigned: boolean;
+  contractSignedAt?: string;
+  idCardVerified: boolean;
+  idCardLast4?: string;
+  parqCompleted: boolean;
+  parqSignedAt?: string;
+  medicalNotes?: string;
+  physicalCardIssued: boolean;
+  updatedByActorId: string;
+  updatedAt: string;
+}
+
+export interface LockerAssignment {
+  id: string;
+  lockerCode: string; // L-01 .. L-40
+  memberId: string;
+  visitId?: string;
+  towelsIssued: number;
+  status: 'IN_USE' | 'RETURNED';
+  assignedByActorId: string;
+  assignedAt: string;
+  returnedAt?: string;
+}
+
+export interface VatInvoiceRecord {
+  id: string;
+  invoiceId: string; // Links to Invoice.id
+  serial: string; // e.g., 1C26TKN
+  vatInvoiceNumber: string; // e.g., 0000124
+  buyerCompanyName: string;
+  taxCode: string;
+  buyerAddress: string;
+  buyerEmail: string;
+  vatRatePercent: 8 | 10;
+  preTaxAmountVnd: number;
+  vatAmountVnd: number;
+  totalAmountVnd: number;
+  status: 'ISSUED' | 'VOIDED';
+  issuedByActorId: string;
+  issuedAt: string;
+}
+
+export interface AccountingPeriodClosing {
+  id: string;
+  periodLabel: string;
+  dateFrom: string; // YYYY-MM-DD
+  dateTo: string; // YYYY-MM-DD
+  cashCollectedVnd: number;
+  bankTransferCollectedVnd: number;
+  onlineCollectedVnd: number;
+  refundedTotalVnd: number;
+  netCollectedVnd: number;
+  transactionCount: number;
+  note: string;
+  closedByActorId: string;
+  closedAt: string;
+}
+
+export interface TrainerFitnessAssessment {
+  id: string;
+  memberId: string;
+  trainerId: string;
+  recordedAt: string;
+  weightKg: number;
+  heightCm?: number;
+  bmi?: number;
+  bodyFatPercent: number;
+  muscleMassKg: number;
+  visceralFatLevel?: number;
+  goalVi: string;
+  injuryPrecautions?: string;
+  trainingPlanNote: string;
+  createdByActorId: string;
+}
+
 export type PersistenceStatus =
   | 'IDLE'
   | 'SAVING'
@@ -1123,4 +1227,10 @@ export interface KinetiqDatabaseState {
   benefitUsages?: BenefitUsageRecord[];
   guestPasses?: GuestPass[];
   tierServiceRequests?: TierServiceRequest[];
+  shiftHandovers?: ReceptionShiftHandover[];
+  memberDossiers?: MemberDossierRecord[];
+  lockerAssignments?: LockerAssignment[];
+  vatInvoices?: VatInvoiceRecord[];
+  accountingClosings?: AccountingPeriodClosing[];
+  fitnessAssessments?: TrainerFitnessAssessment[];
 }

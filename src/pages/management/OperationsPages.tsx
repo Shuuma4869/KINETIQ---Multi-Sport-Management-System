@@ -19,6 +19,8 @@ import {
 } from '../../domains/shared/time';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
+import { formatEquipmentLabel } from '../../shared/i18n/displayFormatters';
+import { translateStatus } from '../../shared/i18n/translations';
 import { FilterBar, PageHeader, SelectField } from '../../shared/ui/Controls';
 import {
   Button,
@@ -884,9 +886,9 @@ export const SessionDetailPage: React.FC = () => {
                     <Link to={`/management/members/${bk.memberId}`} className="font-semibold hover:underline">
                       {m?.fullName ?? bk.memberId}
                     </Link>
-                    <p className="font-mono-tabular text-[11px] text-[#565B64]">
-                      {bk.allocatedEquipmentId ? `Station: ${bk.allocatedEquipmentId.toUpperCase()} · ` : ''}
-                      {bk.attendanceStatus}
+                    <p className="text-[11px] text-[#565B64]">
+                      {bk.allocatedEquipmentId ? `${formatEquipmentLabel(db, bk.allocatedEquipmentId, locale)} · ` : ''}
+                      {translateStatus(bk.attendanceStatus, locale)}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -961,8 +963,8 @@ export const SessionDetailPage: React.FC = () => {
                   return (
                     <div key={t.id} className="flex items-center justify-between gap-2 py-1 border-b border-[#F0F1F3]">
                       <span>
-                        [TRIAL] {lead?.fullName ?? t.leadId}
-                        {t.allocatedEquipmentId ? ` · ${t.allocatedEquipmentId.toUpperCase()}` : ''}
+                        {locale === 'vi' ? '[Tập thử]' : '[Trial]'} {lead?.fullName ?? t.leadId}
+                        {t.allocatedEquipmentId ? ` · ${formatEquipmentLabel(db, t.allocatedEquipmentId, locale)}` : ''}
                       </span>
                       <StatusBadge status={t.status} locale={locale} />
                     </div>
@@ -971,8 +973,8 @@ export const SessionDetailPage: React.FC = () => {
                 {sesGuests.map((gp) => (
                   <div key={gp.id} className="flex items-center justify-between gap-2 py-1 border-b border-[#F0F1F3]">
                     <span>
-                      [GUEST] {gp.guestFullName} ({gp.passCode})
-                      {gp.allocatedEquipmentId ? ` · ${gp.allocatedEquipmentId.toUpperCase()}` : ''}
+                      {locale === 'vi' ? '[Khách mời]' : '[Guest]'} {gp.guestFullName} ({gp.passCode})
+                      {gp.allocatedEquipmentId ? ` · ${formatEquipmentLabel(db, gp.allocatedEquipmentId, locale)}` : ''}
                     </span>
                     <StatusBadge status={gp.status} locale={locale} />
                   </div>
@@ -1123,7 +1125,7 @@ export const BookingsManagementPage: React.FC = () => {
                         {s ? formatDisplayDateTime(s.startTime, locale) : ''}
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular">{bk.allocatedEquipmentId ?? '—'}</td>
+                    <td className="py-3 px-4 text-[#494D56]">{bk.allocatedEquipmentId ? formatEquipmentLabel(db, bk.allocatedEquipmentId, locale) : '—'}</td>
                     <td className="py-3 px-4"><StatusBadge status={bk.status} locale={locale} /></td>
                     <td className="py-3 px-4 text-right">
                       {bk.status === 'CONFIRMED' && (

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Clock, Play, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ROLE_CAPABILITIES } from '../../domains/identity/rbac';
+import { computeSystemIntegrityReport } from '../../domains/reporting/enterpriseAnalytics';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import { formatDisplayDateTime } from '../../domains/shared/time';
 import { Role } from '../../domains/shared/types';
@@ -9,6 +10,7 @@ import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { DEMO_SCENARIOS, ScenarioCategory } from '../../mocks/scenarios/scenarios';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
+import { formatCapability } from '../../shared/i18n/displayFormatters';
 import { translateRole } from '../../shared/i18n/translations';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
 import {
@@ -432,28 +434,91 @@ export const AdminAndDemoControlPage: React.FC = () => {
         />
       </Surface>
 
+      {/* System Integrity & Enterprise Compliance Monitor */}
+      {(() => {
+        const integrity = computeSystemIntegrityReport(db);
+        return (
+          <Surface className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display font-bold text-base text-[#17181C]">
+                  {locale === 'vi' ? 'Giám sát Toàn vẹn Dữ liệu & Tuân thủ Vận hành' : 'System Integrity & Compliance Monitor'}
+                </h2>
+                <p className="text-xs text-[#686D76]">
+                  {locale === 'vi'
+                    ? 'Kiểm tra tự động định luật bảo toàn lượt tập, tính toàn vẹn tham chiếu giữa các bảng và tiến độ hồ sơ các phòng ban.'
+                    : 'Real-time checks across ledger conservation, referential integrity, and department compliance.'}
+                </p>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-bold ${
+                  integrity.overallHealthy ? 'bg-[#E8F5EB] text-[#15803D]' : 'bg-[#FDECE9] text-[#B42318]'
+                }`}
+              >
+                {integrity.overallHealthy ? 'Hệ thống an toàn & toàn vẹn' : 'Phát hiện sai lệch cần kiểm tra'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8]">
+                <p className="text-[#686D76]">Bảo toàn sổ cái lượt tập</p>
+                <p className={`font-bold mt-1 ${integrity.bucketConservationPassed ? 'text-[#15803D]' : 'text-[#B42318]'}`}>
+                  {integrity.bucketConservationPassed ? 'Khớp 100% (0 lỗi)' : `${integrity.bucketViolationCount} sai lệch`}
+                </p>
+              </div>
+              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8]">
+                <p className="text-[#686D76]">Dữ liệu mồ côi / Số dư âm</p>
+                <p className="font-mono-tabular font-bold text-[#17181C] mt-1">
+                  {integrity.orphanedBookingsCount + integrity.orphanedMembershipsCount + integrity.negativeCreditBucketsCount} lỗi
+                </p>
+              </div>
+              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8]">
+                <p className="text-[#686D76]">Hoàn thiện hợp đồng & PAR-Q</p>
+                <p className="font-mono-tabular font-bold text-[#17181C] mt-1">
+                  {integrity.dossierCompletionPercent}% · {integrity.activeLockersCount} tủ đang dùng
+                </p>
+              </div>
+              <div className="p-3 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8]">
+                <p className="text-[#686D76]">Hồ sơ CRM / HĐ VAT / Chốt sổ</p>
+                <p className="font-mono-tabular font-bold text-[#17181C] mt-1">
+                  {integrity.totalLeadsCount} · {integrity.vatIssuedCount} · {integrity.accountingClosingsCount}
+                </p>
+              </div>
+            </div>
+          </Surface>
+        );
+      })()}
+
       {/* RBAC Matrix + Strict Portal Scope */}
       <Surface className="p-5 space-y-3">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#17181C]" />
           <h2 className="font-display font-bold text-base text-[#17181C]">
             {locale === 'vi'
-              ? 'Ma trận Phân quyền Dịch vụ & Cổng truy cập tách biệt (7 Vai trò RBAC)'
+              ? 'Ma trận Phân quyền Dịch vụ & Cổng truy cập tách biệt (7 Vai trò)'
               : '7-Role Service RBAC & Isolated Portal Matrix'}
           </h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           {Object.entries(ROLE_CAPABILITIES).map(([role, caps]) => (
-            <div key={role} className="p-3.5 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-1">
+            <div key={role} className="p-3.5 rounded-[10px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <p className="font-mono-tabular font-bold text-[#17181C]">{role}</p>
+                <p className="font-bold text-[#17181C]">{translateRole(role as Role, locale)}</p>
                 <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-white border border-[#E2E4E8]">
                   {getHomeRouteForRole(role)}
                 </span>
               </div>
-              <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                {caps.length > 0 ? caps.join(', ') : 'PUBLIC_READ_ONLY + TRIAL_SUBMIT'}
-              </p>
+              <ul className="space-y-0.5 text-[11px] text-[#494D56] list-disc list-inside">
+                {caps.length > 0 ? (
+                  caps.slice(0, 8).map((c) => <li key={c}>{formatCapability(c, locale)}</li>)
+                ) : (
+                  <li>{locale === 'vi' ? 'Chỉ xem công khai & gửi đăng ký tập thử' : 'Public read-only + trial submit'}</li>
+                )}
+                {caps.length > 8 && (
+                  <li className="text-[#686D76] italic">
+                    {locale === 'vi' ? `...và ${caps.length - 8} quyền nghiệp vụ khác` : `...and ${caps.length - 8} more`}
+                  </li>
+                )}
+              </ul>
             </div>
           ))}
         </div>
