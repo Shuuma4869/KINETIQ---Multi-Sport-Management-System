@@ -149,8 +149,8 @@ export function createDefaultMembershipIdentityCatalog() {
       nameEn: 'APEX — Black Gold Prestige',
       subtitleVi: 'Bộ sưu tập Hắc kim Đỉnh cao',
       subtitleEn: 'Black Gold Collection · Sovereign Prestige',
-      descriptionVi: 'Hạng danh giá cao nhất dành cho hội viên Personal Training 10 hoặc sở hữu đồng thời từ 2 hợp đồng chuyên sâu.',
-      descriptionEn: 'Pinnacle prestige tier for 1-on-1 Personal Training 10 or dual active performance/studio portfolios.',
+      descriptionVi: 'Hạng danh giá cao nhất dành cho hội viên Personal Training 10 hoặc sở hữu đồng thời từ 2 gói tập hoạt động khác nhau (có ít nhất 1 gói hạng ELITE).',
+      descriptionEn: 'Pinnacle prestige tier for 1-on-1 Personal Training 10 or 2+ distinct active packages including at least one ELITE studio contract.',
       activeArtworkVersionId: 'art_apex_v1',
       isActive: true,
     },
@@ -170,6 +170,14 @@ export function createDefaultMembershipIdentityCatalog() {
       consultationEn: 'Standard onboarding orientation',
       supportVi: 'Hỗ trợ tiêu chuẩn tại quầy',
       supportEn: 'Standard front-desk support',
+      freezePolicyVi: 'Tạm ngưng tối đa 30 ngày với hợp đồng đủ điều kiện; cộng bù ngày hết hạn tương ứng.',
+      freezePolicyEn: 'Freeze up to 30 days on eligible active contracts with proportional expiry extension.',
+      renewalPolicyVi: 'Gia hạn nối tiếp tự động nối ngày hiệu lực sau hợp đồng hiện hữu (SCHEDULED -> ACTIVE).',
+      renewalPolicyEn: 'Sequential renewal queues seamlessly after current contract expiry.',
+      upgradePolicyVi: 'Mua thêm hoặc chuyển lên gói cao hơn sẽ tự động nâng hạng thẻ ngay lập tức.',
+      upgradePolicyEn: 'Purchasing an eligible higher-tier plan elevates tier standing immediately.',
+      cancellationPolicyVi: 'Hủy đặt lịch trước 4 giờ hoàn trả 100% lượt; hủy trễ hoặc không đến tính 1 lượt theo snapshot hợp đồng.',
+      cancellationPolicyEn: 'Cancel >= 4h before class start for full credit restore; late cancel/no-show forfeits 1 credit.',
       effectiveFrom: createdIso,
       isCurrent: true,
       createdByActorId: 'acc_manager',
@@ -188,6 +196,14 @@ export function createDefaultMembershipIdentityCatalog() {
       consultationEn: 'Periodic quarterly fitness check-in',
       supportVi: 'Hỗ trợ tiêu chuẩn đa kênh',
       supportEn: 'Multi-channel member support',
+      freezePolicyVi: 'Tạm ngưng tối đa 30 ngày; bảo lưu toàn bộ số dư lượt lớp nhóm dùng chung.',
+      freezePolicyEn: 'Freeze up to 30 days while preserving all remaining shared studio credits.',
+      renewalPolicyVi: 'Đặc quyền chiết khấu trực tiếp 5% khi gia hạn hoặc mua thêm gói tập mới.',
+      renewalPolicyEn: '5% direct tier privilege on package renewals or add-on purchases.',
+      upgradePolicyVi: 'Mở rộng thêm gói Pilates Reformer hoặc PT 1-1 để nâng ngay lên hạng ELITE / APEX.',
+      upgradePolicyEn: 'Add a Pilates Reformer or PT 1-on-1 package to elevate immediately to ELITE or APEX.',
+      cancellationPolicyVi: 'Hủy đặt lịch trước 4 giờ hoàn trả 100% lượt và tự động nhường chỗ cho danh sách chờ FIFO.',
+      cancellationPolicyEn: 'Cancel >= 4h before class start for full credit restore and FIFO waitlist release.',
       effectiveFrom: createdIso,
       isCurrent: true,
       createdByActorId: 'acc_manager',
@@ -206,6 +222,14 @@ export function createDefaultMembershipIdentityCatalog() {
       consultationEn: 'Priority posture & mobility consultation',
       supportVi: 'Ưu tiên hỗ trợ đổi lịch & giữ máy',
       supportEn: 'Priority concierge scheduling support',
+      freezePolicyVi: 'Tạm ngưng tối đa 30 ngày; bảo toàn lượt Reformer và buổi đánh giá tư thế 1-1.',
+      freezePolicyEn: 'Freeze up to 30 days while preserving Reformer & 1-on-1 posture credits.',
+      renewalPolicyVi: 'Đặc quyền chiết khấu trực tiếp 10% khi tái tục hoặc mua thêm gói bổ trợ.',
+      renewalPolicyEn: '10% direct tier privilege on contract renewals or supplementary plans.',
+      upgradePolicyVi: 'Sở hữu đồng thời từ 2 gói khác nhau (có gói ELITE này) hoặc mua PT 10 tự động nâng lên APEX.',
+      upgradePolicyEn: 'Holding 2+ distinct active plans (including this ELITE contract) or PT 10 elevates to APEX.',
+      cancellationPolicyVi: 'Hủy hoặc đổi buổi trước 4 giờ giải phóng máy Reformer ngay lập tức và hoàn 100% lượt.',
+      cancellationPolicyEn: 'Cancel or reschedule >= 4h before start to release Reformer station and restore credit.',
       effectiveFrom: createdIso,
       isCurrent: true,
       createdByActorId: 'acc_manager',
@@ -218,6 +242,7 @@ export function createDefaultMembershipIdentityCatalog() {
       versionNumber: 1,
       eligiblePlanIds: ['plan_pt_10'],
       requiresMultiContractCount: 2,
+      requiresMultiContractMinTierCode: 'ELITE',
       bookingAdvanceDays: 21,
       addonDiscountPercent: 15,
       monthlyGuestPassAllowance: 4,
@@ -225,6 +250,14 @@ export function createDefaultMembershipIdentityCatalog() {
       consultationEn: 'Personalized 1-on-1 head coach training roadmap',
       supportVi: 'Đặc quyền ưu tiên cao nhất toàn hệ thống',
       supportEn: 'Highest-priority executive concierge support',
+      freezePolicyVi: 'Tạm ngưng linh hoạt tối đa 30 ngày với hỗ trợ ưu tiên từ bộ phận Concierge.',
+      freezePolicyEn: 'Flexible freeze up to 30 days with executive concierge assistance.',
+      renewalPolicyVi: 'Đặc quyền chiết khấu cao nhất 15% cho mọi giao dịch gia hạn hoặc mở rộng danh mục gói.',
+      renewalPolicyEn: 'Highest 15% direct tier privilege across renewals and portfolio additions.',
+      upgradePolicyVi: 'Hạng danh giá cao nhất KINETIQ (đạt qua gói PT 10 hoặc >= 2 gói khác nhau có tối thiểu 1 gói ELITE).',
+      upgradePolicyEn: 'Highest KINETIQ tier (qualified via PT 10 or 2+ distinct active plans including >= 1 ELITE plan).',
+      cancellationPolicyVi: 'Hủy lịch hẹn PT hoặc lớp nhóm trước 4 giờ hoàn trả 100% lượt theo chính sách hợp đồng.',
+      cancellationPolicyEn: 'Cancel PT appointments or studio sessions >= 4h before start for full credit restoration.',
       effectiveFrom: createdIso,
       isCurrent: true,
       createdByActorId: 'acc_manager',
@@ -373,8 +406,8 @@ export function resolveTierForContracts(
     }
   }
 
-  // Multi-contract portfolio rule (R7-08): requires >= N DISTINCT active plans AND at least one ELITE-tier contract
-  // so duplicate purchases of lower-tier plans never bypass APEX eligibility criteria.
+  // Multi-contract portfolio rule (R7-08 & Phase 9 §4.5): requires >= N DISTINCT active plans
+  // AND at least one contract meeting requiresMultiContractMinTierCode (default ELITE, rank 3)
   const distinctPlanIds = new Set(contracts.map((c) => c.planId));
   const apexPol = currentPolicies.find(
     (p) =>
@@ -382,14 +415,16 @@ export function resolveTierForContracts(
       p.requiresMultiContractCount &&
       distinctPlanIds.size >= p.requiresMultiContractCount,
   );
-  if (apexPol && bestRank >= 3 && bestRank < 4) {
+  const requiredMinCode = apexPol?.requiresMultiContractMinTierCode ?? 'ELITE';
+  const requiredMinRank = getTierRank(requiredMinCode);
+  if (apexPol && bestRank >= requiredMinRank && bestRank < 4) {
     const apexTier = tiers.find((t) => t.id === apexPol.tierId && t.isActive) ?? null;
     if (apexTier) {
       return {
         tier: apexTier,
         policy: apexPol,
         sourceContractIds: contracts.map((c) => c.id),
-        reason: `Multi-contract distinct active portfolio (${distinctPlanIds.size} distinct plans including ELITE)`,
+        reason: `Multi-contract distinct active portfolio (${distinctPlanIds.size} distinct plans including ${requiredMinCode})`,
       };
     }
   }
@@ -480,7 +515,7 @@ export function evaluateMemberIdentity(
   let validUntilIso: string | undefined;
   let daysRemaining: number | null = null;
 
-  if (accountStatus === 'SUSPENDED') {
+  if (accountStatus === 'SUSPENDED' || accountStatus === 'INACTIVE') {
     standing = 'SUSPENDED';
   } else if (activeContracts.length > 0) {
     const latestEndMs = Math.max(...activeContracts.map((c) => parseMs(c.endsAt)));
@@ -807,6 +842,22 @@ export function ensureMembershipIdentityHydrated(draft: KinetiqDatabaseState): K
   }
   if (!Array.isArray(draft.tierPolicies) || draft.tierPolicies.length === 0) {
     draft.tierPolicies = defaults.tierPolicies;
+  } else {
+    for (const pol of draft.tierPolicies) {
+      const defPol = defaults.tierPolicies.find((d) => d.tierCode === pol.tierCode);
+      if (!defPol) continue;
+      if (pol.requiresMultiContractCount && !pol.requiresMultiContractMinTierCode) {
+        pol.requiresMultiContractMinTierCode = defPol.requiresMultiContractMinTierCode;
+      }
+      pol.freezePolicyVi = pol.freezePolicyVi ?? defPol.freezePolicyVi;
+      pol.freezePolicyEn = pol.freezePolicyEn ?? defPol.freezePolicyEn;
+      pol.renewalPolicyVi = pol.renewalPolicyVi ?? defPol.renewalPolicyVi;
+      pol.renewalPolicyEn = pol.renewalPolicyEn ?? defPol.renewalPolicyEn;
+      pol.upgradePolicyVi = pol.upgradePolicyVi ?? defPol.upgradePolicyVi;
+      pol.upgradePolicyEn = pol.upgradePolicyEn ?? defPol.upgradePolicyEn;
+      pol.cancellationPolicyVi = pol.cancellationPolicyVi ?? defPol.cancellationPolicyVi;
+      pol.cancellationPolicyEn = pol.cancellationPolicyEn ?? defPol.cancellationPolicyEn;
+    }
   }
   if (!Array.isArray(draft.cardArtworks) || draft.cardArtworks.length === 0) {
     draft.cardArtworks = defaults.cardArtworks;

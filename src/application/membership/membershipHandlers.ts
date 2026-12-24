@@ -220,10 +220,11 @@ export function purchaseMembershipCmd(
       overrideEn: 'Selected membership plan is currently inactive.',
     });
   }
-  if (member.status !== 'ACTIVE') {
+  const linkedAcc = draft.accounts.find((a) => a.memberId === member.id);
+  if (member.status !== 'ACTIVE' || (linkedAcc && linkedAcc.status !== 'ACTIVE')) {
     throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
-      overrideVi: 'Hội viên đang bị khóa hoặc tạm ngưng, không thể đăng ký gói mới.',
-      overrideEn: 'Member account is not active and cannot purchase memberships.',
+      overrideVi: 'Hội viên hoặc tài khoản liên kết đang bị khóa/tạm ngưng, không thể đăng ký gói mới.',
+      overrideEn: 'Member or linked user account is not active and cannot purchase memberships.',
     });
   }
 

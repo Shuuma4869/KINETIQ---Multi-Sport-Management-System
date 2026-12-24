@@ -1,5 +1,5 @@
 import { KinetiqBusinessError } from '../shared/errors';
-import { ClassSession, Role, UserAccount } from '../shared/types';
+import { ClassSession, KinetiqDatabaseState, Role, TrialAppointment, UserAccount } from '../shared/types';
 
 export type Capability =
   | 'VIEW_PUBLIC'
@@ -146,20 +146,62 @@ export function assertMemberReadScope(actor: UserAccount | null, targetMemberId:
   }
 }
 
+export interface TrainerScopeOptions {
+  state?: KinetiqDatabaseState;
+  overrideReason?: string;
+  requireManagerOverrideReason?: boolean;
+}
+
+export function isTrainerEmploymentAndAccountActive(
+  state: KinetiqDatabaseState,
+  trainerId: string,
+): boolean {
+  const trainer = state.trainers.find((t) => t.id === trainerId);
+  if (!trainer) return false;
+  if (trainer.status && trainer.status !== 'ACTIVE') return false;
+  const staff = state.staff.find((s) => s.id === trainer.staffId);
+  if (staff && staff.status !== 'ACTIVE') return false;
+  const linkedAccounts = state.accounts.filter(
+    (a) => a.trainerId === trainer.id || (trainer.staffId && a.staffId === trainer.staffId),
+  );
+  if (linkedAccounts.some((a) => a.status !== 'ACTIVE')) return false;
+  return true;
+}
+
 /**
- * Enforces assignment scope for Trainers (DEMO-17):
- * A TRAINER can only inspect/mark attendance on sessions assigned to their trainerId.
- * MANAGER / SYSTEM_ADMIN may override.
+ * Enforces assignment scope for Trainers (DEMO-17 & Phase 9 §4.2):
+ * A TRAINER can only inspect/mark attendance on sessions assigned to their trainerId,
+ * with active employment and linked-account status.
+ * MANAGER / SYSTEM_ADMIN overrides require a non-empty override reason when requested.
  */
-export function assertTrainerSessionScope(actor: UserAccount | null, session: ClassSession): void {
+export function assertTrainerSessionScope(
+  actor: UserAccount | null,
+  session: ClassSession,
+  options?: TrainerScopeOptions,
+): { isManagerOverride: boolean } {
   if (!actor || actor.status !== 'ACTIVE') {
     throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
       overrideVi: 'Tài khoản huấn luyện viên không hoạt động hoặc đã bị khóa.',
       overrideEn: 'Active trainer account required.',
     });
   }
+  if (options?.state && actor.staffId) {
+    const staffRec = options.state.staff.find((s) => s.id === actor.staffId);
+    if (staffRec && staffRec.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Hồ sơ nhân sự của tài khoản hiện không ở trạng thái hoạt động.',
+        overrideEn: 'Linked staff employment status is inactive or suspended.',
+      });
+    }
+  }
   if (actor.role === 'MANAGER' || actor.role === 'SYSTEM_ADMIN') {
-    return;
+    if (options?.requireManagerOverrideReason && !options.overrideReason?.trim()) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Quản lý điểm danh thay HLV phụ trách bắt buộc phải ghi rõ lý do override vào nhật ký kiểm toán.',
+        overrideEn: 'Manager attendance override requires a non-empty audit reason.',
+      });
+    }
+    return { isManagerOverride: true };
   }
   if (actor.role === 'TRAINER') {
     if (!actor.trainerId || actor.trainerId !== session.trainerId) {
@@ -168,7 +210,63 @@ export function assertTrainerSessionScope(actor: UserAccount | null, session: Cl
         overrideEn: 'Trainer is not assigned to this class session.',
       });
     }
-    return;
+    if (options?.state && !isTrainerEmploymentAndAccountActive(options.state, actor.trainerId)) {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Hồ sơ huấn luyện viên hiện đang tạm ngưng hoặc ngừng hoạt động.',
+        overrideEn: 'Trainer profile or linked employment status is not active.',
+      });
+    }
+    return { isManagerOverride: false };
+  }
+  throw new KinetiqBusinessError('PERMISSION_DENIED');
+}
+
+/**
+ * Enforces object-level authorization for TrialAppointment attendance:
+ * Staff with MANAGE_LEADS (Receptionist, Manager, System Admin) OR the assigned TRAINER
+ * (either directly on trial.trainerId or on the linked class session.trainerId).
+ */
+export function assertTrialAttendanceScope(
+  actor: UserAccount | null,
+  trial: TrialAppointment,
+  state: KinetiqDatabaseState,
+): UserAccount {
+  if (!actor || actor.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Phiên đăng nhập không hợp lệ hoặc tài khoản đã bị khóa.',
+      overrideEn: 'Active authentication required.',
+    });
+  }
+  if (actor.staffId) {
+    const staffRec = state.staff.find((s) => s.id === actor.staffId);
+    if (staffRec && staffRec.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Hồ sơ nhân sự hiện không hoạt động.',
+        overrideEn: 'Staff record is not active.',
+      });
+    }
+  }
+  if (hasCapability(actor.role, 'MANAGE_LEADS')) {
+    return actor;
+  }
+  if (actor.role === 'TRAINER') {
+    const linkedSession = trial.sessionId
+      ? state.sessions.find((s) => s.id === trial.sessionId)
+      : undefined;
+    const assignedTrainerId = trial.trainerId ?? linkedSession?.trainerId;
+    if (!actor.trainerId || !assignedTrainerId || actor.trainerId !== assignedTrainerId) {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Huấn luyện viên không được phân công phụ trách buổi tập thử này.',
+        overrideEn: 'Trainer is not assigned to this trial appointment.',
+      });
+    }
+    if (!isTrainerEmploymentAndAccountActive(state, actor.trainerId)) {
+      throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+        overrideVi: 'Hồ sơ huấn luyện viên hiện không ở trạng thái hoạt động.',
+        overrideEn: 'Trainer employment record is inactive.',
+      });
+    }
+    return actor;
   }
   throw new KinetiqBusinessError('PERMISSION_DENIED');
 }

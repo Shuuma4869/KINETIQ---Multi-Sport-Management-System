@@ -1,5 +1,9 @@
-import { getClassArrivalWindowMinutes } from '../../domains/bookings/specifications';
-import { assertCapability, assertMemberReadScope, hasCapability } from '../../domains/identity/rbac';
+import {
+  assertCapability,
+  assertMemberReadScope,
+  assertTrainerSessionScope,
+  hasCapability,
+} from '../../domains/identity/rbac';
 import {
   ensureMembershipIdentityHydrated,
   evaluateMemberIdentity,
@@ -8,8 +12,9 @@ import {
   syncMemberTierAndCardInDraft,
 } from '../../domains/membership/tierDomain';
 import {
+  deriveEffectiveGuestPassStatus,
+  evaluateGuestPassCheckInEligibility,
   findAvailableEquipmentUnitForSession,
-  findClosureCoveringPoint,
   findClosureOverlappingInterval,
   getRequiredEquipmentType,
 } from '../../domains/scheduling/allocation';
@@ -20,9 +25,7 @@ import { KinetiqBusinessError } from '../../domains/shared/errors';
 import {
   addDaysIso,
   addMinutesIso,
-  formatVnIso,
   isValidIso,
-  isWithinAccessWindow,
   parseMs,
 } from '../../domains/shared/time';
 import {
@@ -729,6 +732,11 @@ export function issueGuestPassCmd(
     guestPhone: string;
     guestEmail?: string;
     sessionId?: string;
+    targetAreaId?: string;
+    allowedDisciplineIds?: string[];
+    validFrom?: string;
+    expiresAt?: string;
+    maxUses?: number;
   },
 ): GuestPass {
   if (actor?.role === 'MEMBER') {
@@ -742,11 +750,24 @@ export function issueGuestPassCmd(
       overrideEn: 'Guest full name and phone number are required.',
     });
   }
+  if (input.validFrom && !isValidIso(input.validFrom)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Thời điểm bắt đầu hiệu lực của vé khách mời không hợp lệ.',
+      overrideEn: 'Invalid Guest Pass validFrom timestamp.',
+    });
+  }
+  if (input.expiresAt && !isValidIso(input.expiresAt)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Thời điểm hết hạn của vé khách mời không hợp lệ.',
+      overrideEn: 'Invalid Guest Pass expiresAt timestamp.',
+    });
+  }
 
   const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
   const identity = evaluateMemberIdentity(draft, input.sponsorMemberId);
 
   if (
+    identity.accountStatus !== 'ACTIVE' ||
     (identity.standing !== 'ACTIVE' && identity.standing !== 'EXPIRING_SOON') ||
     !identity.effectiveTier ||
     identity.guestPassesRemainingThisMonth <= 0
@@ -758,8 +779,18 @@ export function issueGuestPassCmd(
   }
 
   let allocatedEquipmentId: string | undefined;
-  let status: GuestPass['status'] = 'ISSUED';
   const nowIso = draft.demoClockIso;
+  const validFromIso = input.validFrom ?? nowIso;
+  const expiresAtIso = input.expiresAt ?? addDaysIso(validFromIso, 30);
+  if (parseMs(expiresAtIso) <= parseMs(validFromIso)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Hạn hiệu lực của vé khách mời phải sau thời điểm kích hoạt.',
+      overrideEn: 'Guest Pass expiration must be strictly after validFrom.',
+    });
+  }
+  const maxUses = input.sessionId ? 1 : Math.max(1, Math.min(5, Math.trunc(input.maxUses ?? 1)));
+  let status: GuestPass['status'] =
+    parseMs(validFromIso) > parseMs(nowIso) ? 'UNACTIVATED' : 'ISSUED';
 
   if (input.sessionId) {
     const ses = draft.sessions.find((s) => s.id === input.sessionId);
@@ -794,7 +825,10 @@ export function issueGuestPassCmd(
     if (getRequiredEquipmentType(draft, ses)) {
       const freeUnit = findAvailableEquipmentUnitForSession(draft, ses);
       if (!freeUnit) {
-        throw new KinetiqBusinessError('SESSION_FULL');
+        throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
+          overrideVi: 'Không còn máy tập hoạt động khả dụng trong lớp cho Guest Pass.',
+          overrideEn: 'No operational equipment station is available in this session for a Guest Pass.',
+        });
       }
       allocatedEquipmentId = freeUnit.id;
     }
@@ -812,11 +846,16 @@ export function issueGuestPassCmd(
     guestPhone: input.guestPhone.trim(),
     guestEmail: input.guestEmail?.trim(),
     sessionId: input.sessionId,
+    targetAreaId: input.sessionId ? undefined : input.targetAreaId,
+    allowedDisciplineIds: input.allowedDisciplineIds,
     allocatedEquipmentId,
     historicalEquipmentId: allocatedEquipmentId,
     status,
+    validFrom: validFromIso,
     issuedAt: nowIso,
-    expiresAt: addDaysIso(nowIso, 30),
+    expiresAt: expiresAtIso,
+    maxUses,
+    usedCount: 0,
     updatedAt: nowIso,
   };
   draft.guestPasses!.unshift(pass);
@@ -841,105 +880,128 @@ export function issueGuestPassCmd(
 export function redeemGuestPassCmd(
   ctx: MutationContext,
   actor: UserAccount | null,
-  passIdOrCode: string,
+  passOrInput:
+    | string
+    | {
+        passIdOrCode: string;
+        targetSessionId?: string;
+        targetAreaId?: string;
+      },
 ): GuestPass {
   const auth = assertCapability(actor, 'CHECK_IN_FACILITY');
+  const normalizedInput =
+    typeof passOrInput === 'string'
+      ? { passIdOrCode: passOrInput }
+      : passOrInput;
   const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
-  const needle = passIdOrCode.trim().toLowerCase();
-  const pass = draft.guestPasses!.find(
-    (p) => p.id.toLowerCase() === needle || p.passCode.toLowerCase() === needle,
-  );
-  if (!pass) throw new KinetiqBusinessError('NOT_FOUND');
 
-  if (pass.status === 'USED' || pass.status === 'ARRIVED' || pass.status === 'COMPLETED') {
-    throw new KinetiqBusinessError('DUPLICATE_CHECK_IN', undefined, {
-      overrideVi: 'Vé khách mời này đã được check-in / sử dụng trước đó.',
-      overrideEn: 'This Guest Pass has already been checked in or redeemed.',
+  const evalRes = evaluateGuestPassCheckInEligibility(draft, auth, normalizedInput);
+  if (!evalRes.eligible || !evalRes.pass) {
+    throw new KinetiqBusinessError(evalRes.errorCode ?? 'VALIDATION_ERROR', undefined, {
+      overrideVi: evalRes.remediationVi
+        ? `${evalRes.messageVi} Hướng xử lý: ${evalRes.remediationVi}`
+        : evalRes.messageVi,
+      overrideEn: evalRes.remediationEn
+        ? `${evalRes.messageEn} Next step: ${evalRes.remediationEn}`
+        : evalRes.messageEn,
     });
   }
+
+  const pass = evalRes.pass;
   const nowIso = draft.demoClockIso;
-  const nowMs = parseMs(nowIso);
-  if (
-    pass.status === 'CANCELLED' ||
-    pass.status === 'EXPIRED' ||
-    pass.status === 'NO_SHOW' ||
-    parseMs(pass.expiresAt) < nowMs
-  ) {
-    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
-      overrideVi: 'Vé khách mời đã hết hạn, vắng mặt hoặc đã bị hủy.',
-      overrideEn: 'Guest Pass is expired, no-show, or cancelled.',
-    });
-  }
 
-  // Enforce sponsor standing & opening hours + half-open [start, end) closures (R7-02)
-  const sponsorIdentity = evaluateMemberIdentity(draft, pass.sponsorMemberId);
-  if (sponsorIdentity.standing !== 'ACTIVE' && sponsorIdentity.standing !== 'EXPIRING_SOON') {
-    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
-      overrideVi: 'Hợp đồng của hội viên bảo lãnh hiện không còn hoạt động.',
-      overrideEn: 'Sponsoring member standing is no longer active.',
-    });
-  }
-
-  const probeEndIso = formatVnIso(nowMs + 1000);
-  if (
-    !isWithinAccessWindow(nowIso, probeEndIso, {
-      allowedStartHm: draft.settings.openHour,
-      allowedEndHm: draft.settings.closeHour,
-    })
-  ) {
-    throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
-      overrideVi: `Trung tâm chỉ mở cửa từ ${draft.settings.openHour} đến ${draft.settings.closeHour}.`,
-      overrideEn: `Facility operating hours are ${draft.settings.openHour}–${draft.settings.closeHour}.`,
-    });
-  }
-
-  const globalClosure = findClosureCoveringPoint(draft, nowIso);
-  if (globalClosure) {
-    throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
-      overrideVi: `Toàn trung tâm đang đóng cửa (${globalClosure.titleVi}).`,
-      overrideEn: `Facility is closed (${globalClosure.titleEn}).`,
-    });
-  }
-
-  const mode = pass.passMode ?? (pass.sessionId ? 'SESSION_PASS' : 'FACILITY_VISIT');
-  if (mode === 'SESSION_PASS' && pass.sessionId) {
-    const ses = draft.sessions.find((s) => s.id === pass.sessionId);
-    if (!ses || ses.status !== 'PUBLISHED') {
-      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
-        overrideVi: 'Buổi tập gắn với vé khách mời không còn mở.',
-        overrideEn: 'Session associated with this guest pass is no longer published.',
-      });
-    }
-    const zoneClosure = findClosureCoveringPoint(draft, nowIso, ses.areaId);
-    if (zoneClosure) {
-      throw new KinetiqBusinessError('RESOURCE_UNAVAILABLE', undefined, {
-        overrideVi: `Phân khu lớp học đang đóng cửa (${zoneClosure.titleVi}).`,
-        overrideEn: `Studio zone is closed (${zoneClosure.titleEn}).`,
-      });
-    }
-    const arrivalWindowMin = getClassArrivalWindowMinutes(draft);
-    const windowOpenMs = parseMs(addMinutesIso(ses.startTime, -arrivalWindowMin));
-    if (nowMs < windowOpenMs || nowMs > parseMs(ses.endTime)) {
-      throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
-        overrideVi: `Khách mời chỉ có thể check-in lớp trong vòng ${arrivalWindowMin} phút trước giờ bắt đầu cho đến hết buổi.`,
-        overrideEn: `Guest arrival window opens ${arrivalWindowMin} minutes before session start until session end.`,
-      });
-    }
-
+  if (evalRes.mode === 'SESSION_PASS' && evalRes.targetSession) {
     const prev = pass.status;
+    pass.passMode = 'SESSION_PASS';
+    pass.sessionId = evalRes.targetSession.id;
+    pass.allocatedEquipmentId = evalRes.resolvedEquipmentId;
+    if (evalRes.resolvedEquipmentId) {
+      pass.historicalEquipmentId = evalRes.resolvedEquipmentId;
+    }
     pass.status = 'ARRIVED';
     pass.arrivedAt = nowIso;
     pass.updatedAt = nowIso;
-    addAudit(draft, auth, 'GUEST_PASS_ARRIVED', 'GuestPass', pass.id, prev, 'ARRIVED', pass.passCode);
+    addAudit(
+      draft,
+      auth,
+      'GUEST_PASS_ARRIVED',
+      'GuestPass',
+      pass.id,
+      prev,
+      'ARRIVED',
+      `${pass.passCode}${evalRes.resolvedEquipmentId ? ` -> ${evalRes.resolvedEquipmentId}` : ''}`,
+    );
     ctx.commit(draft);
     return pass;
   }
 
   const prev = pass.status;
-  pass.status = 'USED';
+  const maxUses = Math.max(1, pass.maxUses ?? 1);
+  const nextUsedCount = Math.min(maxUses, (pass.usedCount ?? 0) + 1);
+  pass.passMode = 'FACILITY_VISIT';
+  pass.targetAreaId = evalRes.targetArea?.id ?? pass.targetAreaId ?? 'area_gym';
+  pass.usedCount = nextUsedCount;
   pass.usedAt = nowIso;
+  pass.status = nextUsedCount >= maxUses ? 'USED' : 'PARTIALLY_USED';
   pass.updatedAt = nowIso;
-  addAudit(draft, auth, 'GUEST_PASS_REDEEMED', 'GuestPass', pass.id, prev, 'USED', pass.passCode);
+  addAudit(
+    draft,
+    auth,
+    'GUEST_PASS_REDEEMED',
+    'GuestPass',
+    pass.id,
+    prev,
+    pass.status,
+    `${pass.passCode} (${nextUsedCount}/${maxUses} @ ${pass.targetAreaId})`,
+  );
+  ctx.commit(draft);
+  return pass;
+}
+
+export function revokeGuestPassCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  passId: string,
+  reason: string,
+  onAfterSessionSlotFreed?: (draft: KinetiqDatabaseState, sessionId: string) => void,
+): GuestPass {
+  if (!actor || (!hasCapability(actor.role, 'MANAGE_MEMBERS') && !hasCapability(actor.role, 'MANAGE_TIERS_AND_CARDS'))) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED');
+  }
+  const auth = assertCapability(actor, hasCapability(actor.role, 'MANAGE_TIERS_AND_CARDS') ? 'MANAGE_TIERS_AND_CARDS' : 'MANAGE_MEMBERS');
+  if (!reason.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Thu hồi vé khách mời bắt buộc phải ghi rõ lý do.',
+      overrideEn: 'Revoking a Guest Pass requires a mandatory audit reason.',
+    });
+  }
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  const pass = draft.guestPasses!.find((p) => p.id === passId || p.passCode === passId);
+  if (!pass) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const eff = deriveEffectiveGuestPassStatus(draft, pass);
+  if (eff === 'COMPLETED' || eff === 'USED' || eff === 'CANCELLED' || eff === 'REVOKED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Không thể thu hồi vé khách mời đã kết thúc (${eff}).`,
+      overrideEn: `Cannot revoke a Guest Pass in terminal state (${eff}).`,
+    });
+  }
+
+  const prev = pass.status;
+  const freedSessionId = pass.sessionId;
+  if (pass.allocatedEquipmentId && !pass.historicalEquipmentId) {
+    pass.historicalEquipmentId = pass.allocatedEquipmentId;
+  }
+  pass.allocatedEquipmentId = undefined;
+  pass.status = 'REVOKED';
+  pass.revokedAt = draft.demoClockIso;
+  pass.revokedReason = reason.trim();
+  pass.updatedAt = draft.demoClockIso;
+
+  if (freedSessionId && onAfterSessionSlotFreed) {
+    onAfterSessionSlotFreed(draft, freedSessionId);
+  }
+  addAudit(draft, auth, 'GUEST_PASS_REVOKED', 'GuestPass', pass.id, prev, 'REVOKED', reason.trim());
   ctx.commit(draft);
   return pass;
 }
@@ -1090,11 +1152,21 @@ export function markGuestPassAttendanceCmd(
   passId: string,
   outcome: 'COMPLETED' | 'NO_SHOW',
   onAfterSessionSlotFreed?: (draft: KinetiqDatabaseState, sessionId: string) => void,
+  overrideNote?: string,
 ): GuestPass {
   const auth = assertCapability(actor, 'MARK_ATTENDANCE');
   const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
   const pass = draft.guestPasses!.find((p) => p.id === passId || p.passCode === passId);
   if (!pass || !pass.sessionId) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const ses = draft.sessions.find((s) => s.id === pass.sessionId);
+  if (!ses) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const scope = assertTrainerSessionScope(auth, ses, {
+    state: draft,
+    overrideReason: overrideNote,
+    requireManagerOverrideReason: true,
+  });
 
   if (pass.status !== 'RESERVED' && pass.status !== 'ARRIVED') {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
@@ -1109,10 +1181,15 @@ export function markGuestPassAttendanceCmd(
     });
   }
 
-  const ses = draft.sessions.find((s) => s.id === pass.sessionId);
-  if (!ses) throw new KinetiqBusinessError('NOT_FOUND');
-
   const nowMs = parseMs(draft.demoClockIso);
+  const closeAfterMin = draft.settings.attendanceCloseAfterMinutes ?? 120;
+  const closeMs = parseMs(addMinutesIso(ses.endTime, closeAfterMin));
+  if (!scope.isManagerOverride && nowMs > closeMs) {
+    throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
+      overrideVi: `Cửa sổ điểm danh của HLV đã đóng sau ${closeAfterMin} phút kể từ khi kết thúc lớp.`,
+      overrideEn: `Trainer attendance window closed ${closeAfterMin} minutes after session end.`,
+    });
+  }
   if (outcome === 'COMPLETED' && nowMs < parseMs(ses.startTime)) {
     throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
       overrideVi: 'Không thể hoàn tất điểm danh khách mời trước giờ bắt đầu lớp.',
@@ -1135,6 +1212,7 @@ export function markGuestPassAttendanceCmd(
   pass.status = outcome;
   if (outcome === 'COMPLETED') {
     pass.completedAt = draft.demoClockIso;
+    pass.usedCount = Math.max(1, pass.usedCount ?? 1);
   } else {
     pass.noShowMarkedAt = draft.demoClockIso;
     if (onAfterSessionSlotFreed) {
@@ -1143,7 +1221,16 @@ export function markGuestPassAttendanceCmd(
   }
   pass.updatedAt = draft.demoClockIso;
 
-  addAudit(draft, auth, 'GUEST_PASS_ATTENDANCE_MARKED', 'GuestPass', pass.id, prev, outcome, pass.passCode);
+  addAudit(
+    draft,
+    auth,
+    scope.isManagerOverride ? 'GUEST_PASS_ATTENDANCE_MANAGER_OVERRIDE' : 'GUEST_PASS_ATTENDANCE_MARKED',
+    'GuestPass',
+    pass.id,
+    prev,
+    outcome,
+    overrideNote?.trim() || pass.passCode,
+  );
   ctx.commit(draft);
   return pass;
 }
@@ -1283,6 +1370,16 @@ export function requestTierServiceCmd(
   return req;
 }
 
+export const ALLOWED_TIER_SERVICE_TRANSITIONS: Record<
+  TierServiceRequestStatus,
+  TierServiceRequestStatus[]
+> = {
+  REQUESTED: ['SCHEDULED', 'COMPLETED', 'CANCELLED'],
+  SCHEDULED: ['SCHEDULED', 'COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+
 export function updateTierServiceRequestCmd(
   ctx: MutationContext,
   actor: UserAccount | null,
@@ -1293,23 +1390,64 @@ export function updateTierServiceRequestCmd(
     resolutionNote?: string;
   },
 ): TierServiceRequest {
+  if (!actor || actor.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('PERMISSION_DENIED');
+  }
   const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
   const req = draft.tierServiceRequests!.find((r) => r.id === input.requestId);
   if (!req) throw new KinetiqBusinessError('NOT_FOUND');
 
-  if (actor?.role === 'MEMBER') {
+  if (actor.role === 'MEMBER') {
     assertMemberReadScope(actor, req.memberId);
     if (input.status !== 'CANCELLED') {
       throw new KinetiqBusinessError('PERMISSION_DENIED');
     }
-  } else if (!actor || (!hasCapability(actor.role, 'MANAGE_MEMBERS') && !hasCapability(actor.role, 'MANAGE_TIERS_AND_CARDS'))) {
+  } else if (
+    !hasCapability(actor.role, 'MANAGE_MEMBERS') &&
+    !hasCapability(actor.role, 'MANAGE_TIERS_AND_CARDS')
+  ) {
     throw new KinetiqBusinessError('PERMISSION_DENIED');
+  }
+
+  // Phase 9 §4.4: Completed & Cancelled consultation records are strictly locked against direct edits
+  if (req.status === 'COMPLETED' || req.status === 'CANCELLED' || req.lockedAt) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi:
+        'Hồ sơ tư vấn đã kết thúc và bị khóa. Mọi điều chỉnh bắt buộc thực hiện qua quy trình Đính chính / Mở lại có lý do kiểm toán.',
+      overrideEn:
+        'Completed or cancelled consultation records are locked. Use the audited amendment/reopen workflow with a mandatory reason.',
+    });
+  }
+
+  const allowedNext = ALLOWED_TIER_SERVICE_TRANSITIONS[req.status] ?? [];
+  if (!allowedNext.includes(input.status)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Không thể chuyển trạng thái hồ sơ tư vấn từ ${req.status} sang ${input.status}.`,
+      overrideEn: `Invalid consultation state transition from ${req.status} to ${input.status}.`,
+    });
+  }
+
+  if (input.assignedStaffId) {
+    const staffRec = draft.staff.find((s) => s.id === input.assignedStaffId);
+    if (!staffRec || staffRec.status !== 'ACTIVE') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Nhân sự phụ trách tư vấn không tồn tại hoặc đang ngừng hoạt động.',
+        overrideEn: 'Assigned consultation staff member does not exist or is inactive.',
+      });
+    }
   }
 
   const prev = req.status;
   req.status = input.status;
   if (input.assignedStaffId !== undefined) req.assignedStaffId = input.assignedStaffId;
   if (input.resolutionNote !== undefined) req.resolutionNote = input.resolutionNote.trim();
+  if (input.status === 'COMPLETED') {
+    req.completedAt = draft.demoClockIso;
+    req.lockedAt = draft.demoClockIso;
+  } else if (input.status === 'CANCELLED') {
+    req.cancelledAt = draft.demoClockIso;
+    req.lockedAt = draft.demoClockIso;
+  }
   req.updatedAt = draft.demoClockIso;
 
   addNotification(draft, {
@@ -1321,7 +1459,90 @@ export function updateTierServiceRequestCmd(
     bodyEn: req.resolutionNote || `Status updated to ${input.status}.`,
     linkTo: '/member/collection',
   });
-  addAudit(draft, actor!, 'TIER_SERVICE_UPDATED', 'TierServiceRequest', req.id, prev, input.status, req.resolutionNote);
+  addAudit(draft, actor, 'TIER_SERVICE_UPDATED', 'TierServiceRequest', req.id, prev, input.status, req.resolutionNote);
+  ctx.commit(draft);
+  return req;
+}
+
+export function amendTierServiceRequestCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    requestId: string;
+    newStatus?: 'SCHEDULED' | 'COMPLETED';
+    newResolutionNote: string;
+    reason: string;
+  },
+): TierServiceRequest {
+  if (
+    !actor ||
+    actor.status !== 'ACTIVE' ||
+    (!hasCapability(actor.role, 'MANAGE_MEMBERS') &&
+      !hasCapability(actor.role, 'MANAGE_TIERS_AND_CARDS'))
+  ) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED');
+  }
+  if (!input.reason.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Quy trình đính chính / mở lại hồ sơ tư vấn bắt buộc phải nhập lý do kiểm toán.',
+      overrideEn: 'Amending or reopening a locked consultation record requires a mandatory audit reason.',
+    });
+  }
+  if (!input.newResolutionNote.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập nội dung ghi chú đính chính mới.',
+      overrideEn: 'Updated resolution note is required for consultation amendment.',
+    });
+  }
+
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  const req = draft.tierServiceRequests!.find((r) => r.id === input.requestId);
+  if (!req) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (req.status !== 'COMPLETED' && req.status !== 'CANCELLED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Chỉ áp dụng đính chính đối với hồ sơ tư vấn đã kết thúc (COMPLETED/CANCELLED).',
+      overrideEn: 'Amendment workflow only applies to terminal consultation records (COMPLETED/CANCELLED).',
+    });
+  }
+
+  const prevStatus = req.status;
+  const prevNote = req.resolutionNote;
+  const targetStatus = input.newStatus ?? (req.status === 'COMPLETED' ? 'COMPLETED' : 'SCHEDULED');
+
+  req.amendments = [
+    ...(req.amendments ?? []),
+    {
+      id: uid('tsra'),
+      actorId: actor.id,
+      reason: input.reason.trim(),
+      previousStatus: prevStatus,
+      newStatus: targetStatus,
+      previousResolutionNote: prevNote,
+      newResolutionNote: input.newResolutionNote.trim(),
+      amendedAt: draft.demoClockIso,
+    },
+  ];
+  req.status = targetStatus;
+  req.resolutionNote = input.newResolutionNote.trim();
+  if (targetStatus === 'SCHEDULED') {
+    req.lockedAt = undefined;
+  } else {
+    req.completedAt = req.completedAt ?? draft.demoClockIso;
+    req.lockedAt = draft.demoClockIso;
+  }
+  req.updatedAt = draft.demoClockIso;
+
+  addAudit(
+    draft,
+    actor,
+    'TIER_SERVICE_AMENDED',
+    'TierServiceRequest',
+    req.id,
+    `${prevStatus}: ${prevNote ?? ''}`,
+    `${targetStatus}: ${req.resolutionNote}`,
+    input.reason.trim(),
+  );
   ctx.commit(draft);
   return req;
 }

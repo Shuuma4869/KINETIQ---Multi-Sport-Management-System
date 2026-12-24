@@ -28,6 +28,7 @@ import {
   submitTrialLeadCmd,
   updateAccountRoleCmd,
   updateAccountStatusCmd,
+  updateLeadConsultationCmd,
   updateLeadStatusCmd,
   updateMemberProfileCmd,
 } from '../../application/identity/identityHandlers';
@@ -40,6 +41,7 @@ import {
   updatePlanStatusCmd,
 } from '../../application/membership/membershipHandlers';
 import {
+  amendTierServiceRequestCmd,
   cancelGuestPassCmd,
   correctGuestPassAttendanceCmd,
   issueGuestPassCmd,
@@ -51,6 +53,7 @@ import {
   redeemGuestPassCmd,
   requestTierServiceCmd,
   rescheduleGuestPassCmd,
+  revokeGuestPassCmd,
   saveCardArtworkDraftCmd,
   transitionPromotionalOfferStatusCmd,
   updateTierServiceRequestCmd,
@@ -278,6 +281,13 @@ export class KinetiqServiceGateway implements MutationContext {
     );
   }
 
+  updateLeadConsultation(
+    actor: UserAccount | null,
+    input: Parameters<typeof updateLeadConsultationCmd>[2],
+  ): Lead {
+    return updateLeadConsultationCmd(this, actor, input);
+  }
+
   convertLeadToMember(
     actor: UserAccount | null,
     leadId: string,
@@ -430,12 +440,21 @@ export class KinetiqServiceGateway implements MutationContext {
     return issueGuestPassCmd(this, actor, input);
   }
 
-  redeemGuestPass(actor: UserAccount | null, passIdOrCode: string) {
-    return redeemGuestPassCmd(this, actor, passIdOrCode);
+  redeemGuestPass(
+    actor: UserAccount | null,
+    passOrInput: Parameters<typeof redeemGuestPassCmd>[2],
+  ) {
+    return redeemGuestPassCmd(this, actor, passOrInput);
   }
 
   cancelGuestPass(actor: UserAccount | null, passId: string, reason: string) {
     return cancelGuestPassCmd(this, actor, passId, reason, (draft, sessionId) => {
+      evaluateWaitlistQueueInDraft(draft, sessionId);
+    });
+  }
+
+  revokeGuestPass(actor: UserAccount | null, passId: string, reason: string) {
+    return revokeGuestPassCmd(this, actor, passId, reason, (draft, sessionId) => {
       evaluateWaitlistQueueInDraft(draft, sessionId);
     });
   }
@@ -446,10 +465,22 @@ export class KinetiqServiceGateway implements MutationContext {
     });
   }
 
-  markGuestPassAttendance(actor: UserAccount | null, passId: string, outcome: 'COMPLETED' | 'NO_SHOW') {
-    return markGuestPassAttendanceCmd(this, actor, passId, outcome, (draft, sessionId) => {
-      evaluateWaitlistQueueInDraft(draft, sessionId);
-    });
+  markGuestPassAttendance(
+    actor: UserAccount | null,
+    passId: string,
+    outcome: 'COMPLETED' | 'NO_SHOW',
+    overrideNote?: string,
+  ) {
+    return markGuestPassAttendanceCmd(
+      this,
+      actor,
+      passId,
+      outcome,
+      (draft, sessionId) => {
+        evaluateWaitlistQueueInDraft(draft, sessionId);
+      },
+      overrideNote,
+    );
   }
 
   correctGuestPassAttendance(
@@ -473,6 +504,13 @@ export class KinetiqServiceGateway implements MutationContext {
     input: Parameters<typeof updateTierServiceRequestCmd>[2],
   ) {
     return updateTierServiceRequestCmd(this, actor, input);
+  }
+
+  amendTierServiceRequest(
+    actor: UserAccount | null,
+    input: Parameters<typeof amendTierServiceRequestCmd>[2],
+  ) {
+    return amendTierServiceRequestCmd(this, actor, input);
   }
 
   freezeMembership(

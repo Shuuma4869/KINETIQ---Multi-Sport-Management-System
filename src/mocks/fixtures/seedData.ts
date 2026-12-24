@@ -89,8 +89,13 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     waitlistOfferDurationMinutes: 30,
     allowFreeze: true,
     maxFreezeDays: 30,
-    bookingAdvanceDays: 14,
+    bookingAdvanceDays: 7,
   };
+  const policyWithAdvance = (id: string, bookingAdvanceDays: number): MembershipPolicyVersion => ({
+    ...defaultPolicy,
+    id,
+    bookingAdvanceDays,
+  });
 
   // 1. Disciplines
   const disciplines: Discipline[] = [
@@ -418,7 +423,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       serialNumber: `KNTQ-PRF-2026-0${i}`,
       lastServicedAt: '2026-12-01T10:00:00+07:00',
       notes: isEighth
-        ? 'Đang bảo trì thay dây lò xo kháng lực đỏ (DEMO-04).'
+        ? 'Đang bảo trì thay dây lò xo kháng lực đỏ.'
         : 'Đạt chuẩn vận hành.',
       spatialPos: {
         x: 1.8 + col * 1.5,
@@ -725,7 +730,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               labelEn: 'Unlimited Gym Open Access',
             },
           ],
-          policy: defaultPolicy,
+          policy: policyWithAdvance('pol_gym_v1', 7),
           effectiveFrom: '2026-01-01T00:00:00+07:00',
           isCurrent: true,
           changeNote: 'Phiên bản chuẩn khai trương',
@@ -760,7 +765,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               labelEn: '12 Yoga group class credits',
             },
           ],
-          policy: defaultPolicy,
+          policy: policyWithAdvance('pol_yoga_v1', 10),
           effectiveFrom: '2026-01-01T00:00:00+07:00',
           isCurrent: true,
         },
@@ -795,7 +800,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               labelEn: '8 Pilates Reformer / Mat credits',
             },
           ],
-          policy: defaultPolicy,
+          policy: policyWithAdvance('pol_pilates_v1', 14),
           effectiveFrom: '2026-01-01T00:00:00+07:00',
           isCurrent: true,
           changeNote: 'Gói 8 buổi gốc (v1)',
@@ -830,7 +835,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               labelEn: '10 Shuffle Dance credits',
             },
           ],
-          policy: defaultPolicy,
+          policy: policyWithAdvance('pol_dance_v1', 7),
           effectiveFrom: '2026-01-01T00:00:00+07:00',
           isCurrent: true,
         },
@@ -874,7 +879,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               labelEn: '12 shared Group Class credits (Yoga / Dance / Mat)',
             },
           ],
-          policy: defaultPolicy,
+          policy: policyWithAdvance('pol_all_v1', 10),
           effectiveFrom: '2026-01-01T00:00:00+07:00',
           isCurrent: true,
         },
@@ -908,7 +913,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               labelEn: '10 Personal Training appointments',
             },
           ],
-          policy: defaultPolicy,
+          policy: policyWithAdvance('pol_pt_v1', 21),
           effectiveFrom: '2026-01-01T00:00:00+07:00',
           isCurrent: true,
         },
@@ -954,7 +959,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               labelEn: '8 off-peak Yoga / Dance class credits',
             },
           ],
-          policy: defaultPolicy,
+          policy: policyWithAdvance('pol_offpeak_v1', 7),
           effectiveFrom: '2026-01-01T00:00:00+07:00',
           isCurrent: true,
         },
@@ -998,7 +1003,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
               labelEn: '2 private 1-on-1 posture assessments',
             },
           ],
-          policy: defaultPolicy,
+          policy: policyWithAdvance('pol_pil_pro_v1', 14),
           effectiveFrom: '2026-01-01T00:00:00+07:00',
           isCurrent: true,
         },
@@ -1952,7 +1957,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       entityId: 'eq_ref_08',
       previousState: 'OPERATIONAL',
       newState: 'UNDER_MAINTENANCE',
-      reason: 'Thay thế lò xo kháng lực đỏ (DEMO-04 baseline)',
+      reason: 'Thay thế lò xo kháng lực đỏ định kỳ',
       timestamp: '2026-12-14T16:00:00+07:00',
     },
   ];

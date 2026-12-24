@@ -1,3 +1,4 @@
+import { isTrainerEmploymentAndAccountActive } from '../identity/rbac';
 import { KinetiqBusinessError } from '../shared/errors';
 import {
   addMinutesIso,
@@ -237,6 +238,13 @@ export function checkScheduleConflicts(
       messageEn: 'Trainer not found.',
     });
   } else {
+    if (!isTrainerEmploymentAndAccountActive(state, trainer.id)) {
+      conflicts.push({
+        code: 'TRAINER_UNAVAILABLE',
+        messageVi: `HLV ${trainer.fullName} hiện đang tạm ngưng hoặc tài khoản nhân sự đã bị khóa, không thể phân công lịch mới.`,
+        messageEn: `Trainer ${trainer.fullName} is currently inactive or suspended and cannot be assigned.`,
+      });
+    }
     if (!trainer.qualifiedDisciplineIds.includes(input.disciplineId)) {
       conflicts.push({
         code: 'TRAINER_UNAVAILABLE',

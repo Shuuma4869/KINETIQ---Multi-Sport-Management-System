@@ -668,10 +668,47 @@ export function advanceDemoClockCmd(
   }
 
   for (const gp of draft.guestPasses ?? []) {
-    if (gp.status === 'ISSUED' && parseMs(gp.expiresAt) < nowMs) {
+    if (gp.status === 'UNACTIVATED' && gp.validFrom && parseMs(gp.validFrom) <= nowMs && nowMs < parseMs(gp.expiresAt)) {
+      gp.status = gp.sessionId ? 'RESERVED' : 'ISSUED';
+      gp.updatedAt = draft.demoClockIso;
+    }
+    if (
+      (gp.status === 'ISSUED' || gp.status === 'UNACTIVATED' || gp.status === 'PARTIALLY_USED') &&
+      parseMs(gp.expiresAt) <= nowMs
+    ) {
+      const prevGp = gp.status;
       gp.status = 'EXPIRED';
       gp.updatedAt = draft.demoClockIso;
-      addAudit(draft, auth, 'GUEST_PASS_EXPIRED', 'GuestPass', gp.id, 'ISSUED', 'EXPIRED', gp.passCode);
+      addAudit(draft, auth, 'GUEST_PASS_EXPIRED', 'GuestPass', gp.id, prevGp, 'EXPIRED', gp.passCode);
+    }
+  }
+
+  for (const trl of draft.trialAppointments ?? []) {
+    if (
+      (trl.status === 'SCHEDULED' || trl.status === 'ARRIVED') &&
+      parseMs(trl.endTime) + 120 * 60_000 < nowMs
+    ) {
+      const prevTrl = trl.status;
+      if (trl.allocatedEquipmentId && !trl.historicalEquipmentId) {
+        trl.historicalEquipmentId = trl.allocatedEquipmentId;
+      }
+      trl.allocatedEquipmentId = undefined;
+      if (prevTrl === 'ARRIVED') {
+        trl.status = 'COMPLETED';
+        trl.attendanceOutcome = 'COMPLETED';
+        trl.completedAt = draft.demoClockIso;
+        const lead = draft.leads.find((l) => l.id === trl.leadId);
+        if (lead && lead.status === 'TRIAL_SCHEDULED') {
+          lead.status = 'TRIAL_COMPLETED';
+          lead.updatedAt = draft.demoClockIso;
+        }
+      } else {
+        trl.status = 'NO_SHOW';
+        trl.attendanceOutcome = 'NO_SHOW';
+        trl.noShowMarkedAt = draft.demoClockIso;
+      }
+      trl.updatedAt = draft.demoClockIso;
+      addAudit(draft, auth, 'TRIAL_AUTO_FINALIZED', 'TrialAppointment', trl.id, prevTrl, trl.status);
     }
   }
 

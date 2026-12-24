@@ -532,6 +532,12 @@ export function cancelBookingCmd(
   }
 
   const session = draft.sessions.find((s) => s.id === booking.sessionId)!;
+  if (actor?.role === 'MEMBER' && parseMs(draft.demoClockIso) >= parseMs(session.startTime)) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Không thể tự hủy đặt chỗ sau khi buổi tập đã bắt đầu. Vui lòng liên hệ Quầy lễ tân hoặc Quản lý.',
+      overrideEn: 'Members cannot self-cancel a booking once the session has started.',
+    });
+  }
   const ms = draft.memberships.find((m) => m.id === booking.membershipId);
   const deadlineHours = ms?.policySnapshot.cancellationDeadlineHours ?? draft.settings.cancellationDeadlineHours;
   const cutoffIso = addHoursIso(session.startTime, -deadlineHours);

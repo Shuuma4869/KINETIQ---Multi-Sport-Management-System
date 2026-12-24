@@ -431,7 +431,10 @@ export function evaluateBookingEligibility(
                   : 'Selected membership is outside permitted hours.',
               });
             } else {
-              const advDays = explicitMs.policySnapshot.bookingAdvanceDays ?? 14;
+              const advDays = Math.max(
+                explicitMs.policySnapshot.bookingAdvanceDays ?? 7,
+                tierAdvanceDays,
+              );
               if (sessionStartMs > nowMs + advDays * 86_400_000) {
                 reasons.push({
                   code: 'VALIDATION_ERROR',

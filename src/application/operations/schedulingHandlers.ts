@@ -839,7 +839,11 @@ export function markBookingAttendanceCmd(
   const session = draft.sessions.find((s) => s.id === booking.sessionId);
   if (!session) throw new KinetiqBusinessError('NOT_FOUND');
 
-  assertTrainerSessionScope(auth, session);
+  const scope = assertTrainerSessionScope(auth, session, {
+    state: draft,
+    overrideReason: note,
+    requireManagerOverrideReason: true,
+  });
 
   if (session.status === 'CANCELLED' || session.status === 'DRAFT') {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
@@ -880,6 +884,14 @@ export function markBookingAttendanceCmd(
     throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
       overrideVi: `Chỉ được điểm danh từ ${draft.settings.attendanceOpenBeforeMinutes} phút trước giờ bắt đầu lớp.`,
       overrideEn: `Attendance opens ${draft.settings.attendanceOpenBeforeMinutes} minutes before session start.`,
+    });
+  }
+  const closeAfterMin = draft.settings.attendanceCloseAfterMinutes ?? 120;
+  const closeMs = parseMs(addMinutesIso(session.endTime, closeAfterMin));
+  if (!scope.isManagerOverride && nowMs > closeMs) {
+    throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
+      overrideVi: `Cửa sổ điểm danh của HLV đã đóng sau ${closeAfterMin} phút kể từ khi lớp kết thúc. Liên hệ Quản lý để đính chính có lý do.`,
+      overrideEn: `Trainer attendance window closed ${closeAfterMin} minutes after session end. Contact Manager for audited correction.`,
     });
   }
 

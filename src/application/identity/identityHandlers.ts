@@ -1,5 +1,9 @@
 import { getClassArrivalWindowMinutes } from '../../domains/bookings/specifications';
-import { assertCapability, assertMemberReadScope } from '../../domains/identity/rbac';
+import {
+  assertCapability,
+  assertMemberReadScope,
+  assertTrialAttendanceScope,
+} from '../../domains/identity/rbac';
 import { syncMemberTierAndCardInDraft } from '../../domains/membership/tierDomain';
 import {
   collectSessionReservedEquipmentIds,
@@ -655,10 +659,10 @@ export function markTrialAttendanceCmd(
   note?: string,
   onAfterSessionSlotFreed?: (draft: KinetiqDatabaseState, sessionId: string) => void,
 ): TrialAppointment {
-  const auth = assertCapability(actor, 'MANAGE_LEADS');
   const draft = cloneState(ctx.getState());
   const appt = (draft.trialAppointments ?? []).find((t) => t.id === trialAppointmentId);
   if (!appt) throw new KinetiqBusinessError('NOT_FOUND');
+  const auth = assertTrialAttendanceScope(actor, appt, draft);
 
   if (appt.status === outcome) {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
@@ -921,6 +925,14 @@ export function updateLeadStatusCmd(
     );
     if (nextStatus === 'TRIAL_COMPLETED') {
       const nowMs = parseMs(draft.demoClockIso);
+      const leadTrials = draft.trialAppointments.filter((t) => t.leadId === lead.id);
+      const hasCompletedTrial = leadTrials.some((t) => t.status === 'COMPLETED');
+      if ((lead.status === 'TRIAL_SCHEDULED' || leadTrials.length > 0) && openTrials.length === 0 && !hasCompletedTrial) {
+        throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+          overrideVi: 'Không thể chuyển sang Hoàn tất tập thử khi lịch hẹn trước đó đã vắng mặt (NO_SHOW) hoặc bị hủy.',
+          overrideEn: 'Cannot mark lead as TRIAL_COMPLETED when scheduled trial was NO_SHOW or CANCELLED.',
+        });
+      }
       const pastOrStarted = openTrials.every((t) => parseMs(t.startTime) <= nowMs);
       if (openTrials.length > 0 && !pastOrStarted) {
         throw new KinetiqBusinessError('ATTENDANCE_WINDOW_CLOSED', undefined, {
@@ -962,6 +974,90 @@ export function updateLeadStatusCmd(
   }
 
   addAudit(draft, auth, 'LEAD_STATUS_UPDATED', 'Lead', lead.id, prev, nextStatus, note);
+  ctx.commit(draft);
+  return lead;
+}
+
+export function updateLeadConsultationCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    leadId: string;
+    fullName?: string;
+    phone?: string;
+    email?: string;
+    interestedDisciplineId?: string;
+    preferredTimeSlot?: string;
+    assignedStaffId?: string;
+    note: string;
+  },
+): Lead {
+  const auth = assertCapability(actor, 'MANAGE_LEADS');
+  if (!input.note.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập ghi chú tư vấn khi cập nhật hồ sơ khách tiềm năng.',
+      overrideEn: 'A consultation note is required when updating lead details.',
+    });
+  }
+  const draft = cloneState(ctx.getState());
+  const lead = draft.leads.find((l) => l.id === input.leadId);
+  if (!lead) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (lead.status === 'CONVERTED' || lead.status === 'CLOSED' || lead.status === 'CANCELLED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Hồ sơ tư vấn khách hàng đã kết thúc (${lead.status}) và được khóa để bảo toàn lịch sử.`,
+      overrideEn: `Lead consultation record is finalized (${lead.status}) and locked against direct edits.`,
+    });
+  }
+
+  if (input.fullName !== undefined && input.fullName.trim()) {
+    lead.fullName = input.fullName.trim();
+  }
+  if (input.phone !== undefined && input.phone.trim()) {
+    lead.phone = input.phone.trim();
+  }
+  if (input.email !== undefined && input.email.trim()) {
+    lead.email = input.email.trim().toLowerCase();
+  }
+  if (input.interestedDisciplineId) {
+    const disc = draft.disciplines.find((d) => d.id === input.interestedDisciplineId && d.isActive);
+    if (!disc) {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Bộ môn quan tâm không hợp lệ hoặc đã tạm ngưng.',
+        overrideEn: 'Selected discipline is invalid or inactive.',
+      });
+    }
+    lead.interestedDisciplineId = disc.id;
+  }
+  if (input.preferredTimeSlot !== undefined && input.preferredTimeSlot.trim()) {
+    lead.preferredTimeSlot = input.preferredTimeSlot.trim();
+  }
+  if (input.assignedStaffId !== undefined) {
+    if (input.assignedStaffId) {
+      const stf = draft.staff.find((s) => s.id === input.assignedStaffId && s.status === 'ACTIVE');
+      if (!stf) {
+        throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+          overrideVi: 'Nhân sự phụ trách không hợp lệ hoặc không hoạt động.',
+          overrideEn: 'Assigned staff record is invalid or inactive.',
+        });
+      }
+      lead.assignedStaffId = stf.id;
+    } else {
+      lead.assignedStaffId = undefined;
+    }
+  }
+
+  lead.updatedAt = draft.demoClockIso;
+  lead.activities.unshift({
+    id: uid('lact'),
+    actorId: auth.id,
+    note: input.note.trim(),
+    fromStatus: lead.status,
+    toStatus: lead.status,
+    createdAt: draft.demoClockIso,
+  });
+
+  addAudit(draft, auth, 'LEAD_CONSULTATION_UPDATED', 'Lead', lead.id, lead.status, lead.status, input.note.trim());
   ctx.commit(draft);
   return lead;
 }
@@ -1081,7 +1177,10 @@ export function getMemberOverviewQuery(state: KinetiqDatabaseState, actor: UserA
   assertMemberReadScope(actor, memberId);
   const member = state.members.find((m) => m.id === memberId);
   if (!member) throw new KinetiqBusinessError('NOT_FOUND');
-  if (member.status !== 'ACTIVE') {
+  const linkedAcc = state.accounts.find((a) => a.memberId === memberId);
+  // Block self-portal access when the MEMBER or linked account is non-active,
+  // while permitting authorized staff (Receptionist, Manager, Accountant, Admin) to inspect 360° profile & reactivate!
+  if (actor?.role === 'MEMBER' && (member.status !== 'ACTIVE' || (linkedAcc && linkedAcc.status !== 'ACTIVE'))) {
     throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
       overrideVi: 'Tài khoản hội viên đang bị khóa hoặc tạm ngưng, không thể truy cập.',
       overrideEn: 'Member account is suspended or inactive.',

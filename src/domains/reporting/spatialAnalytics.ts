@@ -80,10 +80,10 @@ export function computeSpatialAreaMetrics(
     const colorHex = isOverCapacity
       ? '#B42318'
       : totalPhysical === 0
-        ? '#F7F8FA'
+        ? '#CBD5E1'
         : ratioPercent >= 75
-          ? '#FFD43B'
-          : '#FFF7D6';
+          ? '#F5B700'
+          : '#22C55E';
     return {
       areaId: area.id,
       areaCode: area.code,
@@ -155,10 +155,12 @@ export function computeSpatialAreaMetrics(
     const colorHex = isOverCapacity
       ? '#B42318'
       : ratioPercent >= 85
-        ? '#FFE066'
-        : ratioPercent >= 50
-          ? '#FFF3B8'
-          : '#F7F8FA';
+        ? '#F5B700'
+        : ratioPercent >= 40
+          ? '#FFD43B'
+          : ratioPercent > 0
+            ? '#22C55E'
+            : '#94A3B8';
     return {
       areaId: area.id,
       areaCode: area.code,
@@ -210,7 +212,7 @@ export function computeSpatialAreaMetrics(
       ratioPercent,
       hasData: true,
       calculatedAtIso: nowIso,
-      colorHex: faultyEq > 0 ? '#FFF0C2' : '#EDF7F0',
+      colorHex: faultyEq > 0 ? '#F59E0B' : '#16A34A',
       statusLabelVi: `${opEq}/${areaEq.length} thiết bị sẵn sàng`,
       statusLabelEn: `${opEq}/${areaEq.length} machines ready`,
       detailVi: `${opEq} đạt chuẩn vận hành / ${areaEq.length} thiết bị.`,
@@ -237,7 +239,7 @@ export function computeSpatialAreaMetrics(
     ratioPercent: areaEq.length > 0 ? Math.round((faultyEq / areaEq.length) * 100) : 0,
     hasData: areaEq.length > 0 || openOrdersInArea > 0,
     calculatedAtIso: nowIso,
-    colorHex: pendingImpactInArea > 0 ? '#FDECE9' : faultyEq > 0 ? '#FFF4D5' : '#F7F8FA',
+    colorHex: pendingImpactInArea > 0 ? '#DC2626' : faultyEq > 0 ? '#F59E0B' : '#16A34A',
     statusLabelVi:
       faultyEq > 0
         ? `${faultyEq} máy bảo trì · ${pendingImpactInArea} case chờ`

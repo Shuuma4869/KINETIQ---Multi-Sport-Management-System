@@ -276,6 +276,7 @@ export interface TrainerProfile {
   avatarCode: string;
   ratingDemo: number;
   isFeatured: boolean;
+  status?: AccountStatus;
 }
 
 export interface StaffMember {
@@ -783,6 +784,7 @@ export interface CenterSettings {
   waitlistOfferDurationMinutes: number;
   classArrivalOpenBeforeMinutes: number;
   attendanceOpenBeforeMinutes: number;
+  attendanceCloseAfterMinutes?: number;
   noShowFinalizeAfterMinutes: number;
   cleaningBufferDefaultMinutes: number;
   expiringSoonThresholdDays?: number;
@@ -824,12 +826,15 @@ export type PromotionalOfferStatus =
   | 'ARCHIVED';
 
 export type GuestPassStatus =
+  | 'UNACTIVATED'
   | 'ISSUED'
   | 'RESERVED'
   | 'ARRIVED'
+  | 'PARTIALLY_USED'
   | 'COMPLETED'
   | 'USED'
   | 'CANCELLED'
+  | 'REVOKED'
   | 'NO_SHOW'
   | 'EXPIRED';
 
@@ -875,6 +880,7 @@ export interface MembershipTierPolicyVersion {
   versionNumber: number;
   eligiblePlanIds: string[];
   requiresMultiContractCount?: number;
+  requiresMultiContractMinTierCode?: MembershipTierCode;
   bookingAdvanceDays: number;
   addonDiscountPercent: number;
   monthlyGuestPassAllowance: number;
@@ -882,6 +888,14 @@ export interface MembershipTierPolicyVersion {
   consultationEn: string;
   supportVi: string;
   supportEn: string;
+  freezePolicyVi?: string;
+  freezePolicyEn?: string;
+  renewalPolicyVi?: string;
+  renewalPolicyEn?: string;
+  upgradePolicyVi?: string;
+  upgradePolicyEn?: string;
+  cancellationPolicyVi?: string;
+  cancellationPolicyEn?: string;
   effectiveFrom: string;
   effectiveUntil?: string;
   isCurrent: boolean;
@@ -990,17 +1004,24 @@ export interface GuestPass {
   guestPhone: string;
   guestEmail?: string;
   sessionId?: string;
+  targetAreaId?: string;
+  allowedDisciplineIds?: string[];
   allocatedEquipmentId?: string;
   historicalEquipmentId?: string;
   status: GuestPassStatus;
+  validFrom?: string;
   issuedAt: string;
   expiresAt: string;
+  maxUses?: number;
+  usedCount?: number;
   usedAt?: string;
   arrivedAt?: string;
   completedAt?: string;
   noShowMarkedAt?: string;
   cancelledAt?: string;
   cancelledReason?: string;
+  revokedAt?: string;
+  revokedReason?: string;
   rescheduledFromPassId?: string;
   rescheduledToPassId?: string;
   updatedAt?: string;
@@ -1008,6 +1029,17 @@ export interface GuestPass {
 
 export type TierServiceCategory = 'CONSULTATION' | 'CONCIERGE_SUPPORT';
 export type TierServiceRequestStatus = 'REQUESTED' | 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
+
+export interface TierServiceAmendment {
+  id: string;
+  actorId: string;
+  reason: string;
+  previousStatus: TierServiceRequestStatus;
+  newStatus: TierServiceRequestStatus;
+  previousResolutionNote?: string;
+  newResolutionNote: string;
+  amendedAt: string;
+}
 
 export interface TierServiceRequest {
   id: string;
@@ -1022,6 +1054,10 @@ export interface TierServiceRequest {
   assignedStaffId?: string;
   status: TierServiceRequestStatus;
   resolutionNote?: string;
+  completedAt?: string;
+  cancelledAt?: string;
+  lockedAt?: string;
+  amendments?: TierServiceAmendment[];
   createdAt: string;
   updatedAt: string;
 }
