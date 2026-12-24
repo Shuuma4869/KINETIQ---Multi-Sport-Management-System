@@ -12,14 +12,19 @@ import {
   parseMs,
 } from '../../domains/shared/time';
 import {
+  BroadcastAnnouncementRecord,
   CenterSettings,
   Discipline,
   FacilityClosure,
   KinetiqDatabaseState,
+  NotificationItem,
   RefundTransaction,
+  Role,
   ServiceOffering,
+  SystemGovernanceConfig,
   UserAccount,
 } from '../../domains/shared/types';
+import { validatePasswordAgainstPolicy } from '../identity/identityHandlers';
 import {
   evaluateWaitlistQueueInDraft,
   expireSingleOfferInDraft,
@@ -793,4 +798,232 @@ export function syncDemoClockToNowCmd(
   }
   if (deltaMinutes === 0) return ctx.getState();
   return advanceDemoClockCmd(ctx, actor, deltaMinutes);
+}
+
+// ============================================================================
+// SYSTEM ADMIN ENTERPRISE GOVERNANCE: SECURITY, LEGAL, FLAGS, BROADCAST
+// ============================================================================
+
+export function updateSystemGovernanceConfigCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  patch: Partial<SystemGovernanceConfig>,
+  reason: string,
+): SystemGovernanceConfig {
+  const auth = assertCapability(actor, 'MANAGE_SYSTEM');
+  if (!reason.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập lý do cập nhật cấu hình quản trị hệ thống.',
+      overrideEn: 'Reason is required for system governance updates.',
+    });
+  }
+  const draft = cloneState(ctx.getState());
+  const current: SystemGovernanceConfig = draft.governanceConfig ?? {
+    legalEntityName: 'CÔNG TY TNHH THỂ THAO & SỨC KHỎE KINETIQ VIỆT NAM',
+    taxCode: '0318945612',
+    legalAddressVi: '88 Nguyễn Đình Chiểu, Phường Đa Kao, Quận 1, TP. Hồ Chí Minh',
+    bankAccountName: 'CT TNHH THE THAO KINETIQ VIET NAM',
+    bankAccountNumber: '8888 6868 9999',
+    bankName: 'MB Bank — CN Sài Gòn',
+    vatInvoiceSerialPrefix: '1C26TKN',
+    passwordMinLength: 8,
+    passwordRequireUppercase: true,
+    passwordRequireNumber: true,
+    passwordRequireSpecial: true,
+    maxFailedLoginAttempts: 5,
+    sessionTimeoutMinutes: 120,
+    maintenanceModeEnabled: false,
+    maintenanceBannerVi: '',
+    featureFlags: {
+      selfRegistration: true,
+      memberCardSelfService: true,
+      cardStudio3D: true,
+      guestPasses: true,
+      memberSelfFreeze: true,
+      trialLeadPortal: true,
+    },
+  };
+
+  const next: SystemGovernanceConfig = {
+    ...current,
+    ...patch,
+    featureFlags: {
+      ...current.featureFlags,
+      ...(patch.featureFlags ?? {}),
+    },
+    updatedAt: draft.demoClockIso,
+    updatedByActorId: auth.id,
+  };
+
+  if (!next.legalEntityName.trim() || !next.taxCode.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Tên pháp nhân và mã số thuế doanh nghiệp không được để trống.',
+      overrideEn: 'Legal entity name and tax code are required.',
+    });
+  }
+  if (next.passwordMinLength < 6 || next.passwordMinLength > 24) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Độ dài tối thiểu mật khẩu phải nằm trong khoảng 6–24 ký tự.',
+      overrideEn: 'Minimum password length must be between 6 and 24 characters.',
+    });
+  }
+  if (next.maxFailedLoginAttempts < 3 || next.maxFailedLoginAttempts > 10) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Ngưỡng khóa tài khoản khi sai mật khẩu phải từ 3–10 lần.',
+      overrideEn: 'Max failed login attempts must be between 3 and 10.',
+    });
+  }
+  if (next.sessionTimeoutMinutes < 15 || next.sessionTimeoutMinutes > 480) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Thời gian hết hạn phiên đăng nhập phải từ 15–480 phút.',
+      overrideEn: 'Session timeout must be between 15 and 480 minutes.',
+    });
+  }
+
+  draft.governanceConfig = next;
+  if (!Array.isArray(draft.securityEvents)) draft.securityEvents = [];
+  draft.securityEvents.unshift({
+    id: uid('sec'),
+    actorId: auth.id,
+    actorEmail: auth.email,
+    actorRole: auth.role,
+    eventType: 'GOVERNANCE_UPDATED',
+    summaryVi: `Cập nhật cấu hình hệ thống & bảo mật: ${reason.trim()}`,
+    createdAt: draft.demoClockIso,
+  });
+  addAudit(draft, auth, 'SYSTEM_GOVERNANCE_UPDATED', 'SystemGovernanceConfig', 'governance', undefined, 'UPDATED', reason.trim());
+  ctx.commit(draft);
+  return next;
+}
+
+export function resetAccountPasswordByAdminCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    accountId: string;
+    newTemporaryPassword: string;
+    reason: string;
+  },
+): UserAccount {
+  const auth = assertCapability(actor, 'MANAGE_SYSTEM');
+  if (!input.reason.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Cần nhập lý do bắt buộc khi đặt lại mật khẩu tài khoản.',
+      overrideEn: 'Audit reason is required to reset an account password.',
+    });
+  }
+  const draft = cloneState(ctx.getState());
+  const target = draft.accounts.find((a) => a.id === input.accountId);
+  if (!target) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const check = validatePasswordAgainstPolicy(input.newTemporaryPassword, draft.governanceConfig);
+  if (!check.valid) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Mật khẩu tạm thời chưa đáp ứng chính sách bảo mật mật khẩu hiện hành.',
+      overrideEn: 'Temporary password violates active password policy.',
+    });
+  }
+
+  target.passwordDemo = input.newTemporaryPassword;
+  target.passwordUpdatedAt = draft.demoClockIso;
+  target.failedLoginAttempts = 0;
+  target.lockedUntil = undefined;
+
+  if (!Array.isArray(draft.securityEvents)) draft.securityEvents = [];
+  draft.securityEvents.unshift({
+    id: uid('sec'),
+    actorId: auth.id,
+    actorEmail: target.email,
+    actorRole: target.role,
+    eventType: 'ADMIN_PASSWORD_RESET',
+    summaryVi: `Quản trị viên ${auth.displayName} đã cấp lại mật khẩu tạm thời (${input.reason.trim()}).`,
+    createdAt: draft.demoClockIso,
+  });
+
+  addNotification(draft, {
+    recipientActorId: target.id,
+    category: 'SYSTEM',
+    titleVi: 'Mật khẩu tài khoản đã được đặt lại bởi Quản trị viên',
+    titleEn: 'Account Password Reset by Admin',
+    bodyVi: 'Vui lòng đăng nhập bằng mật khẩu tạm thời vừa cấp và đổi mật khẩu cá nhân ngay.',
+    bodyEn: 'Please sign in with your temporary password and update it immediately.',
+    linkTo: target.role === 'MEMBER' ? '/member/profile' : '/login',
+  });
+  addAudit(draft, auth, 'ADMIN_PASSWORD_RESET', 'UserAccount', target.id, undefined, 'RESET', input.reason.trim());
+  ctx.commit(draft);
+  return target;
+}
+
+export function broadcastSystemAnnouncementCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    targetScope: 'ALL' | 'MEMBERS' | 'ALL_STAFF' | Role;
+    category: NotificationItem['category'];
+    titleVi: string;
+    titleEn?: string;
+    bodyVi: string;
+    bodyEn?: string;
+    linkTo?: string;
+  },
+): BroadcastAnnouncementRecord {
+  const auth = assertCapability(actor, 'MANAGE_SYSTEM');
+  if (!input.titleVi.trim() || !input.bodyVi.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập đầy đủ tiêu đề và nội dung thông báo toàn hệ thống.',
+      overrideEn: 'Announcement title and message are required.',
+    });
+  }
+
+  const draft = cloneState(ctx.getState());
+  const recipients = draft.accounts.filter((a) => {
+    if (a.status !== 'ACTIVE') return false;
+    if (input.targetScope === 'ALL') return true;
+    if (input.targetScope === 'MEMBERS') return a.role === 'MEMBER';
+    if (input.targetScope === 'ALL_STAFF') return a.role !== 'MEMBER' && a.role !== 'PUBLIC';
+    return a.role === input.targetScope;
+  });
+
+  const titleEn = input.titleEn?.trim() || input.titleVi.trim();
+  const bodyEn = input.bodyEn?.trim() || input.bodyVi.trim();
+
+  recipients.forEach((rec) => {
+    addNotification(draft, {
+      recipientActorId: rec.id,
+      category: input.category,
+      titleVi: input.titleVi.trim(),
+      titleEn,
+      bodyVi: input.bodyVi.trim(),
+      bodyEn,
+      linkTo: input.linkTo?.trim() || (rec.role === 'MEMBER' ? '/member/notifications' : '/'),
+    });
+  });
+
+  const record: BroadcastAnnouncementRecord = {
+    id: uid('brd'),
+    targetScope: input.targetScope,
+    category: input.category,
+    titleVi: input.titleVi.trim(),
+    titleEn,
+    bodyVi: input.bodyVi.trim(),
+    bodyEn,
+    recipientCount: recipients.length,
+    sentByActorId: auth.id,
+    sentAt: draft.demoClockIso,
+  };
+
+  draft.broadcastHistory = [record, ...(draft.broadcastHistory ?? [])];
+  if (!Array.isArray(draft.securityEvents)) draft.securityEvents = [];
+  draft.securityEvents.unshift({
+    id: uid('sec'),
+    actorId: auth.id,
+    actorEmail: auth.email,
+    actorRole: auth.role,
+    eventType: 'BROADCAST_SENT',
+    summaryVi: `Phát thông báo "${record.titleVi}" tới ${recipients.length} tài khoản (${record.targetScope}).`,
+    createdAt: draft.demoClockIso,
+  });
+  addAudit(draft, auth, 'SYSTEM_BROADCAST_SENT', 'BroadcastAnnouncementRecord', record.id, undefined, input.targetScope, record.titleVi);
+  ctx.commit(draft);
+  return record;
 }

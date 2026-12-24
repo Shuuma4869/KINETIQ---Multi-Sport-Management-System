@@ -1,14 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Activity,
   Award,
   Copy,
   CheckCircle2,
   CreditCard,
   ArrowRight,
+  Printer,
   QrCode,
+  Snowflake,
   Volume2,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { MemberCardControlPanel } from '../../features/membership/MemberCardControlPanel';
+import { AccountSecurityPage } from '../shared/AccountSecurityPage';
+import { buildMemberContractHtml, openPrintableHtmlDocument } from '../../shared/utils/printDocuments';
 import { evaluateBookingEligibility } from '../../domains/bookings/specifications';
 import { evaluateMemberIdentity } from '../../domains/membership/tierDomain';
 import {
@@ -94,6 +100,19 @@ export const MemberHomePage: React.FC = () => {
   );
 
   const memberIdentity = useMemo(() => evaluateMemberIdentity(db, memberId), [db, memberId]);
+  const myAssessments = useMemo(
+    () =>
+      (db.fitnessAssessments ?? [])
+        .filter((a) => a.memberId === memberId)
+        .sort((a, b) => parseMs(b.recordedAt) - parseMs(a.recordedAt)),
+    [db.fitnessAssessments, memberId],
+  );
+  const attendedCount = useMemo(
+    () => db.bookings.filter((b) => b.memberId === memberId && b.status === 'ATTENDED').length,
+    [db.bookings, memberId],
+  );
+  const latestInBody = myAssessments[0] ?? null;
+  const prevInBody = myAssessments[1] ?? null;
 
   const totalRemainingFinite = myBuckets
     .filter((b) => b.model !== 'UNLIMITED' && myMemberships.some((ms) => ms.id === b.membershipId))
@@ -302,6 +321,86 @@ export const MemberHomePage: React.FC = () => {
           </div>
         )}
       </Surface>
+
+      {/* Personal InBody Fitness Progress & Training Activity */}
+      <Surface className="p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-[#9A6700]" />
+            <h2 className="font-display font-bold text-lg text-[#17181C]">
+              {locale === 'vi' ? 'Chỉ số InBody & Tiến độ Tập luyện' : 'InBody Progress & Training Activity'}
+            </h2>
+          </div>
+          <span className="font-mono-tabular text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#F0F1F3] text-[#17181C]">
+            {locale === 'vi' ? `${attendedCount} buổi đã hoàn thành` : `${attendedCount} attended`}
+          </span>
+        </div>
+
+        {latestInBody ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-[12px] bg-[#F8F7F4] border border-[#E5E3DD]">
+                <p className="text-[#565B64]">{locale === 'vi' ? 'Cân nặng' : 'Weight'}</p>
+                <p className="font-mono-tabular text-xl font-extrabold text-[#17181C] mt-0.5">
+                  {latestInBody.weightKg} kg
+                </p>
+                {prevInBody && (
+                  <p className="font-mono-tabular text-[11px] text-[#15803D]">
+                    {latestInBody.weightKg - prevInBody.weightKg > 0 ? '+' : ''}
+                    {(latestInBody.weightKg - prevInBody.weightKg).toFixed(1)} kg
+                  </p>
+                )}
+              </div>
+              <div className="p-3.5 rounded-[12px] bg-[#F8F7F4] border border-[#E5E3DD]">
+                <p className="text-[#565B64]">{locale === 'vi' ? 'Tỷ lệ mỡ' : 'Body Fat'}</p>
+                <p className="font-mono-tabular text-xl font-extrabold text-[#17181C] mt-0.5">
+                  {latestInBody.bodyFatPercent}%
+                </p>
+                {prevInBody && (
+                  <p className="font-mono-tabular text-[11px] text-[#15803D]">
+                    {latestInBody.bodyFatPercent - prevInBody.bodyFatPercent > 0 ? '+' : ''}
+                    {(latestInBody.bodyFatPercent - prevInBody.bodyFatPercent).toFixed(1)}%
+                  </p>
+                )}
+              </div>
+              <div className="p-3.5 rounded-[12px] bg-[#F8F7F4] border border-[#E5E3DD]">
+                <p className="text-[#565B64]">{locale === 'vi' ? 'Khối lượng cơ' : 'Muscle Mass'}</p>
+                <p className="font-mono-tabular text-xl font-extrabold text-[#17181C] mt-0.5">
+                  {latestInBody.muscleMassKg} kg
+                </p>
+                {prevInBody && (
+                  <p className="font-mono-tabular text-[11px] text-[#15803D]">
+                    {latestInBody.muscleMassKg - prevInBody.muscleMassKg > 0 ? '+' : ''}
+                    {(latestInBody.muscleMassKg - prevInBody.muscleMassKg).toFixed(1)} kg
+                  </p>
+                )}
+              </div>
+              <div className="p-3.5 rounded-[12px] bg-[#F8F7F4] border border-[#E5E3DD]">
+                <p className="text-[#565B64]">BMI</p>
+                <p className="font-mono-tabular text-xl font-extrabold text-[#17181C] mt-0.5">
+                  {latestInBody.bmi ?? '—'}
+                </p>
+                <p className="font-mono-tabular text-[11px] text-[#565B64]">
+                  {formatDisplayDate(latestInBody.recordedAt, locale)}
+                </p>
+              </div>
+            </div>
+            <div className="p-3.5 rounded-[12px] bg-[#FFF7D6]/50 border border-[#F5B700]/30 text-xs space-y-1">
+              <p className="font-bold text-[#17181C]">
+                {locale === 'vi' ? 'Mục tiêu & Lộ trình HLV:' : 'Coach Goal & Plan:'}{' '}
+                <span className="font-medium">{latestInBody.goalVi}</span>
+              </p>
+              <p className="text-[#494D56]">{latestInBody.trainingPlanNote}</p>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi'
+              ? 'Chưa có lượt đo InBody nào. Hãy đặt lịch tư vấn cùng HLV để được đánh giá thể lực ban đầu.'
+              : 'No InBody assessment logged yet. Book a coach check-in to record your baseline.'}
+          </p>
+        )}
+      </Surface>
     </div>
   );
 };
@@ -313,11 +412,15 @@ export const MemberExplorePage: React.FC = () => {
   const locale = useLocale();
   const navigate = useNavigate();
   const { account, memberId, db } = useMemberContext();
+  const pushToast = useToastStore((s) => s.push);
   const [discFilter, setDiscFilter] = useState('ALL');
   const [dayFilter, setDayFilter] = useState('ALL');
+  const [timeSlotFilter, setTimeSlotFilter] = useState<'ALL' | 'MORNING' | 'MIDDAY' | 'EVENING'>('ALL');
+  const [levelFilter, setLevelFilter] = useState('ALL');
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(12);
 
   const nowMs = parseMs(db.demoClockIso);
   const upcomingGroupSessions = useMemo(
@@ -337,15 +440,21 @@ export const MemberExplorePage: React.FC = () => {
       const key = getVnDateKey(s.startTime);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     });
+    const weekdaysVi = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    const weekdaysEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     return Array.from(counts.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .slice(0, 7)
-      .map(([dateKey, count]) => ({
-        dateKey,
-        count,
-        label: dateKey.slice(5).split('-').reverse().join('/'),
-      }));
-  }, [upcomingGroupSessions]);
+      .slice(0, 14)
+      .map(([dateKey, count]) => {
+        const d = new Date(`${dateKey}T12:00:00+07:00`);
+        const wd = locale === 'vi' ? weekdaysVi[d.getDay()] : weekdaysEn[d.getDay()];
+        return {
+          dateKey,
+          count,
+          label: `${wd} ${dateKey.slice(5).split('-').reverse().join('/')}`,
+        };
+      });
+  }, [upcomingGroupSessions, locale]);
 
   const sessions = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -353,6 +462,21 @@ export const MemberExplorePage: React.FC = () => {
       .filter((s) => {
         if (dayFilter !== 'ALL' && getVnDateKey(s.startTime) !== dayFilter) return false;
         if (discFilter !== 'ALL' && s.disciplineId !== discFilter) return false;
+        if (timeSlotFilter !== 'ALL') {
+          const hm = formatDisplayTime(s.startTime);
+          const hour = Number(hm.slice(0, 2));
+          if (timeSlotFilter === 'MORNING' && hour >= 11) return false;
+          if (timeSlotFilter === 'MIDDAY' && (hour < 11 || hour >= 16)) return false;
+          if (timeSlotFilter === 'EVENING' && hour < 16) return false;
+        }
+        if (levelFilter !== 'ALL') {
+          const srv = db.services.find((sv) => sv.id === s.serviceId);
+          if (srv?.difficulty !== levelFilter) return false;
+        }
+        if (onlyAvailable) {
+          const cap = computeEffectiveSessionCapacity(db, s);
+          if (cap.remainingSpots <= 0) return false;
+        }
         if (!q) return true;
         const trainer = db.trainers.find((t) => t.id === s.trainerId);
         return (
@@ -362,11 +486,57 @@ export const MemberExplorePage: React.FC = () => {
         );
       })
       .sort((a, b) => parseMs(a.startTime) - parseMs(b.startTime));
-  }, [upcomingGroupSessions, db.trainers, dayFilter, discFilter, search]);
+  }, [upcomingGroupSessions, db, dayFilter, discFilter, timeSlotFilter, levelFilter, onlyAvailable, search]);
 
   const totalPages = Math.max(1, Math.ceil(sessions.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paged = sessions.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const handleQuickBook = (sessionId: string) => {
+    try {
+      const bk = serviceGateway.createBooking(account, {
+        memberId,
+        sessionId,
+      });
+      soundEngine.play('booking.confirmed');
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? 'Đặt chỗ thành công!' : 'Class booked!',
+        detail: bk.allocatedEquipmentId ? formatEquipmentLabel(db, bk.allocatedEquipmentId, locale) : undefined,
+      });
+    } catch (err) {
+      soundEngine.play('action.error');
+      pushToast({
+        kind: 'error',
+        title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+      });
+    }
+  };
+
+  const handleQuickWaitlist = (sessionId: string) => {
+    try {
+      const wl = serviceGateway.joinWaitlist(account, memberId, sessionId);
+      soundEngine.play('action.success');
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? `Đã vào danh sách chờ (#${wl.position})` : `Joined waitlist (#${wl.position})`,
+      });
+    } catch (err) {
+      soundEngine.play('action.error');
+      pushToast({
+        kind: 'error',
+        title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+      });
+    }
+  };
+
+  const activeFilters =
+    (search.trim() ? 1 : 0) +
+    (discFilter !== 'ALL' ? 1 : 0) +
+    (dayFilter !== 'ALL' ? 1 : 0) +
+    (timeSlotFilter !== 'ALL' ? 1 : 0) +
+    (levelFilter !== 'ALL' ? 1 : 0) +
+    (onlyAvailable ? 1 : 0);
 
   return (
     <div className="space-y-6">
@@ -375,12 +545,12 @@ export const MemberExplorePage: React.FC = () => {
         title={locale === 'vi' ? 'Khám phá & Đặt lịch lớp nhóm' : 'Explore & Book Group Classes'}
         subtitle={
           locale === 'vi'
-            ? 'Kiểm tra quyền lợi gói tập và số chỗ thực tế của từng phòng trước khi giữ chỗ.'
-            : 'Live membership eligibility and studio capacity validated before reserving.'
+            ? `${upcomingGroupSessions.length} buổi tập mở đăng ký trong hơn 5 tuần tới — đặt chỗ 1 chạm trực tiếp.`
+            : `${upcomingGroupSessions.length} published upcoming classes across 5+ weeks — 1-click booking.`
         }
       />
 
-      {/* Scrollable Day-Strip Quick Filter */}
+      {/* Scrollable 14-Day Strip Quick Filter */}
       {dayChips.length > 0 && (
         <div
           data-explore-day-strip="true"
@@ -433,11 +603,14 @@ export const MemberExplorePage: React.FC = () => {
       )}
 
       <FilterBar
-        activeFilterCount={(search.trim() ? 1 : 0) + (discFilter !== 'ALL' ? 1 : 0) + (dayFilter !== 'ALL' ? 1 : 0)}
+        activeFilterCount={activeFilters}
         onResetFilters={() => {
           setSearch('');
           setDiscFilter('ALL');
           setDayFilter('ALL');
+          setTimeSlotFilter('ALL');
+          setLevelFilter('ALL');
+          setOnlyAvailable(false);
           setPage(1);
         }}
         resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
@@ -450,7 +623,7 @@ export const MemberExplorePage: React.FC = () => {
             setPage(1);
           }}
           placeholder={locale === 'vi' ? 'Tìm lớp hoặc HLV...' : 'Search class or coach...'}
-          className="flex-1 min-w-[220px]"
+          className="flex-1 min-w-[200px]"
         />
         <SelectField
           ariaLabel={locale === 'vi' ? 'Lọc theo bộ môn' : 'Filter by discipline'}
@@ -459,7 +632,7 @@ export const MemberExplorePage: React.FC = () => {
             setDiscFilter(val);
             setPage(1);
           }}
-          className="w-full sm:w-56"
+          className="w-full sm:w-48"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Tất cả bộ môn' : 'All disciplines' },
             ...db.disciplines
@@ -470,12 +643,57 @@ export const MemberExplorePage: React.FC = () => {
               })),
           ]}
         />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc khung giờ' : 'Filter time of day'}
+          value={timeSlotFilter}
+          onChange={(val) => {
+            setTimeSlotFilter(val as 'ALL' | 'MORNING' | 'MIDDAY' | 'EVENING');
+            setPage(1);
+          }}
+          className="w-full sm:w-40"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Mọi khung giờ' : 'All times' },
+            { value: 'MORNING', label: locale === 'vi' ? 'Buổi sáng (<11h)' : 'Morning (<11:00)' },
+            { value: 'MIDDAY', label: locale === 'vi' ? 'Buổi trưa (11–16h)' : 'Midday (11–16)' },
+            { value: 'EVENING', label: locale === 'vi' ? 'Chiều tối (≥16h)' : 'Evening (≥16:00)' },
+          ]}
+        />
+        <SelectField
+          ariaLabel={locale === 'vi' ? 'Lọc trình độ' : 'Filter level'}
+          value={levelFilter}
+          onChange={(val) => {
+            setLevelFilter(val);
+            setPage(1);
+          }}
+          className="w-full sm:w-40"
+          options={[
+            { value: 'ALL', label: locale === 'vi' ? 'Mọi cấp độ' : 'All levels' },
+            { value: 'BEGINNER', label: locale === 'vi' ? 'Cơ bản' : 'Beginner' },
+            { value: 'INTERMEDIATE', label: locale === 'vi' ? 'Trung cấp' : 'Intermediate' },
+            { value: 'ALL_LEVELS', label: locale === 'vi' ? 'Mọi trình độ' : 'All levels fit' },
+          ]}
+        />
+        <button
+          type="button"
+          aria-pressed={onlyAvailable}
+          onClick={() => {
+            setOnlyAvailable((v) => !v);
+            setPage(1);
+          }}
+          className={`h-10 px-3.5 rounded-[10px] border text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+            onlyAvailable
+              ? 'bg-[#17181C] text-[#FFD43B] border-[#17181C]'
+              : 'bg-white text-[#494D56] border-[#D8DBE2] hover:bg-[#F7F8FA]'
+          }`}
+        >
+          {locale === 'vi' ? 'Chỉ lớp còn chỗ' : 'Open spots only'}
+        </button>
       </FilterBar>
 
       {paged.length === 0 ? (
         <EmptyState
           title={locale === 'vi' ? 'Không tìm thấy buổi tập phù hợp' : 'No matching classes'}
-          description={locale === 'vi' ? 'Thử thay đổi bộ môn hoặc từ khóa tìm kiếm.' : 'Try adjusting discipline or search query.'}
+          description={locale === 'vi' ? 'Thử thay đổi bộ môn, khung giờ hoặc ngày tập.' : 'Try adjusting discipline, time, or day filter.'}
         />
       ) : (
         <Surface className="p-4 space-y-2">
@@ -483,30 +701,45 @@ export const MemberExplorePage: React.FC = () => {
             {paged.map((ses) => {
               const trainer = db.trainers.find((t) => t.id === ses.trainerId);
               const area = db.areas.find((a) => a.id === ses.areaId);
+              const srv = db.services.find((sv) => sv.id === ses.serviceId);
               const cap = computeEffectiveSessionCapacity(db, ses);
               const evalRes = serviceGateway.checkBookingEligibility(account, memberId, ses.id);
+              const alreadyBooked = db.bookings.some(
+                (b) => b.memberId === memberId && b.sessionId === ses.id && b.status === 'CONFIRMED',
+              );
+              const diffLabel =
+                srv?.difficulty === 'BEGINNER'
+                  ? locale === 'vi' ? 'Cơ bản' : 'Beginner'
+                  : srv?.difficulty === 'INTERMEDIATE'
+                    ? locale === 'vi' ? 'Trung cấp' : 'Intermediate'
+                    : locale === 'vi' ? 'Mọi trình độ' : 'All levels';
 
               return (
                 <div key={ses.id} className="py-4 first:pt-1 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                      {formatDisplayDate(ses.startTime, locale)} · {formatDisplayTime(ses.startTime)}–
-                      {formatDisplayTime(ses.endTime)} · {locale === 'vi' ? area?.nameVi : area?.nameEn}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                        {formatDisplayDate(ses.startTime, locale)} · {formatDisplayTime(ses.startTime)}–
+                        {formatDisplayTime(ses.endTime)} · {locale === 'vi' ? area?.nameVi : area?.nameEn}
+                      </p>
+                      <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded bg-[#F0F1F3] text-[#494D56]">
+                        {diffLabel}
+                      </span>
+                    </div>
                     <p className="text-base font-bold text-[#17181C]">
                       {locale === 'vi' ? ses.titleVi : ses.titleEn}
                     </p>
                     <p className="text-xs text-[#686D76]">
                       {locale === 'vi' ? 'HLV:' : 'Coach:'} {trainer?.fullName}
                     </p>
-                    {!evalRes.eligible && evalRes.reasons[0] && (
+                    {!alreadyBooked && !evalRes.eligible && evalRes.reasons[0] && (
                       <p className="text-xs text-[#B42318]">
                         {locale === 'vi' ? evalRes.reasons[0].messageVi : evalRes.reasons[0].messageEn}
                       </p>
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between md:justify-end gap-4 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between md:justify-end gap-3 shrink-0">
                     <div className="text-right">
                       <p className="font-mono-tabular text-sm font-bold text-[#17181C]">
                         {cap.confirmedBookings}/{cap.effectiveCapacity}
@@ -521,18 +754,26 @@ export const MemberExplorePage: React.FC = () => {
                             : 'Full'}
                       </p>
                     </div>
+                    {alreadyBooked ? (
+                      <Button size="sm" variant="outline" onClick={() => navigate('/member/bookings')}>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D]" />
+                        <span>{locale === 'vi' ? 'Đã đặt chỗ' : 'Booked'}</span>
+                      </Button>
+                    ) : evalRes.eligible ? (
+                      <Button size="sm" variant="solar" onClick={() => handleQuickBook(ses.id)}>
+                        {locale === 'vi' ? 'Đặt chỗ ngay' : 'Book now'}
+                      </Button>
+                    ) : evalRes.canJoinWaitlist ? (
+                      <Button size="sm" variant="carbon" onClick={() => handleQuickWaitlist(ses.id)}>
+                        {locale === 'vi' ? 'Vào hàng chờ' : 'Waitlist'}
+                      </Button>
+                    ) : null}
                     <Button
                       size="sm"
-                      variant={evalRes.eligible ? 'solar' : 'outline'}
+                      variant="outline"
                       onClick={() => navigate(`/member/classes/${ses.id}`)}
                     >
-                      {evalRes.eligible
-                        ? locale === 'vi'
-                          ? 'Xem & Đặt chỗ'
-                          : 'Review & Book'
-                        : locale === 'vi'
-                          ? 'Chi tiết'
-                          : 'Details'}
+                      {locale === 'vi' ? 'Chi tiết' : 'Details'}
                     </Button>
                   </div>
                 </div>
@@ -1778,20 +2019,76 @@ export const MemberAppointmentsPage: React.FC = () => {
 export const MemberMembershipsPage: React.FC = () => {
   const locale = useLocale();
   const navigate = useNavigate();
-  const { memberId, db } = useMemberContext();
+  const { account, member, memberId, db } = useMemberContext();
+  const pushToast = useToastStore((s) => s.push);
   const [selectedPlanId, setSelectedPlanId] = useState(db.plans[2]?.id ?? db.plans[0]?.id ?? 'plan_pilates_8');
+  const [freezeTargetId, setFreezeTargetId] = useState<string | null>(null);
+  const [freezeReason, setFreezeReason] = useState('');
+  const [freezeErr, setFreezeErr] = useState<string | null>(null);
 
   const myMemberships = db.memberships.filter((m) => m.memberId === memberId);
   const selectedPlan = db.plans.find((p) => p.id === selectedPlanId) ?? db.plans[0];
   const selectedPv = selectedPlan
     ? selectedPlan.versions.find((v) => v.id === selectedPlan.currentVersionId) ?? selectedPlan.versions[0]
     : undefined;
+  const dossier = (db.memberDossiers ?? []).find((d) => d.memberId === memberId);
+
+  const handleConfirmFreeze = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!freezeTargetId) return;
+    setFreezeErr(null);
+    try {
+      const res = serviceGateway.memberSelfFreezeMembership(account, freezeTargetId, freezeReason);
+      soundEngine.play('ui.toggle');
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? 'Đã bảo lưu gói hội viên' : 'Membership frozen',
+        detail:
+          res.affectedBookingIds.length > 0
+            ? locale === 'vi'
+              ? `Hoàn lượt cho ${res.affectedBookingIds.length} lịch đã hủy`
+              : `Credits restored for ${res.affectedBookingIds.length} bookings`
+            : undefined,
+      });
+      setFreezeTargetId(null);
+      setFreezeReason('');
+    } catch (err) {
+      soundEngine.play('action.error');
+      setFreezeErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+    }
+  };
+
+  const handleResume = (membershipId: string) => {
+    try {
+      serviceGateway.memberSelfResumeMembership(account, membershipId);
+      soundEngine.play('action.success');
+      pushToast({
+        kind: 'success',
+        title: locale === 'vi' ? 'Đã mở lại gói hội viên thành công' : 'Membership resumed',
+      });
+    } catch (err) {
+      soundEngine.play('action.error');
+      pushToast({
+        kind: 'error',
+        title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+      });
+    }
+  };
 
   return (
     <div className="space-y-6">
-      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-        {locale === 'vi' ? 'Gói hội viên & Mua mới' : 'My Memberships & Purchase'}
-      </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
+          {locale === 'vi' ? 'Gói hội viên, Thẻ & Mua mới' : 'My Memberships, Card & Enrollment'}
+        </h1>
+        <Button size="sm" variant="outline" onClick={() => navigate('/member/collection')}>
+          <Award className="w-3.5 h-3.5 text-[#9A6700]" />
+          <span>{locale === 'vi' ? 'Mở Card Studio 3D' : 'Open 3D Card Studio'}</span>
+        </Button>
+      </div>
+
+      {/* Member Self-Service Card Control Center */}
+      <MemberCardControlPanel />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 space-y-4">
@@ -1800,9 +2097,14 @@ export const MemberMembershipsPage: React.FC = () => {
           ) : (
             myMemberships.map((ms) => {
               const buckets = db.creditBuckets.filter((b) => b.membershipId === ms.id);
+              const canFreeze =
+                ms.status === 'ACTIVE' &&
+                ms.policySnapshot.allowFreeze &&
+                db.governanceConfig?.featureFlags?.memberSelfFreeze !== false;
+              const canResume = ms.status === 'FROZEN';
               return (
                 <Surface key={ms.id} className="p-5 space-y-3">
-                  <div className="flex items-start justify-between gap-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
                         <StatusBadge status={ms.status} locale={locale} />
@@ -1817,9 +2119,56 @@ export const MemberMembershipsPage: React.FC = () => {
                         {formatDisplayDate(ms.startsAt, locale)} → {formatDisplayDate(ms.endsAt, locale)}
                       </p>
                     </div>
-                    <Button size="sm" variant="outline" onClick={() => navigate(`/member/memberships/${ms.id}`)}>
-                      {locale === 'vi' ? 'Sổ cái lượt' : 'Ledger'}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {canFreeze && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setFreezeErr(null);
+                            setFreezeReason('');
+                            setFreezeTargetId(ms.id);
+                          }}
+                        >
+                          <Snowflake className="w-3.5 h-3.5" />
+                          <span>{locale === 'vi' ? 'Bảo lưu' : 'Freeze'}</span>
+                        </Button>
+                      )}
+                      {canResume && (
+                        <Button size="sm" variant="solar" onClick={() => handleResume(ms.id)}>
+                          {locale === 'vi' ? 'Mở lại gói' : 'Resume'}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          openPrintableHtmlDocument(
+                            `Hop-dong-${member.memberCode}`,
+                            buildMemberContractHtml({
+                              contractCode: dossier?.contractCode ?? `HD-${ms.id.toUpperCase()}`,
+                              memberName: member.fullName,
+                              memberCode: member.memberCode,
+                              phone: member.phone,
+                              email: member.email,
+                              address: member.address,
+                              idCardLast4: dossier?.idCardLast4,
+                              planName: ms.planNameSnapshotVi,
+                              period: `${formatDisplayDate(ms.startsAt, locale)} → ${formatDisplayDate(ms.endsAt, locale)}`,
+                              pricePaidVnd: ms.pricePaidSnapshotVnd,
+                              parqCompleted: dossier?.parqCompleted ?? false,
+                              medicalNotes: dossier?.medicalNotes,
+                            }),
+                          )
+                        }
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>{locale === 'vi' ? 'In HĐ' : 'Print'}</span>
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => navigate(`/member/memberships/${ms.id}`)}>
+                        {locale === 'vi' ? 'Sổ cái lượt' : 'Ledger'}
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#E9EAEE]">
@@ -1916,6 +2265,37 @@ export const MemberMembershipsPage: React.FC = () => {
           </p>
         </Surface>
       </div>
+
+      {/* Self-Freeze Dialog */}
+      <Dialog
+        open={Boolean(freezeTargetId)}
+        onClose={() => setFreezeTargetId(null)}
+        title={locale === 'vi' ? 'Xác nhận bảo lưu gói hội viên' : 'Confirm Membership Freeze'}
+        subtitle={
+          locale === 'vi'
+            ? 'Các lịch đặt sắp tới thuộc gói này sẽ được hủy tự động và hoàn trả lượt tập.'
+            : 'Upcoming bookings under this contract will cancel automatically and restore credits.'
+        }
+      >
+        <form onSubmit={handleConfirmFreeze} className="space-y-4 text-xs">
+          {freezeErr && <ErrorState message={freezeErr} />}
+          <Input
+            label={locale === 'vi' ? 'Lý do bảo lưu (bắt buộc)' : 'Freeze reason (required)'}
+            value={freezeReason}
+            onChange={(e) => setFreezeReason(e.target.value)}
+            placeholder="Ví dụ: Đi công tác 2 tuần, chấn thương nhẹ..."
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setFreezeTargetId(null)}>
+              {locale === 'vi' ? 'Đóng' : 'Cancel'}
+            </Button>
+            <Button type="submit" variant="carbon">
+              {locale === 'vi' ? 'Xác nhận bảo lưu' : 'Confirm Freeze'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 };
@@ -2468,76 +2848,16 @@ export const MemberNotificationsPage: React.FC = () => {
 
 export const MemberProfilePage: React.FC = () => {
   const locale = useLocale();
-  const { account, member } = useMemberContext();
-  const pushToast = useToastStore((s) => s.push);
-
-  const [phone, setPhone] = useState(member.phone);
-  const [address, setAddress] = useState(member.address);
-  const [emergencyContact, setEmergencyContact] = useState(member.emergencyContact);
-
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      serviceGateway.updateMemberProfile(account, member.id, {
-        phone,
-        address,
-        emergencyContact,
-      });
-      pushToast({
-        kind: 'success',
-        title: locale === 'vi' ? 'Đã cập nhật hồ sơ hội viên' : 'Profile updated',
-      });
-    } catch (err) {
-      soundEngine.play('action.error');
-      pushToast({
-        kind: 'error',
-        title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
-      });
-    }
-  };
-
   return (
-    <div className="max-w-4xl space-y-6">
-      <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-        {locale === 'vi' ? 'Hồ sơ cá nhân' : 'Member Profile'}
-      </h1>
-      <Surface className="p-6 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-[#E9EAEE]">
-          <div>
-            <p className="text-base font-bold text-[#17181C]">{member.fullName}</p>
-            <p className="font-mono-tabular text-xs text-[#686D76]">
-              {member.memberCode} · {member.email}
-            </p>
-          </div>
-          <StatusBadge status={member.status} locale={locale} />
+    <AccountSecurityPage
+      extraFooter={
+        <div className="pt-1">
+          <Link to="/member/settings" className="text-xs font-semibold text-[#17181C] underline">
+            {locale === 'vi' ? 'Cài đặt ngôn ngữ & âm thanh' : 'Language & Sound Preferences'} →
+          </Link>
         </div>
-        <form onSubmit={handleSave} className="space-y-4">
-          <Input
-            label={locale === 'vi' ? 'Số điện thoại' : 'Phone'}
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-          />
-          <Input
-            label={locale === 'vi' ? 'Địa chỉ' : 'Address'}
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-          />
-          <Input
-            label={locale === 'vi' ? 'Liên hệ khẩn cấp' : 'Emergency Contact'}
-            value={emergencyContact}
-            onChange={(e) => setEmergencyContact(e.target.value)}
-          />
-          <Button type="submit" variant="solar">
-            {locale === 'vi' ? 'Lưu thay đổi' : 'Save profile'}
-          </Button>
-        </form>
-      </Surface>
-      <div className="pt-2">
-        <Link to="/member/settings" className="text-xs font-semibold text-[#17181C] underline">
-          {locale === 'vi' ? 'Cài đặt ngôn ngữ & âm thanh' : 'Language & Sound Preferences'} →
-        </Link>
-      </div>
-    </div>
+      }
+    />
   );
 };
 

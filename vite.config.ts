@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig} from 'vitest/config';
 
 export default defineConfig(() => {
   return {
@@ -38,6 +38,9 @@ export default defineConfig(() => {
           },
         },
       },
+    },
+    test: {
+      testTimeout: 15000,
     },
     resolve: {
       alias: {

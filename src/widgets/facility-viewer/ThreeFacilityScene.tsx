@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Crosshair, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Crosshair, Moon, RotateCcw, SlidersHorizontal, Sun } from 'lucide-react';
 import { computeSpatialAreaMetrics, SpatialOverlayMode } from '../../domains/reporting/spatialAnalytics';
 import { EquipmentItem, Locale, TrainingArea } from '../../domains/shared/types';
 import { useKinetiqStore } from '../../shared/api/clientStore';
@@ -71,6 +71,15 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   });
   const [dockOpen, setDockOpen] = useState(true);
   const [gltfActive, setGltfActive] = useState(false);
+  const [lightingMode, setLightingMode] = useState<'daylight' | 'evening'>('daylight');
+  const sceneLightingRef = useRef<{
+    scene: THREE.Scene;
+    renderer: THREE.WebGLRenderer;
+    hemi: THREE.HemisphereLight;
+    sun: THREE.DirectionalLight;
+    rimFill: THREE.DirectionalLight;
+    interiorLights: THREE.PointLight[];
+  } | null>(null);
   const [manualPresetState, setManualPresetState] = useState<{
     preset: CameraPresetKey | null;
     flyNonce: number;
@@ -182,12 +191,12 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     controls.maxPolarAngle = Math.PI / 2.12;
     controls.minPolarAngle = 0.14;
     controls.minDistance = 4.6;
-    controls.maxDistance = 48;
+    controls.maxDistance = 60;
     controls.target.set(...overview.target);
     const clampControlsTarget = () => {
-      controls.target.x = Math.max(-15, Math.min(13, controls.target.x));
-      controls.target.y = Math.max(0.0, Math.min(3.5, controls.target.y));
-      controls.target.z = Math.max(-14, Math.min(14, controls.target.z));
+      controls.target.x = Math.max(-18, Math.min(20, controls.target.x));
+      controls.target.y = Math.max(0.0, Math.min(3.8, controls.target.y));
+      controls.target.z = Math.max(-16, Math.min(14, controls.target.z));
     };
     controls.addEventListener('change', clampControlsTarget);
     controls.update();
@@ -213,21 +222,55 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     rimFill.position.set(-18, 12, -16);
     scene.add(rimFill);
 
-    const receptionWarmLight = new THREE.PointLight('#FFE4B0', 2.4, 12);
+    const receptionWarmLight = new THREE.PointLight('#FFE4B0', 2.4, 14);
     receptionWarmLight.position.set(-7.4, 2.3, -10.1);
     scene.add(receptionWarmLight);
 
-    const pilatesWarmLight = new THREE.PointLight('#FFE8C4', 2.2, 12);
+    const barWarmLight = new THREE.PointLight('#FFDFA2', 2.3, 13);
+    barWarmLight.position.set(5.4, 2.4, -12.0);
+    scene.add(barWarmLight);
+
+    const pilatesWarmLight = new THREE.PointLight('#FFE8C4', 2.2, 13);
     pilatesWarmLight.position.set(5.4, 2.6, 3.0);
     scene.add(pilatesWarmLight);
 
-    const yogaWarmLight = new THREE.PointLight('#FFF0D4', 1.6, 10);
+    const yogaWarmLight = new THREE.PointLight('#FFF0D4', 1.6, 12);
     yogaWarmLight.position.set(4.0, 2.5, -5.5);
     scene.add(yogaWarmLight);
 
-    const danceWarmLight = new THREE.PointLight('#FFE6BE', 1.7, 11);
+    const danceWarmLight = new THREE.PointLight('#FFE6BE', 1.8, 12);
     danceWarmLight.position.set(-8.5, 2.6, 5.0);
     scene.add(danceWarmLight);
+
+    const lockerWomenLight = new THREE.PointLight('#FFE6BC', 2.1, 13);
+    lockerWomenLight.position.set(13.2, 2.4, -7.9);
+    scene.add(lockerWomenLight);
+
+    const lockerMenLight = new THREE.PointLight('#FFE6BC', 2.0, 13);
+    lockerMenLight.position.set(13.2, 2.4, -1.3);
+    scene.add(lockerMenLight);
+
+    const saunaAmberLight = new THREE.PointLight('#FFB866', 2.8, 14);
+    saunaAmberLight.position.set(14.0, 2.3, 4.8);
+    scene.add(saunaAmberLight);
+
+    sceneLightingRef.current = {
+      scene,
+      renderer,
+      hemi,
+      sun,
+      rimFill,
+      interiorLights: [
+        receptionWarmLight,
+        barWarmLight,
+        pilatesWarmLight,
+        yogaWarmLight,
+        danceWarmLight,
+        lockerWomenLight,
+        lockerMenLight,
+        saunaAmberLight,
+      ],
+    };
 
     const built = buildArchitecturalFacility(
       scene,
@@ -485,6 +528,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       camCtrl.dispose();
       camControllerRef.current = null;
       resourcesRef.current = null;
+      sceneLightingRef.current = null;
       controls.dispose();
       built.dispose();
       envTarget.dispose();
@@ -492,6 +536,43 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       renderer.dispose();
     };
   }, [structuralKey, webglFailed]);
+
+  // Smooth architectural Daylight / Evening lighting toggle without WebGL context teardown
+  useEffect(() => {
+    const rig = sceneLightingRef.current;
+    if (!rig) return;
+    if (lightingMode === 'evening') {
+      rig.scene.background = new THREE.Color('#141824');
+      rig.hemi.color.set('#5C73A6');
+      rig.hemi.groundColor.set('#222026');
+      rig.hemi.intensity = 0.42;
+      rig.sun.color.set('#96B4F0');
+      rig.sun.intensity = 0.48;
+      rig.rimFill.color.set('#4D6699');
+      rig.rimFill.intensity = 0.36;
+      rig.renderer.toneMappingExposure = 1.08;
+      rig.interiorLights.forEach((pt, idx) => {
+        pt.intensity = idx === 7 ? 7.6 : 5.4;
+        pt.distance = 17;
+      });
+    } else {
+      rig.scene.background = new THREE.Color('#E6E3DC');
+      rig.hemi.color.set('#FFFDF8');
+      rig.hemi.groundColor.set('#8D95A6');
+      rig.hemi.intensity = 0.62;
+      rig.sun.color.set('#FFF5DE');
+      rig.sun.intensity = 1.38;
+      rig.rimFill.color.set('#CBDDF7');
+      rig.rimFill.intensity = 0.44;
+      rig.renderer.toneMappingExposure = 0.96;
+      const daylightIntensities = [2.4, 2.3, 2.2, 1.6, 1.8, 2.1, 2.0, 2.8];
+      rig.interiorLights.forEach((pt, idx) => {
+        pt.intensity = daylightIntensities[idx] ?? 2.0;
+        pt.distance = 13;
+      });
+    }
+    requestRenderRef.current();
+  }, [lightingMode, structuralKey, webglFailed]);
 
   // Incremental domain state -> GLSL uniforms & equipment indicator updates (zero scene teardown)
   useEffect(() => {
@@ -632,17 +713,22 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     'ISOMETRIC',
     'TOP_DOWN',
     'RECEPTION',
+    'LOUNGE_BAR',
     'GYM',
     'YOGA',
     'PILATES',
     'DANCE',
     'PT',
+    'WELLNESS_SPA',
   ];
 
   return (
     <div
       data-spatial-mode="3d"
-      className="relative h-[560px] rounded-[16px] overflow-hidden border border-[#25272C] bg-[#EAECEF]"
+      data-lighting-mode={lightingMode}
+      className={`relative h-[560px] rounded-[16px] overflow-hidden border border-[#25272C] ${
+        lightingMode === 'evening' ? 'bg-[#141824]' : 'bg-[#EAECEF]'
+      }`}
     >
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
@@ -650,14 +736,44 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       <div className="hidden sm:block absolute top-3.5 left-3.5 bg-[#17181C]/90 backdrop-blur-sm text-white px-3.5 py-2 rounded-[10px] border border-[#25272C] pointer-events-none">
         <p className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#FFD43B]">
           {gltfActive
-            ? `KINETIQ STUDIO 3D · ${db.areas.reduce((sum, a) => sum + a.areaSqm, 0)} M² ARCHITECTURAL VIEW`
-            : `KINETIQ STUDIO 3D · ${db.areas.reduce((sum, a) => sum + a.areaSqm, 0)} M²`}
+            ? 'KINETIQ STUDIO 3D · 1,180 M² FLAGSHIP'
+            : 'KINETIQ STUDIO 3D · 1,180 M² FLAGSHIP'}
         </p>
         <p className="text-xs text-[#E4E6EB] mt-0.5">
           {locale === 'vi'
-            ? 'Kéo xoay · Cuộn thu phóng · Nhấn khu vực hoặc máy để chọn'
-            : 'Drag to orbit · Scroll to zoom · Click zone or station'}
+            ? 'Kéo xoay · Cuộn thu phóng · Gồm Lounge Bar, Locker & Sauna'
+            : 'Drag to orbit · Scroll to zoom · Lounge Bar, Lockers & Sauna'}
         </p>
+      </div>
+
+      {/* Daylight / Evening Architectural Lighting Mood Toggle */}
+      <div className="absolute top-3.5 right-3.5 inline-flex items-center gap-1 rounded-[10px] border border-[#25272C] bg-[#17181C]/92 backdrop-blur-sm p-1 text-white shadow-md">
+        <button
+          type="button"
+          aria-pressed={lightingMode === 'daylight'}
+          onClick={() => setLightingMode('daylight')}
+          className={`h-7 px-2.5 rounded-[7px] text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            lightingMode === 'daylight'
+              ? 'bg-[#FFD43B] text-[#17181C]'
+              : 'text-[#E4E6EB] hover:bg-[#25272C]'
+          }`}
+        >
+          <Sun className="w-3.5 h-3.5" />
+          <span>{locale === 'vi' ? 'Ban ngày' : 'Daylight'}</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={lightingMode === 'evening'}
+          onClick={() => setLightingMode('evening')}
+          className={`h-7 px-2.5 rounded-[7px] text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            lightingMode === 'evening'
+              ? 'bg-[#FFD43B] text-[#17181C]'
+              : 'text-[#E4E6EB] hover:bg-[#25272C]'
+          }`}
+        >
+          <Moon className="w-3.5 h-3.5" />
+          <span>{locale === 'vi' ? 'Buổi tối' : 'Evening'}</span>
+        </button>
       </div>
 
       {/* Dedicated 3D Camera Preset Dock (Zero Duplicates with Top Toolbar) */}

@@ -616,12 +616,13 @@ describe('KINETIQ Phase 7 — Membership Identity, Prestige 3D Cards & Architect
           parseMs(s.startTime) > parseMs(gw.getState().demoClockIso),
       )!;
 
-    // 14 days ahead (> CORE 7d & > PRO 10d, <= APEX 21d)
+    // 14 days ahead (> CORE 7d & > PRO 10d, <= APEX 21d) at open studio afternoon slots (13:00 / 14:30)
+    const farDay = addDaysIso(gw.getState().demoClockIso, 14).slice(0, 10);
     const farSession = gw.createSession(mgr, {
       serviceId: yogaBaseSes.serviceId,
       areaId: yogaBaseSes.areaId,
       trainerId: yogaBaseSes.trainerId,
-      startTime: addDaysIso(yogaBaseSes.startTime, 14),
+      startTime: `${farDay}T20:00:00+07:00`,
       configuredCapacity: 1,
       publishImmediately: true,
       titleVi: 'Yoga Đặc quyền Mở sớm 14 Ngày',
@@ -632,7 +633,7 @@ describe('KINETIQ Phase 7 — Membership Identity, Prestige 3D Cards & Architect
       serviceId: danceBaseSes.serviceId,
       areaId: danceBaseSes.areaId,
       trainerId: danceBaseSes.trainerId,
-      startTime: addDaysIso(danceBaseSes.startTime, 14),
+      startTime: `${farDay}T15:00:00+07:00`,
       configuredCapacity: 1,
       publishImmediately: true,
       titleVi: 'Shuffle Dance Mở sớm 14 Ngày',

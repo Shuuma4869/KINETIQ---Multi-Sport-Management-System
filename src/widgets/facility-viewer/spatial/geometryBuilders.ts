@@ -388,6 +388,22 @@ export function buildArchitecturalFacility(
     }),
   );
 
+  canonical.architecturalRooms.forEach((rm) => {
+    const rmat =
+      rm.floorMaterial === 'CEDAR_SAUNA'
+        ? mb.darkWalnut
+        : rm.floorMaterial === 'LOUNGE_OAK'
+          ? mb.europeanOak
+          : mb.stoneReception;
+    const roomPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(rm.width, 0.08, rm.depth)),
+      rmat,
+    );
+    roomPad.position.set(rm.centerX, 0.04, rm.centerZ);
+    roomPad.receiveShadow = true;
+    fallbackStaticGroup.add(roomPad);
+  });
+
   canonical.zones.forEach((zone) => {
     const domainArea = areaById.get(zone.areaId);
     if (!domainArea) return;

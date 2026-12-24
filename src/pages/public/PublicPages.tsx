@@ -57,8 +57,8 @@ export const AboutPage: React.FC = () => {
         }
         subtitle={
           locale === 'vi'
-            ? 'KINETIQ hợp nhất Gym sức mạnh, Yoga, Pilates Reformer, Shuffle Dance và Huấn luyện cá nhân trong không gian ~850 m² với lịch trình đồng bộ trực tiếp.'
-            : 'KINETIQ unites Strength Gym, Yoga, Pilates Reformer, Shuffle Dance, and Personal Training inside an ~850 m² facility synchronized in real time.'
+            ? 'KINETIQ hợp nhất Gym sức mạnh, Yoga, Pilates Reformer, Shuffle Dance, PT, Lounge Protein Bar & khu Locker / Sauna trong không gian ~1.180 m².'
+            : 'KINETIQ unites Strength Gym, Yoga, Pilates Reformer, Shuffle Dance, PT, Lounge Protein Bar & Locker / Sauna inside an ~1,180 m² flagship facility.'
         }
         cta={
           <Button variant="solar" onClick={() => navigate('/trial')}>
@@ -1129,7 +1129,7 @@ export const PublicFacilityPage: React.FC = () => {
   return (
     <div className="bg-[#F7F8FA]">
       <MinimalPageHeader
-        kicker={locale === 'vi' ? 'KHÔNG GIAN TẬP LUYỆN 850 M²' : '850 SQM ATHLETIC SPACE'}
+        kicker={locale === 'vi' ? 'KHÔNG GIAN FLAGSHIP 1.180 M² · GỒM LOUNGE BAR, LOCKER & SAUNA' : '1,180 SQM FLAGSHIP · LOUNGE BAR, LOCKERS & SAUNA'}
         title={locale === 'vi' ? 'Khám phá 5 phân khu trực quan trước khi ghé thăm.' : 'Explore all 5 studios & zones before you visit.'}
         subtitle={
           locale === 'vi'

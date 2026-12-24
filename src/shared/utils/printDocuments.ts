@@ -1,7 +1,8 @@
 import { formatVnd } from '../../domains/shared/time';
+import { SystemGovernanceConfig } from '../../domains/shared/types';
 
 export const KINETIQ_COMPANY_INFO = {
-  legalName: 'CÔNG TY TNHH THỂ THAO KINETIQ VIỆT NAM',
+  legalName: 'CÔNG TY TNHH THỂ THAO & SỨC KHỎE KINETIQ VIỆT NAM',
   branchName: 'KINETIQ FLAGSHIP — QUẬN 1',
   address: '88 Nguyễn Đình Chiểu, Phường Đa Kao, Quận 1, TP. Hồ Chí Minh',
   taxCode: '0318945612',
@@ -45,7 +46,14 @@ function escapeHtml(raw: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export function openPrintableHtmlDocument(title: string, bodyHtml: string): void {
+export function openPrintableHtmlDocument(
+  title: string,
+  bodyHtml: string,
+  governanceConfig?: SystemGovernanceConfig,
+): void {
+  const legalName = governanceConfig?.legalEntityName || KINETIQ_COMPANY_INFO.legalName;
+  const address = governanceConfig?.legalAddressVi || KINETIQ_COMPANY_INFO.address;
+  const taxCode = governanceConfig?.taxCode || KINETIQ_COMPANY_INFO.taxCode;
   const fullHtml = `<!doctype html>
 <html lang="vi">
 <head>
@@ -84,9 +92,9 @@ export function openPrintableHtmlDocument(title: string, bodyHtml: string): void
     <div class="head">
       <div>
         <div class="brand">KINETIQ · ${escapeHtml(KINETIQ_COMPANY_INFO.branchName)}</div>
-        <div class="muted">${escapeHtml(KINETIQ_COMPANY_INFO.legalName)}</div>
-        <div class="muted">${escapeHtml(KINETIQ_COMPANY_INFO.address)}</div>
-        <div class="muted">MST: <strong>${KINETIQ_COMPANY_INFO.taxCode}</strong> · Hotline: ${KINETIQ_COMPANY_INFO.hotline}</div>
+        <div class="muted">${escapeHtml(legalName)}</div>
+        <div class="muted">${escapeHtml(address)}</div>
+        <div class="muted">MST: <strong>${escapeHtml(taxCode)}</strong> · Hotline: ${KINETIQ_COMPANY_INFO.hotline}</div>
       </div>
       <div style="text-align:right;">
         <span class="badge">CHỨNG TỪ MÔ PHỎNG HỌC THUẬT</span>
@@ -355,5 +363,76 @@ export function buildAccountingBookHtml(params: {
       <div><div class="sig-box"><strong>Người ghi sổ</strong></div><div>Kế toán viên</div></div>
       <div><div class="sig-box"><strong>Kế toán trưởng</strong></div><div>Phòng Tài chính</div></div>
       <div><div class="sig-box"><strong>Giám đốc trung tâm</strong></div><div>Ban Quản lý</div></div>
+    </div>`;
+}
+
+export function buildOperatingExpenseVoucherHtml(params: {
+  voucherNumber: string;
+  expenseDate: string;
+  vendorName: string;
+  categoryLabel: string;
+  methodLabel: string;
+  description: string;
+  amountVnd: number;
+  statusLabel: string;
+}): string {
+  return `
+    <div class="muted" style="text-align:right;">Mẫu số 02-TT (Thông tư 200/2014/TT-BTC)</div>
+    <div class="title">PHIẾU CHI VẬN HÀNH</div>
+    <div class="subtitle">Số phiếu: <strong>${escapeHtml(params.voucherNumber)}</strong> · Ngày chi: ${escapeHtml(params.expenseDate)}</div>
+    <table class="kv">
+      <tr><td>Đơn vị / Người nhận tiền</td><td>${escapeHtml(params.vendorName)}</td></tr>
+      <tr><td>Khoản mục chi phí</td><td>${escapeHtml(params.categoryLabel)}</td></tr>
+      <tr><td>Hình thức chi trả</td><td>${escapeHtml(params.methodLabel)}</td></tr>
+      <tr><td>Nội dung diễn giải</td><td>${escapeHtml(params.description)}</td></tr>
+      <tr><td>Số tiền chi</td><td style="font-size:15px; color:#B42318;">${escapeHtml(formatVnd(params.amountVnd, 'vi'))}</td></tr>
+      <tr><td>Trạng thái chứng từ</td><td>${escapeHtml(params.statusLabel)}</td></tr>
+    </table>
+    <div class="sigs">
+      <div><div class="sig-box"><strong>Người nhận tiền</strong></div><div>${escapeHtml(params.vendorName)}</div></div>
+      <div><div class="sig-box"><strong>Kế toán lập phiếu</strong></div><div>Phòng Tài chính</div></div>
+      <div><div class="sig-box"><strong>Giám đốc phê duyệt</strong></div><div>Ban Quản lý KINETIQ</div></div>
+    </div>`;
+}
+
+export function buildIncomeStatementPnlHtml(params: {
+  periodLabel: string;
+  grossCollectedVnd: number;
+  refundsVnd: number;
+  netCollectedVnd: number;
+  recognizedTk5113Vnd: number;
+  deferredTk3387Vnd: number;
+  expensesByCategory: Array<{ label: string; amountVnd: number }>;
+  totalExpensesVnd: number;
+  operatingProfitVnd: number;
+  marginPercent: number;
+}): string {
+  const expRows = params.expensesByCategory
+    .map(
+      (c) =>
+        `<tr><td>— ${escapeHtml(c.label)}</td><td class="right">${escapeHtml(formatVnd(c.amountVnd, 'vi'))}</td></tr>`,
+    )
+    .join('');
+  return `
+    <div class="muted" style="text-align:right;">Mẫu số B02-DN (Rút gọn nội bộ)</div>
+    <div class="title">BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH (P&amp;L)</div>
+    <div class="subtitle">Kỳ báo cáo: ${escapeHtml(params.periodLabel)}</div>
+    <table>
+      <thead><tr><th>Chỉ tiêu tài chính</th><th class="right">Giá trị (VND)</th></tr></thead>
+      <tbody>
+        <tr><td><strong>1. Tổng thu gộp gói hội viên &amp; dịch vụ</strong></td><td class="right">${escapeHtml(formatVnd(params.grossCollectedVnd, 'vi'))}</td></tr>
+        <tr><td>2. Các khoản giảm trừ doanh thu (Hoàn tiền)</td><td class="right" style="color:#B42318;">-${escapeHtml(formatVnd(params.refundsVnd, 'vi'))}</td></tr>
+        <tr><td><strong>3. Doanh thu thực thu thuần (Dòng tiền thu ròng)</strong></td><td class="right"><strong>${escapeHtml(formatVnd(params.netCollectedVnd, 'vi'))}</strong></td></tr>
+        <tr><td>&nbsp;&nbsp;&nbsp;• Doanh thu đã phân bổ (TK 5113)</td><td class="right">${escapeHtml(formatVnd(params.recognizedTk5113Vnd, 'vi'))}</td></tr>
+        <tr><td>&nbsp;&nbsp;&nbsp;• Doanh thu chưa thực hiện (TK 3387)</td><td class="right">${escapeHtml(formatVnd(params.deferredTk3387Vnd, 'vi'))}</td></tr>
+        <tr><td><strong>4. Tổng chi phí vận hành đã chi trả</strong></td><td class="right" style="color:#B42318;">-${escapeHtml(formatVnd(params.totalExpensesVnd, 'vi'))}</td></tr>
+        ${expRows}
+        <tr style="background:#FFF7D6;"><td><strong>5. Lợi nhuận hoạt động ròng (EBITDA nội bộ)</strong></td><td class="right"><strong>${escapeHtml(formatVnd(params.operatingProfitVnd, 'vi'))} (${params.marginPercent}%)</strong></td></tr>
+      </tbody>
+    </table>
+    <div class="sigs">
+      <div><div class="sig-box"><strong>Người lập biểu</strong></div><div>Kế toán tổng hợp</div></div>
+      <div><div class="sig-box"><strong>Kế toán trưởng</strong></div><div>Phòng Tài chính</div></div>
+      <div><div class="sig-box"><strong>Giám đốc điều hành</strong></div><div>Ban Quản lý KINETIQ</div></div>
     </div>`;
 }

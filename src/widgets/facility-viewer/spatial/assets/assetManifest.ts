@@ -123,7 +123,7 @@ export const SPATIAL_ASSET_MANIFEST: SpatialAssetManifestEntry[] = [
     glbUrl: '/assets/spatial/glb/kinetiq-architectural-shell.glb',
     license: 'Proprietary — KINETIQ Solar Velocity',
     unitScale: '1 unit = 1 meter',
-    dimensionsMeters: [26.8, 2.8, 22.8],
+    dimensionsMeters: [34.8, 2.8, 25.4],
     triangleEstimate: 1450,
     materialCount: 8,
     pbrMapsUsed: ['map', 'roughnessMap', 'bumpMap'],

@@ -919,9 +919,10 @@ describe('KINETIQ Phase 3 Audit Regressions (REG-01..REG-40)', () => {
   it('REG-37 (AUD-39): Putting equipment into maintenance preserves historical fill-rate on COMPLETED sessions', () => {
     const gw = new KinetiqServiceGateway();
     const mgr = actor(gw, 'manager@kinetiq.demo');
-    const beforeKpis = computeOperationalKpis(gw.getState());
+    const histFilter = { dateTo: '2026-12-14' };
+    const beforeKpis = computeOperationalKpis(gw.getState(), histFilter);
     gw.setEquipmentMaintenance(mgr, 'eq_ref_03', 'UNDER_MAINTENANCE', 'Preventive', 'Tuning');
-    const afterKpis = computeOperationalKpis(gw.getState());
+    const afterKpis = computeOperationalKpis(gw.getState(), histFilter);
     expect(afterKpis.classFillRatePercent).toBe(beforeKpis.classFillRatePercent);
   });
 

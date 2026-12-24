@@ -114,6 +114,14 @@ const ReceptionShiftHandoverPage = lazyNamed(loadReceptionEnterprise, 'Reception
 const loadFinanceEnterprise = () => import('../../pages/finance/FinanceEnterprisePages');
 const FinanceAccountingBooksPage = lazyNamed(loadFinanceEnterprise, 'FinanceAccountingBooksPage');
 const FinanceTaxAndDeferredPage = lazyNamed(loadFinanceEnterprise, 'FinanceTaxAndDeferredPage');
+const FinancePnlAndReceivablesPage = lazyNamed(
+  () => import('../../pages/finance/FinancePnlAndReceivablesPage'),
+  'FinancePnlAndReceivablesPage',
+);
+const AdminGovernancePage = lazyNamed(
+  () => import('../../pages/admin/AdminGovernancePage'),
+  'AdminGovernancePage',
+);
 
 const loadManagerEnterprise = () => import('../../pages/management/ManagerEnterprisePages');
 const ManagerHrAndRetentionPage = lazyNamed(loadManagerEnterprise, 'ManagerHrAndRetentionPage');
@@ -122,6 +130,7 @@ const loadTrainerEnterprise = () => import('../../pages/trainer/TrainerEnterpris
 const TrainerAssessmentsAndPayrollPage = lazyNamed(loadTrainerEnterprise, 'TrainerAssessmentsAndPayrollPage');
 
 const AdminAndDemoControlPage = lazyNamed(() => import('../../pages/admin/AdminPages'), 'AdminAndDemoControlPage');
+const AccountSecurityPage = lazyNamed(() => import('../../pages/shared/AccountSecurityPage'), 'AccountSecurityPage');
 const CenterSettingsPage = lazyNamed(() => import('../../pages/management/CenterSettingsPage'), 'CenterSettingsPage');
 const MembershipCollectionPage = lazyNamed(
   () => import('../../pages/public/MembershipCollectionPage'),
@@ -231,6 +240,7 @@ export const AppRouter: React.FC = () => {
         <Route path="documents" element={<ReceptionDocumentsAndLockersPage />} />
         <Route path="shift-handover" element={<ReceptionShiftHandoverPage />} />
         <Route path="bookings" element={<ReceptionBookingsPage />} />
+        <Route path="account" element={<AccountSecurityPage />} />
       </Route>
 
       {/* TRAINER WORKSPACE (STRICTLY TRAINER) */}
@@ -249,6 +259,7 @@ export const AppRouter: React.FC = () => {
         <Route path="appointments" element={<TrainerAppointmentsPage />} />
         <Route path="assessments" element={<TrainerAssessmentsAndPayrollPage />} />
         <Route path="profile" element={<TrainerProfileIssuePage />} />
+        <Route path="account" element={<AccountSecurityPage />} />
       </Route>
 
       {/* FINANCE WORKSPACE (STRICTLY ACCOUNTANT) */}
@@ -266,7 +277,9 @@ export const AppRouter: React.FC = () => {
         <Route path="refunds" element={<RefundManagementPage />} />
         <Route path="books" element={<FinanceAccountingBooksPage />} />
         <Route path="tax-deferred" element={<FinanceTaxAndDeferredPage />} />
+        <Route path="pnl" element={<FinancePnlAndReceivablesPage />} />
         <Route path="reports" element={<ReportsExportPage />} />
+        <Route path="account" element={<AccountSecurityPage />} />
       </Route>
 
       {/* MANAGEMENT WORKSPACE (STRICTLY MANAGER) */}
@@ -307,10 +320,12 @@ export const AppRouter: React.FC = () => {
         <Route path="refunds" element={<RefundManagementPage />} />
         <Route path="finance-books" element={<FinanceAccountingBooksPage />} />
         <Route path="tax-deferred" element={<FinanceTaxAndDeferredPage />} />
+        <Route path="finance-pnl" element={<FinancePnlAndReceivablesPage />} />
         <Route path="reports" element={<ReportsExportPage />} />
         <Route path="notifications" element={<ManagementNotificationsPage />} />
         <Route path="audit" element={<ManagementAuditPage />} />
         <Route path="settings" element={<CenterSettingsPage />} />
+        <Route path="account" element={<AccountSecurityPage />} />
       </Route>
 
       {/* SYSTEM ADMIN & DEMO RUNNER WORKSPACE (STRICTLY SYSTEM_ADMIN) */}
@@ -324,8 +339,10 @@ export const AppRouter: React.FC = () => {
       >
         <Route index element={<AdminAndDemoControlPage />} />
         <Route path="staff" element={<StaffAdminPage />} />
+        <Route path="governance" element={<AdminGovernancePage />} />
         <Route path="audit" element={<ManagementAuditPage />} />
         <Route path="settings" element={<CenterSettingsPage />} />
+        <Route path="account" element={<AccountSecurityPage />} />
       </Route>
 
       {/* 404 FALLBACK */}

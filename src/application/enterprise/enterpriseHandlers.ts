@@ -1,10 +1,16 @@
 import { assertCapability } from '../../domains/identity/rbac';
+import { ensureMembershipIdentityHydrated, syncMemberTierAndCardInDraft } from '../../domains/membership/tierDomain';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
 import { getVnDateKey } from '../../domains/shared/time';
 import {
   AccountingPeriodClosing,
+  CreditBucket,
   LockerAssignment,
   MemberDossierRecord,
+  OperatingExpenseCategory,
+  OperatingExpenseRecord,
+  PaymentMethod,
+  PaymentTransaction,
   ReceptionShiftHandover,
   ShiftSlot,
   TrainerFitnessAssessment,
@@ -14,9 +20,12 @@ import {
 import {
   MutationContext,
   addAudit,
+  addNotification,
   cloneState,
+  findMemberAccountId,
   uid,
 } from '../shared/transactionBoundary';
+import { appendLedgerTx } from '../../domains/entitlements/ledger';
 
 export function logShiftHandoverCmd(
   ctx: MutationContext,
@@ -442,4 +451,255 @@ export function recordFitnessAssessmentCmd(
 
   ctx.commit(draft);
   return record;
+}
+
+// ============================================================================
+// OPERATING EXPENSES (PHIẾU CHI 02-TT) & ACCOUNTS RECEIVABLE COLLECTION
+// ============================================================================
+
+export function recordOperatingExpenseCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    expenseDate: string;
+    category: OperatingExpenseCategory;
+    paymentMethod: 'CASH' | 'BANK_TRANSFER';
+    vendorName: string;
+    description: string;
+    amountVnd: number;
+  },
+): OperatingExpenseRecord {
+  const verified = assertCapability(actor, 'VIEW_FINANCE');
+  if (!input.vendorName.trim() || !input.description.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập đầy đủ đơn vị nhận tiền và nội dung chi.',
+      overrideEn: 'Vendor name and expense description are required.',
+    });
+  }
+  if (!Number.isSafeInteger(input.amountVnd) || input.amountVnd <= 0) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Số tiền chi phí phải là số nguyên dương (VND).',
+      overrideEn: 'Expense amount must be a positive safe integer in VND.',
+    });
+  }
+
+  const draft = cloneState(ctx.getState());
+  const list = draft.operatingExpenses ?? [];
+  const nextSeq = list.length + 1;
+  const isExecutive = verified.role === 'MANAGER' || verified.role === 'SYSTEM_ADMIN';
+  const nowIso = draft.demoClockIso;
+
+  const record: OperatingExpenseRecord = {
+    id: uid('exp'),
+    voucherNumber: `PC-2026-${String(nextSeq).padStart(4, '0')}`,
+    expenseDate: input.expenseDate || getVnDateKey(nowIso),
+    category: input.category,
+    paymentMethod: input.paymentMethod,
+    vendorName: input.vendorName.trim(),
+    description: input.description.trim(),
+    amountVnd: input.amountVnd,
+    status: isExecutive ? 'APPROVED' : 'PENDING_APPROVAL',
+    createdByActorId: verified.id,
+    approvedByActorId: isExecutive ? verified.id : undefined,
+    approvedAt: isExecutive ? nowIso : undefined,
+    createdAt: nowIso,
+  };
+
+  draft.operatingExpenses = [record, ...list];
+  addAudit(
+    draft,
+    verified,
+    'OPERATING_EXPENSE_RECORDED',
+    'OperatingExpenseRecord',
+    record.id,
+    undefined,
+    record.status,
+    `${record.voucherNumber} · ${record.amountVnd} VND · ${record.vendorName}`,
+  );
+  ctx.commit(draft);
+  return record;
+}
+
+export function transitionOperatingExpenseCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  expenseId: string,
+  action: 'APPROVE' | 'PAY' | 'REJECT',
+  note?: string,
+): OperatingExpenseRecord {
+  const verified = assertCapability(actor, 'VIEW_FINANCE');
+  const draft = cloneState(ctx.getState());
+  const list = [...(draft.operatingExpenses ?? [])];
+  const idx = list.findIndex((e) => e.id === expenseId);
+  if (idx < 0) throw new KinetiqBusinessError('NOT_FOUND');
+
+  const existing = list[idx];
+  const prevStatus = existing.status;
+  const nowIso = draft.demoClockIso;
+
+  if (action === 'APPROVE') {
+    if (existing.status !== 'PENDING_APPROVAL') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Chỉ phiếu chi đang chờ duyệt mới có thể phê duyệt.',
+        overrideEn: 'Only pending vouchers can be approved.',
+      });
+    }
+    const next: OperatingExpenseRecord = {
+      ...existing,
+      status: 'APPROVED',
+      approvedByActorId: verified.id,
+      approvedAt: nowIso,
+    };
+    list[idx] = next;
+    draft.operatingExpenses = list;
+    addAudit(draft, verified, 'OPERATING_EXPENSE_APPROVED', 'OperatingExpenseRecord', next.id, prevStatus, 'APPROVED', note);
+    ctx.commit(draft);
+    return next;
+  }
+
+  if (action === 'PAY') {
+    if (existing.status !== 'APPROVED') {
+      throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+        overrideVi: 'Phiếu chi phải được phê duyệt trước khi xác nhận giải ngân đã chi.',
+        overrideEn: 'Voucher must be approved before marking as paid.',
+      });
+    }
+    const next: OperatingExpenseRecord = {
+      ...existing,
+      status: 'PAID',
+      paidAt: nowIso,
+    };
+    list[idx] = next;
+    draft.operatingExpenses = list;
+    addAudit(draft, verified, 'OPERATING_EXPENSE_PAID', 'OperatingExpenseRecord', next.id, prevStatus, 'PAID', note);
+    ctx.commit(draft);
+    return next;
+  }
+
+  // REJECT
+  if (existing.status !== 'PENDING_APPROVAL' && existing.status !== 'APPROVED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Không thể từ chối phiếu chi đã thanh toán hoặc đã từ chối.',
+      overrideEn: 'Cannot reject a paid or already rejected voucher.',
+    });
+  }
+  const next: OperatingExpenseRecord = {
+    ...existing,
+    status: 'REJECTED',
+    rejectionReason: note?.trim() || 'Không đạt điều kiện phê duyệt chi phí',
+  };
+  list[idx] = next;
+  draft.operatingExpenses = list;
+  addAudit(draft, verified, 'OPERATING_EXPENSE_REJECTED', 'OperatingExpenseRecord', next.id, prevStatus, 'REJECTED', next.rejectionReason);
+  ctx.commit(draft);
+  return next;
+}
+
+export function collectOutstandingInvoiceCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: {
+    invoiceId: string;
+    method: Exclude<PaymentMethod, 'ONLINE_DEMO_FAIL'>;
+    note?: string;
+  },
+): { invoiceId: string; payment: PaymentTransaction; activatedMembershipId?: string } {
+  const verified = assertCapability(actor, 'VIEW_FINANCE');
+  const draft = ensureMembershipIdentityHydrated(cloneState(ctx.getState()));
+  const inv = draft.invoices.find((i) => i.id === input.invoiceId);
+  if (!inv) throw new KinetiqBusinessError('NOT_FOUND');
+
+  if (inv.status !== 'UNPAID' && inv.status !== 'FAILED') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Hóa đơn này hiện không còn công nợ chưa thanh toán.',
+      overrideEn: 'Invoice has no remaining unpaid balance.',
+    });
+  }
+  const remaining = Math.max(0, inv.amountVnd - inv.collectedAmountVnd);
+  if (remaining <= 0) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Số dư công nợ phải thu bằng 0.',
+      overrideEn: 'Outstanding balance is zero.',
+    });
+  }
+
+  const nowIso = draft.demoClockIso;
+  const payment: PaymentTransaction = {
+    id: uid('pay'),
+    invoiceId: inv.id,
+    orderId: inv.orderId,
+    memberId: inv.memberId,
+    method: input.method,
+    amountVnd: remaining,
+    status: 'SUCCEEDED',
+    processedByActorId: verified.id,
+    createdAt: nowIso,
+  };
+  draft.payments.unshift(payment);
+
+  inv.collectedAmountVnd = inv.amountVnd;
+  inv.status = 'PAID';
+
+  const order = draft.orders.find((o) => o.id === inv.orderId);
+  if (order) order.status = 'COMPLETED';
+
+  let activatedMembershipId: string | undefined;
+  const ms = draft.memberships.find((m) => m.orderId === inv.orderId && m.status === 'PENDING_PAYMENT');
+  if (ms) {
+    ms.status = 'ACTIVE';
+    ms.version += 1;
+    activatedMembershipId = ms.id;
+    const plan = draft.plans.find((p) => p.id === ms.planId);
+    const pv = plan?.versions.find((v) => v.id === ms.planVersionId) ?? plan?.versions[0];
+    if (pv) {
+      pv.entitlements.forEach((ent) => {
+        const exists = draft.creditBuckets.some((b) => b.membershipId === ms.id && b.entitlementId === ent.id);
+        if (exists) return;
+        const bucket: CreditBucket = {
+          id: uid('bkt'),
+          membershipId: ms.id,
+          memberId: ms.memberId,
+          entitlementId: ent.id,
+          model: ent.model,
+          disciplineIds: [...ent.disciplineIds],
+          deliveryModes: [...ent.deliveryModes],
+          initialCredits: ent.totalCredits,
+          availableCredits: ent.totalCredits,
+          reservedCredits: 0,
+          consumedCredits: 0,
+          forfeitedCredits: 0,
+          expiredCredits: 0,
+          accessWindow: ent.accessWindow ? { ...ent.accessWindow } : undefined,
+          validFrom: ms.startsAt,
+          validUntil: ms.endsAt,
+        };
+        draft.creditBuckets.push(bucket);
+        if (ent.totalCredits !== null) {
+          appendLedgerTx(draft.entitlementTransactions, {
+            bucket,
+            type: 'ISSUE',
+            amount: ent.totalCredits,
+            actorId: verified.id,
+            reason: `Activated upon AR settlement (${inv.invoiceNumber})`,
+            idempotencyKey: `issue:${ms.id}:${ent.id}`,
+            nowIso,
+          });
+        }
+      });
+    }
+    syncMemberTierAndCardInDraft(draft, ms.memberId, verified.id, `Receivable settled for ${inv.invoiceNumber}`);
+  }
+
+  addNotification(draft, {
+    recipientActorId: findMemberAccountId(draft, inv.memberId),
+    category: 'BILLING',
+    titleVi: `Đã xác nhận thu công nợ ${inv.invoiceNumber}`,
+    titleEn: `Payment Settled: ${inv.invoiceNumber}`,
+    bodyVi: `Khoản công nợ ${remaining.toLocaleString('vi-VN')}đ đã được gạch nợ thành công.`,
+    bodyEn: `Your outstanding balance for ${inv.invoiceNumber} has been settled.`,
+    linkTo: '/member/payments',
+  });
+  addAudit(draft, verified, 'RECEIVABLE_COLLECTED', 'Invoice', inv.id, 'FAILED/UNPAID', 'PAID', input.note?.trim() || `${input.method} · ${remaining} VND`);
+  ctx.commit(draft);
+  return { invoiceId: inv.id, payment, activatedMembershipId };
 }

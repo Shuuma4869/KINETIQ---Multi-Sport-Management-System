@@ -1,12 +1,16 @@
 import { addDaysIso, addMinutesIso, buildVnIso, getVnDateKey, parseMs } from '../shared/time';
 import {
   AccountingPeriodClosing,
+  BroadcastAnnouncementRecord,
   KinetiqDatabaseState,
   Lead,
   LeadStatus,
   LockerAssignment,
   MemberDossierRecord,
+  OperatingExpenseRecord,
   ReceptionShiftHandover,
+  SecurityAccessEvent,
+  SystemGovernanceConfig,
   TrainerFitnessAssessment,
   TrialAppointment,
   VatInvoiceRecord,
@@ -616,6 +620,124 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
       });
   }
 
+  // 8. Operating Expenses & Payment Vouchers (Mẫu 02-TT)
+  let operatingExpenses: OperatingExpenseRecord[] = state.operatingExpenses ?? [];
+  if (operatingExpenses.length === 0) {
+    const samples: Array<{
+      num: string;
+      daysAgo: number;
+      category: OperatingExpenseRecord['category'];
+      method: 'CASH' | 'BANK_TRANSFER';
+      vendor: string;
+      desc: string;
+      amount: number;
+      status: OperatingExpenseRecord['status'];
+    }> = [
+      { num: 'PC-2026-0001', daysAgo: 14, category: 'RENT', method: 'BANK_TRANSFER', vendor: 'CT TNHH Bất động sản Trung tâm Q1', desc: 'Tiền thuê mặt bằng Flagship 88 Nguyễn Đình Chiểu (kỳ T12/2026)', amount: 185_000_000, status: 'PAID' },
+      { num: 'PC-2026-0002', daysAgo: 11, category: 'UTILITIES', method: 'BANK_TRANSFER', vendor: 'EVN TP. Hồ Chí Minh & Sawaco', desc: 'Chi phí điện lực hệ thống HVAC, chiếu sáng studio & nước sinh hoạt', amount: 28_400_000, status: 'PAID' },
+      { num: 'PC-2026-0003', daysAgo: 9, category: 'EQUIPMENT_MAINTENANCE', method: 'BANK_TRANSFER', vendor: 'Balanced Body Technical VN', desc: 'Bảo dưỡng định kỳ & bộ lò xo kháng lực thay thế máy Reformer REF-08', amount: 14_500_000, status: 'PAID' },
+      { num: 'PC-2026-0004', daysAgo: 7, category: 'SUPPLIES', method: 'CASH', vendor: 'Cung ứng Vật tư Sạch Sài Gòn', desc: 'Khăn tập cotton, dung dịch vệ sinh thảm hữu cơ & vật tư quầy bar', amount: 8_600_000, status: 'PAID' },
+      { num: 'PC-2026-0005', daysAgo: 5, category: 'MARKETING', method: 'BANK_TRANSFER', vendor: 'Meta / Google Ads Partner VN', desc: 'Ngân sách truyền thông chiến dịch trải nghiệm Pilates & All Access', amount: 34_000_000, status: 'PAID' },
+      { num: 'PC-2026-0006', daysAgo: 3, category: 'PAYROLL_COMMISSION', method: 'BANK_TRANSFER', vendor: 'Bảng lương & Hoa hồng HLV KINETIQ', desc: 'Tạm ứng chi trả phụ cấp & hoa hồng giảng dạy đợt 1 tháng 12/2026', amount: 96_000_000, status: 'PAID' },
+      { num: 'PC-2026-0007', daysAgo: 1, category: 'SUPPLIES', method: 'CASH', vendor: 'Nhà cung cấp nước tinh khiết & trà thảo mộc', desc: 'Nhập lô nước điện giải và trà phục vụ hội viên sảnh lounge', amount: 4_800_000, status: 'APPROVED' },
+      { num: 'PC-2026-0008', daysAgo: 0, category: 'OTHER', method: 'BANK_TRANSFER', vendor: 'Công ty Dịch vụ Bảo vệ & Vệ sinh 24/7', desc: 'Phí dịch vụ vệ sinh chuyên sâu & kiểm tra PCCC định kỳ quý IV', amount: 16_200_000, status: 'PENDING_APPROVAL' },
+    ];
+    operatingExpenses = samples.map((s, idx) => {
+      const ts = addDaysIso(nowIso, -s.daysAgo);
+      return {
+        id: `exp_seed_${idx + 1}`,
+        voucherNumber: s.num,
+        expenseDate: getVnDateKey(ts),
+        category: s.category,
+        paymentMethod: s.method,
+        vendorName: s.vendor,
+        description: s.desc,
+        amountVnd: s.amount,
+        status: s.status,
+        createdByActorId: 'acc_finance',
+        approvedByActorId: s.status !== 'PENDING_APPROVAL' ? 'acc_manager' : undefined,
+        approvedAt: s.status !== 'PENDING_APPROVAL' ? ts : undefined,
+        paidAt: s.status === 'PAID' ? ts : undefined,
+        createdAt: ts,
+      };
+    });
+  }
+
+  // 9. Enterprise System Governance Config
+  const governanceConfig: SystemGovernanceConfig = state.governanceConfig ?? {
+    legalEntityName: 'CÔNG TY TNHH THỂ THAO & SỨC KHỎE KINETIQ VIỆT NAM',
+    taxCode: '0318945612',
+    legalAddressVi: '88 Nguyễn Đình Chiểu, Phường Đa Kao, Quận 1, TP. Hồ Chí Minh',
+    bankAccountName: 'CT TNHH THE THAO KINETIQ VIET NAM',
+    bankAccountNumber: '8888 6868 9999',
+    bankName: 'MB Bank — CN Sài Gòn',
+    vatInvoiceSerialPrefix: '1C26TKN',
+    passwordMinLength: 8,
+    passwordRequireUppercase: true,
+    passwordRequireNumber: true,
+    passwordRequireSpecial: true,
+    maxFailedLoginAttempts: 5,
+    sessionTimeoutMinutes: 120,
+    maintenanceModeEnabled: false,
+    maintenanceBannerVi: 'Hệ thống đang hoạt động bình thường trên tất cả phân khu.',
+    featureFlags: {
+      selfRegistration: true,
+      memberCardSelfService: true,
+      cardStudio3D: true,
+      guestPasses: true,
+      memberSelfFreeze: true,
+      trialLeadPortal: true,
+    },
+    updatedAt: nowIso,
+    updatedByActorId: 'acc_admin',
+  };
+
+  // 10. Initial Security Events & Broadcast History
+  const securityEvents: SecurityAccessEvent[] = state.securityEvents ?? [
+    {
+      id: 'sec_seed_01',
+      actorId: 'acc_admin',
+      actorEmail: 'admin@kinetiq.demo',
+      actorRole: 'SYSTEM_ADMIN',
+      eventType: 'GOVERNANCE_UPDATED',
+      summaryVi: 'Khởi tạo chính sách bảo mật mật khẩu chuẩn doanh nghiệp (tối thiểu 8 ký tự, khóa sau 5 lần sai).',
+      createdAt: addDaysIso(nowIso, -5),
+    },
+    {
+      id: 'sec_seed_02',
+      actorId: 'acc_finance',
+      actorEmail: 'finance@kinetiq.demo',
+      actorRole: 'ACCOUNTANT',
+      eventType: 'LOGIN_SUCCESS',
+      summaryVi: 'Đăng nhập thành công vào phân hệ Tài chính — Kế toán.',
+      createdAt: addMinutesIso(nowIso, -180),
+    },
+    {
+      id: 'sec_seed_03',
+      actorId: 'acc_manager',
+      actorEmail: 'manager@kinetiq.demo',
+      actorRole: 'MANAGER',
+      eventType: 'LOGIN_SUCCESS',
+      summaryVi: 'Đăng nhập thành công vào Trung tâm Điều hành Quản lý.',
+      createdAt: addMinutesIso(nowIso, -120),
+    },
+  ];
+
+  const broadcastHistory: BroadcastAnnouncementRecord[] = state.broadcastHistory ?? [
+    {
+      id: 'brd_seed_01',
+      targetScope: 'ALL_STAFF',
+      category: 'SYSTEM',
+      titleVi: 'Lịch bảo dưỡng thiết bị Reformer định kỳ',
+      titleEn: 'Routine Reformer Equipment Maintenance',
+      bodyVi: 'Máy REF-08 đang thay lò xo kháng lực; Lễ tân & HLV lưu ý sức chứa hiệu dụng hiện tại là 7/8 chỗ.',
+      bodyEn: 'REF-08 is undergoing spring replacement; effective class capacity is temporarily 7/8.',
+      recipientCount: 11,
+      sentByActorId: 'acc_admin',
+      sentAt: addDaysIso(nowIso, -1),
+    },
+  ];
+
   return {
     ...state,
     leads,
@@ -626,5 +748,9 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
     vatInvoices,
     accountingClosings,
     fitnessAssessments,
+    operatingExpenses,
+    governanceConfig,
+    securityEvents,
+    broadcastHistory,
   };
 }

@@ -153,6 +153,39 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
             fill="url(#kinetiq-cad-grid)"
           />
 
+          {/* Non-bookable Architectural Rooms: Lounge Bar, Women/Men Lockers & Sauna Recovery */}
+          {canonical.architecturalRooms.map((rm) => {
+            const tl = proj(rm.minX, rm.minZ);
+            const rw = rm.width * pxPerM;
+            const rd = rm.depth * pxPerM;
+            return (
+              <g key={rm.id} pointerEvents="none">
+                <rect
+                  x={tl.u}
+                  y={tl.v}
+                  width={rw}
+                  height={rd}
+                  rx="4"
+                  fill={rm.baseColorHex}
+                  fillOpacity={0.92}
+                  stroke="#B8B1A3"
+                  strokeWidth="1"
+                  strokeDasharray="4 2"
+                />
+                <text
+                  x={tl.u + 9}
+                  y={tl.v + 14}
+                  fontSize="9.2"
+                  fontWeight="700"
+                  fill="#5A5346"
+                  fontFamily="Inter, system-ui, sans-serif"
+                >
+                  {locale === 'vi' ? rm.labelVi : rm.labelEn}
+                </text>
+              </g>
+            );
+          })}
+
           {/* 5 Canonical Training Zones */}
           {canonical.zones.map((zone) => {
             const area = areaById.get(zone.areaId);
@@ -253,6 +286,42 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                     <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="2" fill="#25272C" />
                     <circle cx="0" cy={-fd * 0.28} r="2.2" fill="#FFD43B" />
                   </g>
+                ) : fx.kind === 'PROTEIN_BAR' ? (
+                  <g>
+                    <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="3" fill="#25272C" stroke="#D6AE5E" strokeWidth="1" />
+                    <text x="0" y="3" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="#FFD43B" fontFamily="Inter, system-ui, sans-serif">
+                      PROTEIN BAR
+                    </text>
+                  </g>
+                ) : fx.kind === 'LOCKER_BANK' ? (
+                  <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="2" fill="#D5B994" stroke="#8C6D46" strokeWidth="1" />
+                ) : fx.kind === 'SAUNA_CABIN' ? (
+                  <g>
+                    <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="3" fill="#E3B386" stroke="#8E5423" strokeWidth="1.2" />
+                    <text x="0" y="3" textAnchor="middle" fontSize="8" fontWeight="700" fill="#5E310D" fontFamily="Inter, system-ui, sans-serif">
+                      CEDAR SAUNA
+                    </text>
+                  </g>
+                ) : fx.kind === 'COLD_PLUNGE' ? (
+                  <g>
+                    <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="4" fill="#A5DFE6" stroke="#0E7490" strokeWidth="1.2" />
+                    <text x="0" y="3" textAnchor="middle" fontSize="7" fontWeight="700" fill="#155E75" fontFamily="Inter, system-ui, sans-serif">
+                      COLD
+                    </text>
+                  </g>
+                ) : fx.kind === 'SHOWER_CUBICLE' ? (
+                  <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="2" fill="#E2EBF2" stroke="#64748B" strokeWidth="0.9" strokeDasharray="3 2" />
+                ) : fx.kind === 'CABLE_CROSSOVER' ? (
+                  <g>
+                    <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="2" fill="#25272C" fillOpacity="0.88" stroke="#F5B700" strokeWidth="0.9" />
+                    <line x1={-fw * 0.42} y1="0" x2={fw * 0.42} y2="0" stroke="#FFD43B" strokeWidth="1.2" />
+                  </g>
+                ) : fx.kind === 'LOUNGE_SOFA' ? (
+                  <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="4" fill="#EFEAE0" stroke="#8B8376" strokeWidth="1" />
+                ) : fx.kind === 'STEEL_COLUMN' ? (
+                  <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="1" fill="#17181C" />
+                ) : fx.kind === 'GYM_LIGHTBOX' ? (
+                  <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="1" fill="#3B82F6" fillOpacity="0.55" stroke="#1D4ED8" strokeWidth="0.8" />
                 ) : (
                   <rect
                     x={-fw / 2}

@@ -5,6 +5,7 @@ import {
   addMinutesIso,
   buildVnIso,
   getVnDateKey,
+  parseMs,
 } from '../../domains/shared/time';
 import {
   AttendanceRecord,
@@ -1442,7 +1443,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     },
   ];
 
-  // Deterministic non-overlapping daily slot template (12 classes/day => 31 * 12 = 372 sessions!)
+  // Deterministic non-overlapping daily slot template (20 classes/day => 54 * 20 = 1,080 group sessions!)
   const dailySlots: Array<{
     time: string;
     serviceIdx: number;
@@ -1455,15 +1456,23 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     { time: '06:30', serviceIdx: 2, areaId: 'area_yoga', trainerIdx: 2, cap: 18, titleVi: 'Solar Vinyasa Sáng', titleEn: 'Morning Solar Vinyasa' },
     { time: '07:00', serviceIdx: 1, areaId: 'area_gym', trainerIdx: 1, cap: 16, titleVi: 'Strength & MetCon 07:00', titleEn: 'Strength & MetCon 07:00' },
     { time: '08:00', serviceIdx: 4, areaId: 'area_pilates', trainerIdx: 0, cap: 8, titleVi: 'Reformer Core Sáng', titleEn: 'Morning Reformer Core' },
+    { time: '08:15', serviceIdx: 2, areaId: 'area_yoga', trainerIdx: 9, cap: 18, titleVi: 'Gentle Awakening Yoga', titleEn: 'Gentle Awakening Yoga' },
+    { time: '09:00', serviceIdx: 1, areaId: 'area_gym', trainerIdx: 13, cap: 16, titleVi: 'Athletic HIIT Circuit', titleEn: 'Athletic HIIT Circuit' },
     { time: '09:30', serviceIdx: 4, areaId: 'area_pilates', trainerIdx: 4, cap: 8, titleVi: 'Reformer Precision 50', titleEn: 'Reformer Precision 50' },
     { time: '10:00', serviceIdx: 2, areaId: 'area_yoga', trainerIdx: 6, cap: 18, titleVi: 'Hatha & Cột sống', titleEn: 'Hatha Spine Mobility' },
+    { time: '10:15', serviceIdx: 5, areaId: 'area_dance', trainerIdx: 16, cap: 20, titleVi: 'Shuffle Groove Cơ bản', titleEn: 'Morning Shuffle Groove' },
     { time: '12:00', serviceIdx: 3, areaId: 'area_pilates', trainerIdx: 8, cap: 14, titleVi: 'Express Pilates Mat', titleEn: 'Express Pilates Mat' },
     { time: '12:15', serviceIdx: 5, areaId: 'area_dance', trainerIdx: 3, cap: 20, titleVi: 'Shuffle Burn Trưa', titleEn: 'Midday Shuffle Burn' },
+    { time: '14:00', serviceIdx: 1, areaId: 'area_gym', trainerIdx: 11, cap: 16, titleVi: 'Power Core & Mobility', titleEn: 'Power Core & Mobility' },
+    { time: '16:15', serviceIdx: 2, areaId: 'area_yoga', trainerIdx: 12, cap: 18, titleVi: 'Yin & Phục hồi Chiều', titleEn: 'Afternoon Yin & Restore' },
+    { time: '16:30', serviceIdx: 4, areaId: 'area_pilates', trainerIdx: 15, cap: 8, titleVi: 'Reformer Sculpt Chiều', titleEn: 'Afternoon Reformer Sculpt' },
+    { time: '17:15', serviceIdx: 1, areaId: 'area_gym', trainerIdx: 14, cap: 16, titleVi: 'Functional Strength Lab', titleEn: 'Functional Strength Lab' },
     { time: '17:30', serviceIdx: 2, areaId: 'area_yoga', trainerIdx: 2, cap: 18, titleVi: 'Power Flow Chiều', titleEn: 'Evening Power Flow' },
     { time: '18:00', serviceIdx: 4, areaId: 'area_pilates', trainerIdx: 0, cap: 8, titleVi: 'Reformer Velocity 18:00', titleEn: 'Reformer Velocity 18:00' },
     { time: '18:30', serviceIdx: 5, areaId: 'area_dance', trainerIdx: 3, cap: 20, titleVi: 'Shuffle Velocity Groove', titleEn: 'Shuffle Velocity Groove' },
     { time: '19:15', serviceIdx: 1, areaId: 'area_gym', trainerIdx: 5, cap: 16, titleVi: 'Athletic Barbell Conditioning', titleEn: 'Athletic Barbell Conditioning' },
     { time: '19:30', serviceIdx: 4, areaId: 'area_pilates', trainerIdx: 4, cap: 8, titleVi: 'Reformer Tone & Stretch', titleEn: 'Reformer Tone & Stretch' },
+    { time: '20:00', serviceIdx: 5, areaId: 'area_dance', trainerIdx: 17, cap: 20, titleVi: 'Dance Cardio Night', titleEn: 'Night Dance Cardio' },
   ];
 
   const sessions: ClassSession[] = [];
@@ -1475,7 +1484,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
   let demo13TrainerSessionId = '';
   let demo17OtherTrainerSessionId = '';
 
-  for (let dayOffset = -18; dayOffset <= 12; dayOffset++) {
+  for (let dayOffset = -18; dayOffset <= 35; dayOffset++) {
     const dayYmd = getVnDateKey(addDaysIso(nowIso, dayOffset));
     const isPastDay = dayOffset < 0;
 
@@ -1488,7 +1497,13 @@ export function createSeedDatabase(): KinetiqDatabaseState {
 
       // Ensure unique session IDs and predictable flagship IDs on today (dayOffset === 0)
       let sesId = `ses_${dayYmd.replace(/-/g, '')}_${sIdx}`;
-      const trainerId = trainers[slot.trainerIdx % trainers.length].id;
+      const preferredTrainer = trainers[slot.trainerIdx % trainers.length];
+      const qualifiedForDisc = trainers.filter((t) =>
+        t.qualifiedDisciplineIds.includes(srv.disciplineId),
+      );
+      const trainerId = preferredTrainer.qualifiedDisciplineIds.includes(srv.disciplineId)
+        ? preferredTrainer.id
+        : (qualifiedForDisc[slot.trainerIdx % qualifiedForDisc.length]?.id ?? preferredTrainer.id);
 
       // Flagship DEMO-04/05/06 session: Today 18:00 Pilates Reformer taught by trn_01 (7 machines operational, 6 bookings seeded)
       if (isToday && slot.time === '18:00' && srv.id === 'srv_pilates_ref') {
@@ -1525,7 +1540,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
         configuredCapacity: slot.cap,
         allocatedEquipmentIds: srv.requiresEquipmentType === 'PILATES_REFORMER' ? [...operationalReformers] : [],
         status,
-        isTrialEligible: slot.cap > 8 || sIdx % 2 === 0,
+        isTrialEligible: sesId === 'ses_pilates_demo04' || slot.cap > 8 || sIdx % 2 === 0,
         version: 1,
       });
     });
@@ -1679,11 +1694,14 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     });
   }
 
-  // Seed remaining ~1,100 bookings across the 372 sessions using valid active members & buckets
+  // Seed remaining bookings across the 1,080 sessions (dense near demo week, lighter on distant dates to keep cloneState fast)
+  const nearWindowStartMs = parseMs(addDaysIso(nowIso, -3));
+  const nearWindowEndMs = parseMs(addDaysIso(nowIso, 13));
   for (const ses of sessions) {
     if (ses.id === demo04SessionId || ses.id === demo13TrainerSessionId || ses.id === 'ses_pt_demo_01') continue;
     const isPast = ses.status === 'COMPLETED';
-    const targetCount = 3;
+    const sesMs = parseMs(ses.startTime);
+    const targetCount = sesMs >= nearWindowStartMs && sesMs <= nearWindowEndMs ? 3 : 1;
 
     for (let k = 0; k < targetCount; k++) {
       let chosenMemberId = '';
@@ -1759,6 +1777,45 @@ export function createSeedDatabase(): KinetiqDatabaseState {
         });
       }
     }
+  }
+
+  // Seed 2 realistic upcoming confirmed bookings for mem_001 (Hoàng Gia Linh) on All Access shared bucket
+  // Keeps ses_pilates_demo04 and Pilates Reformer 8 balance untouched for backward-compatible tests.
+  const m1YogaTarget = sessions.find(
+    (s) =>
+      s.disciplineId === 'disc_yoga' &&
+      s.status === 'PUBLISHED' &&
+      s.startTime === buildVnIso(tomorrowYmd, '06:30'),
+  );
+  const m1DanceTarget = sessions.find(
+    (s) =>
+      s.disciplineId === 'disc_dance' &&
+      s.status === 'PUBLISHED' &&
+      s.startTime === buildVnIso(getVnDateKey(addDaysIso(nowIso, 2)), '18:30'),
+  );
+  const m1SharedBucket = creditBuckets.find(
+    (b) => b.memberId === 'mem_001' && b.membershipId === 'ms_demo_m1_all' && b.model === 'SHARED_CREDITS',
+  );
+  if (m1SharedBucket) {
+    [m1YogaTarget, m1DanceTarget].forEach((targetSes, idx) => {
+      if (!targetSes) return;
+      const bId = `bkg_m1_upcoming_${idx + 1}`;
+      const bookedAt = addMinutesIso(nowIso, -(120 - idx * 30));
+      const cresId = attachSeedReservation(m1SharedBucket, bId, 'mem_001', bookedAt, 'CONFIRMED');
+      bookings.push({
+        id: bId,
+        memberId: 'mem_001',
+        sessionId: targetSes.id,
+        membershipId: m1SharedBucket.membershipId,
+        bucketId: m1SharedBucket.id,
+        creditReservationId: cresId,
+        status: 'CONFIRMED',
+        bookedByActorId: 'mem_001',
+        bookedAt,
+        attendanceStatus: 'PENDING',
+        version: 1,
+      });
+    });
   }
 
   // Ensure DEMO-17 session exists in variables (used for test scenarios)

@@ -677,3 +677,198 @@ export function adjustEntitlementBalanceCmd(
   ctx.commit(draft);
   return bucket;
 }
+
+export function memberSelfFreezeMembershipCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  membershipId: string,
+  reason: string,
+  onEvaluateWaitlist: (draft: KinetiqDatabaseState, sessionId: string) => void,
+): { membership: Membership; affectedBookingIds: string[] } {
+  if (!actor || actor.status !== 'ACTIVE' || actor.role !== 'MEMBER' || !actor.memberId) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED');
+  }
+  const state = ctx.getState();
+  if (state.governanceConfig?.featureFlags?.memberSelfFreeze === false) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Tính năng tự bảo lưu gói đang tạm tắt. Vui lòng liên hệ quầy Lễ tân.',
+      overrideEn: 'Self-service membership freeze is currently disabled. Please contact front desk.',
+    });
+  }
+  if (!reason.trim()) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Vui lòng nhập lý do bảo lưu gói hội viên.',
+      overrideEn: 'Freeze reason is required.',
+    });
+  }
+  const draft = cloneState(state);
+  const ms = draft.memberships.find((m) => m.id === membershipId);
+  if (!ms) throw new KinetiqBusinessError('NOT_FOUND');
+  if (ms.memberId !== actor.memberId) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Bạn chỉ có thể bảo lưu gói hội viên của chính mình.',
+      overrideEn: 'You can only freeze your own membership.',
+    });
+  }
+  if (ms.status !== 'ACTIVE') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Chỉ có thể bảo lưu gói đang ở trạng thái hoạt động.',
+      overrideEn: 'Only active memberships can be frozen.',
+    });
+  }
+  if (!ms.policySnapshot.allowFreeze) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Chính sách gói hội viên này không hỗ trợ bảo lưu.',
+      overrideEn: 'Freeze is disabled for this membership contract.',
+    });
+  }
+  const maxFreezeDays = ms.policySnapshot.maxFreezeDays ?? 0;
+  if (ms.freezeDaysAccumulated >= maxFreezeDays) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: `Bạn đã dùng hết hạn mức bảo lưu tối đa (${maxFreezeDays} ngày).`,
+      overrideEn: `Maximum freeze allowance (${maxFreezeDays} days) exhausted.`,
+    });
+  }
+
+  const affectedWaitlists = draft.waitlistEntries.filter(
+    (w) => w.membershipId === ms.id && (w.status === 'WAITING' || w.status === 'OFFERED'),
+  );
+  for (const wl of affectedWaitlists) {
+    wl.status = 'CANCELLED';
+    const offer = draft.waitlistOffers.find((o) => o.waitlistEntryId === wl.id && o.status === 'PENDING');
+    if (offer) {
+      offer.status = 'CANCELLED';
+      const hold = draft.bookingHolds.find((h) => h.id === offer.holdId && h.status === 'ACTIVE');
+      if (hold) hold.status = 'RELEASED';
+      onEvaluateWaitlist(draft, offer.sessionId);
+    }
+  }
+
+  const affectedBookings = draft.bookings.filter(
+    (b) =>
+      b.membershipId === ms.id &&
+      b.status === 'CONFIRMED' &&
+      draft.sessions.some((s) => s.id === b.sessionId && parseMs(s.startTime) > parseMs(draft.demoClockIso)),
+  );
+  const affectedIds: string[] = [];
+  for (const bk of affectedBookings) {
+    affectedIds.push(bk.id);
+    bk.status = 'CANCELLED_BY_CENTER';
+    bk.cancelledAt = draft.demoClockIso;
+    bk.cancellationReason = `Hội viên tự bảo lưu gói: ${reason.trim()}`;
+    const bkSes = draft.sessions.find((s) => s.id === bk.sessionId);
+    if (bkSes?.deliveryMode === 'APPOINTMENT') bkSes.status = 'CANCELLED';
+    const bucket = draft.creditBuckets.find((b) => b.id === bk.bucketId);
+    const res = draft.creditReservations.find((r) => r.id === bk.creditReservationId);
+    if (bucket) {
+      releaseReservedCredit({
+        bucket,
+        reservation: res,
+        bookingId: bk.id,
+        actorId: actor.id,
+        reason: 'Released due to member self-freeze',
+        nowIso: draft.demoClockIso,
+        transactions: draft.entitlementTransactions,
+      });
+    }
+    onEvaluateWaitlist(draft, bk.sessionId);
+  }
+
+  ms.status = 'FROZEN';
+  ms.frozenAt = draft.demoClockIso;
+  ms.version += 1;
+
+  draft.freezeRequests.unshift({
+    id: uid('frz'),
+    membershipId: ms.id,
+    memberId: ms.memberId,
+    requestedByActorId: actor.id,
+    reason: reason.trim(),
+    startsAt: draft.demoClockIso,
+    affectedBookingIds: affectedIds,
+    status: 'ACTIVE_FREEZE',
+  });
+
+  syncMemberTierAndCardInDraft(draft, ms.memberId, actor.id, `Member self-freeze: ${reason.trim()}`);
+  addNotification(draft, {
+    recipientActorId: actor.id,
+    category: 'MEMBERSHIP',
+    titleVi: 'Đã bảo lưu gói hội viên',
+    titleEn: 'Membership Frozen',
+    bodyVi: `Gói ${ms.planNameSnapshotVi} đã tạm bảo lưu. ${affectedIds.length > 0 ? `${affectedIds.length} lịch sắp tới đã hoàn lượt.` : ''}`,
+    bodyEn: `${ms.planNameSnapshotEn} is now frozen.`,
+    linkTo: `/member/memberships/${ms.id}`,
+  });
+  addAudit(draft, actor, 'MEMBERSHIP_SELF_FROZEN', 'Membership', ms.id, 'ACTIVE', 'FROZEN', reason.trim());
+  ctx.commit(draft);
+  return { membership: ms, affectedBookingIds: affectedIds };
+}
+
+export function memberSelfResumeMembershipCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  membershipId: string,
+): Membership {
+  if (!actor || actor.status !== 'ACTIVE' || actor.role !== 'MEMBER' || !actor.memberId) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED');
+  }
+  const draft = cloneState(ctx.getState());
+  const ms = draft.memberships.find((m) => m.id === membershipId);
+  if (!ms) throw new KinetiqBusinessError('NOT_FOUND');
+  if (ms.memberId !== actor.memberId) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Bạn chỉ có thể mở lại gói hội viên của chính mình.',
+      overrideEn: 'You can only resume your own membership.',
+    });
+  }
+  if (ms.status !== 'FROZEN' || !ms.frozenAt) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Gói hội viên hiện không ở trạng thái bảo lưu.',
+      overrideEn: 'Membership is not currently frozen.',
+    });
+  }
+
+  const rawFrozenDays = Math.max(
+    1,
+    Math.ceil((parseMs(draft.demoClockIso) - parseMs(ms.frozenAt)) / 86_400_000),
+  );
+  const remainingFreezeBudget = Math.max(
+    0,
+    (ms.policySnapshot.maxFreezeDays ?? 30) - ms.freezeDaysAccumulated,
+  );
+  const appliedExtensionDays = Math.min(rawFrozenDays, remainingFreezeBudget);
+
+  ms.endsAt = addDaysIso(ms.endsAt, appliedExtensionDays);
+  ms.freezeDaysAccumulated += rawFrozenDays;
+  ms.frozenAt = undefined;
+  ms.status = 'ACTIVE';
+  ms.version += 1;
+
+  draft.creditBuckets
+    .filter((b) => b.membershipId === ms.id)
+    .forEach((b) => {
+      b.validUntil = ms.endsAt;
+    });
+
+  const openFreeze = draft.freezeRequests.find(
+    (f) => f.membershipId === ms.id && f.status === 'ACTIVE_FREEZE',
+  );
+  if (openFreeze) {
+    openFreeze.status = 'RESUMED';
+    openFreeze.resumedAt = draft.demoClockIso;
+  }
+
+  syncMemberTierAndCardInDraft(draft, ms.memberId, actor.id, 'Member resumed membership from freeze');
+  addAudit(
+    draft,
+    actor,
+    'MEMBERSHIP_SELF_RESUMED',
+    'Membership',
+    ms.id,
+    'FROZEN',
+    'ACTIVE',
+    `Extended by ${appliedExtensionDays} frozen days`,
+  );
+  ctx.commit(draft);
+  return ms;
+}

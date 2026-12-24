@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, Activity, Award, BarChart3, Bell, Building2, Calendar, CheckSquare, ChevronLeft, ChevronRight, ClipboardCheck, Clock, CreditCard, Dumbbell, FileSpreadsheet, FileText, KeyRound, Layers, LayoutDashboard, ListChecks, LogOut, Menu, PanelLeft, Receipt, RefreshCcw, ScanLine, Settings, ShieldCheck, SlidersHorizontal, UserCheck, UserPlus, Users, Wrench, X } from 'lucide-react';
+import { BookOpen, Activity, Award, BarChart3, Bell, Building2, Calendar, CheckSquare, ChevronLeft, ChevronRight, ClipboardCheck, Clock, CreditCard, Dumbbell, FileSpreadsheet, FileText, KeyRound, Layers, LayoutDashboard, ListChecks, LogOut, Menu, PanelLeft, Receipt, RefreshCcw, ScanLine, Settings, ShieldCheck, SlidersHorizontal, UserCheck, UserCog, UserPlus, Users, Wrench, X } from 'lucide-react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { formatDisplayDateTime } from '../../domains/shared/time';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
@@ -73,10 +73,12 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/management/refunds', labelVi: 'Hoàn tiền & Duyệt', labelEn: 'Refunds & Approvals', group: 'FINANCE', icon: RefreshCcw },
     { to: '/management/finance-books', labelVi: 'Sổ quỹ & Đối soát', labelEn: 'Cash & Bank Books', group: 'FINANCE', icon: BookOpen },
     { to: '/management/tax-deferred', labelVi: 'HĐ VAT & Phân bổ DT', labelEn: 'VAT & Deferred Rev', group: 'FINANCE', icon: FileSpreadsheet },
+    { to: '/management/finance-pnl', labelVi: 'Lãi/Lỗ (P&L) & Công nợ', labelEn: 'P&L & Receivables', group: 'FINANCE', icon: BarChart3 },
     { to: '/management/reports', labelVi: 'Báo cáo vận hành', labelEn: 'Operational Reports', group: 'REPORTS', icon: BarChart3 },
     { to: '/management/notifications', labelVi: 'Thông báo', labelEn: 'Notifications', group: 'SYSTEM', icon: Bell },
     { to: '/management/audit', labelVi: 'Nhật ký kiểm toán', labelEn: 'Audit Log', group: 'SYSTEM', icon: FileText },
     { to: '/management/settings', labelVi: 'Cấu hình trung tâm', labelEn: 'Center Settings', group: 'SYSTEM', icon: Settings },
+    { to: '/management/account', labelVi: 'Hồ sơ & Mật khẩu', labelEn: 'Account & Password', group: 'SYSTEM', icon: UserCog },
   ],
   RECEPTION: [
     { to: '/reception', labelVi: 'Bàn lễ tân nhanh', labelEn: 'Front Desk', group: 'OVERVIEW', icon: LayoutDashboard, end: true },
@@ -87,6 +89,7 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/reception/sales', labelVi: 'Bán gói mới (POS)', labelEn: 'POS Sales', group: 'FINANCE', icon: CreditCard },
     { to: '/reception/shift-handover', labelVi: 'Bàn giao ca & Kiểm quỹ', labelEn: 'Shift Handover', group: 'FINANCE', icon: FileText },
     { to: '/reception/bookings', labelVi: 'Đặt hộ lịch tập', labelEn: 'Assisted Booking', group: 'OPERATIONS', icon: Calendar },
+    { to: '/reception/account', labelVi: 'Hồ sơ & Mật khẩu', labelEn: 'Account & Password', group: 'SYSTEM', icon: UserCog },
   ],
   TRAINER: [
     { to: '/trainer', labelVi: 'Lịch dạy hôm nay', labelEn: "Today's Roster", group: 'OVERVIEW', icon: LayoutDashboard, end: true },
@@ -95,6 +98,7 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/trainer/appointments', labelVi: 'Lịch hẹn PT 1-1', labelEn: 'PT Appointments', group: 'OPERATIONS', icon: UserCheck },
     { to: '/trainer/assessments', labelVi: 'InBody & Bảng công', labelEn: 'InBody & Hours', group: 'CUSTOMERS', icon: Activity },
     { to: '/trainer/profile', labelVi: 'Hồ sơ & Báo hỏng', labelEn: 'Profile & Issues', group: 'FACILITY', icon: Wrench },
+    { to: '/trainer/account', labelVi: 'Tài khoản & Mật khẩu', labelEn: 'Account & Password', group: 'SYSTEM', icon: UserCog },
   ],
   FINANCE: [
     { to: '/finance', labelVi: 'Tổng quan tài chính', labelEn: 'Finance Overview', group: 'OVERVIEW', icon: LayoutDashboard, end: true },
@@ -103,13 +107,17 @@ const WORKSPACE_NAV: Record<WorkspaceMode, NavEntry[]> = {
     { to: '/finance/refunds', labelVi: 'Hoàn tiền & Duyệt', labelEn: 'Refunds & Approvals', group: 'FINANCE', icon: RefreshCcw },
     { to: '/finance/books', labelVi: 'Sổ quỹ S07 / S08', labelEn: 'Cash & Bank Books', group: 'REPORTS', icon: BookOpen },
     { to: '/finance/tax-deferred', labelVi: 'HĐ VAT & Phân bổ DT', labelEn: 'VAT & Deferred Rev', group: 'REPORTS', icon: FileSpreadsheet },
+    { to: '/finance/pnl', labelVi: 'Lãi/Lỗ (P&L) & Công nợ', labelEn: 'P&L & Receivables', group: 'REPORTS', icon: BarChart3 },
     { to: '/finance/reports', labelVi: 'Đối soát & Xuất CSV', labelEn: 'Reports & CSV', group: 'REPORTS', icon: BarChart3 },
+    { to: '/finance/account', labelVi: 'Hồ sơ & Mật khẩu', labelEn: 'Account & Password', group: 'SYSTEM', icon: UserCog },
   ],
   ADMIN: [
     { to: '/admin', labelVi: 'Quản trị & Demo Runner', labelEn: 'System & Scenarios', group: 'SYSTEM', icon: ShieldCheck, end: true },
     { to: '/admin/staff', labelVi: 'Nhân sự & Tài khoản', labelEn: 'Staff & Accounts', group: 'PEOPLE', icon: Users },
+    { to: '/admin/governance', labelVi: 'Bảo mật, Pháp nhân & TB', labelEn: 'Security & Governance', group: 'SYSTEM', icon: ShieldCheck },
     { to: '/admin/audit', labelVi: 'Nhật ký kiểm toán', labelEn: 'Audit Trail', group: 'SYSTEM', icon: FileText },
     { to: '/admin/settings', labelVi: 'Cấu hình & Snapshot', labelEn: 'Settings & Snapshots', group: 'SYSTEM', icon: Settings },
+    { to: '/admin/account', labelVi: 'Hồ sơ & Mật khẩu', labelEn: 'Account & Password', group: 'SYSTEM', icon: UserCog },
   ],
 };
 
@@ -305,14 +313,28 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
         <div className="p-3.5 border-t border-[#E9EAEE] bg-[#F7F8FA] shrink-0">
           <div className={`flex items-center ${isNarrow ? 'justify-center' : 'justify-between'} gap-2`}>
             {!isNarrow && (
-              <div className="min-w-0">
+              <Link
+                to={
+                  mode === 'RECEPTION'
+                    ? '/reception/account'
+                    : mode === 'TRAINER'
+                      ? '/trainer/account'
+                      : mode === 'FINANCE'
+                        ? '/finance/account'
+                        : mode === 'MANAGEMENT'
+                          ? '/management/account'
+                          : '/admin/account'
+                }
+                onClick={() => setMobileSidebarOpen(false)}
+                className="min-w-0 flex-1 rounded-[8px] px-1.5 py-1 -mx-1.5 hover:bg-[#E9EAEE]/70 transition-colors"
+              >
                 <p className="text-sm font-semibold text-[#17181C] truncate">
                   {currentAccount?.displayName ?? 'Guest'}
                 </p>
                 <p className="text-xs text-[#686D76] truncate">
-                  {currentAccount ? translateRole(currentAccount.role, locale) : ''}
+                  {currentAccount ? translateRole(currentAccount.role, locale) : ''} · {locale === 'vi' ? 'Đổi mật khẩu' : 'Account'}
                 </p>
-              </div>
+              </Link>
             )}
             <button
               type="button"
