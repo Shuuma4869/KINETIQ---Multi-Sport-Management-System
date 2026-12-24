@@ -96,7 +96,7 @@ describe('KINETIQ Phase 3 Audit Regressions (REG-01..REG-40)', () => {
       disciplineId: 'disc_yoga',
       areaId: 'area_yoga',
       trainerId: 'trn_03',
-      targetHm: '10:30',
+      targetHm: '11:30',
     });
     const morningSes = gw.createSession(mgr, {
       serviceId: 'srv_yoga_vinyasa',

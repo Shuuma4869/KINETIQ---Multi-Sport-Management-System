@@ -7,7 +7,8 @@ const PROJECT_DIR = process.cwd();
 const PORT = Number(process.env.KINETIQ_PREVIEW_PORT ?? 4173);
 const BASE_URL = process.env.KINETIQ_TEST_URL ?? `http://127.0.0.1:${PORT}`;
 const CDP_PORT = Number(process.env.KINETIQ_CDP_PORT ?? 9229);
-const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-8', 'after');
+const SCREENSHOT_DIR = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-9', 'after');
+const METRICS_PATH = path.join(PROJECT_DIR, 'docs', 'audit', 'phase-9-browser-metrics.json');
 const PROFILE_DIR = path.join(os.tmpdir(), `kinetiq-cdp-profile-${Date.now()}`);
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -121,6 +122,8 @@ async function main() {
   const pageErrors = [];
   const failedRequests = [];
   const assertions = [];
+  const routeMetrics = [];
+  const startedAtIso = new Date().toISOString();
 
   function assertCond(cond, msg) {
     if (!cond) throw new Error(`Browser assertion failed: ${msg}`);
@@ -196,6 +199,16 @@ async function main() {
       await evalJs('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 140)))');
     }
 
+    async function waitForSelector(selector, timeoutMs = 8000) {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        const found = await evalJs(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
+        if (found) return true;
+        await sleep(150);
+      }
+      return false;
+    }
+
     async function spaNavigate(routePath, waitMs = 650) {
       await evalJs(`(() => {
         window.history.pushState({}, '', ${JSON.stringify(routePath)});
@@ -212,13 +225,36 @@ async function main() {
       console.log(`[screenshot] ${relPath}`);
     }
 
-    async function checkLayout(label) {
-      return await evalJs(`(() => {
+    async function checkLayout(label, verifyLazyImages = false) {
+      if (verifyLazyImages) {
+        await evalJs(`(async () => {
+          const imgs = Array.from(document.querySelectorAll('img'));
+          for (const img of imgs) {
+            if (img.loading === 'lazy') img.loading = 'eager';
+            img.scrollIntoView({ behavior: 'instant', block: 'center' });
+            await new Promise((r) => setTimeout(r, 60));
+          }
+          await Promise.all(
+            imgs.map((img) => {
+              if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+              return new Promise((resolve) => {
+                const timer = setTimeout(resolve, 4000);
+                img.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
+                img.addEventListener('error', () => { clearTimeout(timer); resolve(); }, { once: true });
+              });
+            }),
+          );
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          document.documentElement.scrollTop = 0;
+          await new Promise((r) => setTimeout(r, 150));
+        })()`);
+      }
+      const res = await evalJs(`(() => {
         const imgs = Array.from(document.querySelectorAll('img')).map((img) => ({
           src: img.getAttribute('src'),
           complete: img.complete,
           naturalWidth: img.naturalWidth,
-          ok: img.complete ? img.naturalWidth > 0 : img.getAttribute('loading') === 'lazy',
+          ok: ${verifyLazyImages ? 'img.complete && img.naturalWidth > 0' : "(img.complete ? img.naturalWidth > 0 : img.getAttribute('loading') === 'lazy')"},
         }));
         const broken = imgs.filter((i) => !i.ok);
         const h1 = document.querySelector('h1');
@@ -227,11 +263,18 @@ async function main() {
         const bodyTransform = getComputedStyle(document.body).transform;
         const rawSelectCount = document.querySelectorAll('select').length;
         const comboboxHeights = Array.from(document.querySelectorAll('button[role="combobox"]')).map((el) => el.getBoundingClientRect().height);
+        const domNodes = document.querySelectorAll('*').length;
+        const hasMain = Boolean(document.querySelector('main'));
+        const hasNav = Boolean(document.querySelector('nav'));
+        const navEntry = performance.getEntriesByType('navigation')[0];
+        const fcpEntry = performance.getEntriesByName('first-contentful-paint')[0];
         return {
           label: ${JSON.stringify(label)},
+          path: window.location.pathname,
           scrollWidth: document.documentElement.scrollWidth,
           innerWidth: window.innerWidth,
           overflow: document.documentElement.scrollWidth > window.innerWidth,
+          totalImages: imgs.length,
           brokenCount: broken.length,
           broken,
           h1Size,
@@ -239,9 +282,28 @@ async function main() {
           bodyTransform,
           rawSelectCount,
           comboboxHeights,
+          domNodes,
+          hasMain,
+          hasNav,
+          fcpMs: fcpEntry ? Math.round(fcpEntry.startTime) : null,
+          domContentLoadedMs: navEntry ? Math.round(navEntry.domContentLoadedEventEnd) : null,
           mainWidth: (document.querySelector('main') || document.body).getBoundingClientRect().width,
         };
       })()`);
+      routeMetrics.push({
+        label: res.label,
+        path: res.path,
+        viewport: `${res.innerWidth}`,
+        overflow: res.overflow,
+        totalImages: res.totalImages,
+        brokenCount: res.brokenCount,
+        domNodes: res.domNodes,
+        hasMain: res.hasMain,
+        hasNav: res.hasNav,
+        fcpMs: res.fcpMs,
+        domContentLoadedMs: res.domContentLoadedMs,
+      });
+      return res;
     }
 
     async function loginRole(demoEmail) {
@@ -260,16 +322,17 @@ async function main() {
     // -----------------------------------------------------------------------
     await setViewport(1440, 900, false);
     await goto('/', 1100);
-    const home1440 = await checkLayout('home-1440');
+    const home1440 = await checkLayout('home-1440', true);
     assertCond(!home1440.overflow, 'Home 1440px zero horizontal overflow');
-    assertCond(home1440.brokenCount === 0, `Home images loaded (${home1440.brokenCount} broken)`);
+    assertCond(home1440.brokenCount === 0 && home1440.totalImages >= 5, `Home all ${home1440.totalImages} bundled production photos decoded (${home1440.brokenCount} broken)`);
     assertCond(home1440.h1Size >= 40, `Home Hero headline large scale (${home1440.h1Size}px)`);
     assertCond(home1440.zoomApplied === '1' || home1440.zoomApplied === 'normal', 'No CSS zoom hack');
     assertCond(home1440.bodyTransform === 'none', 'No body transform scale hack');
+    assertCond(home1440.hasMain && home1440.hasNav, 'Home contains semantic <main> and <nav> landmarks');
     await capture('public/01-home-1440.png');
 
     await spaNavigate('/timetable', 800);
-    const tt1440 = await checkLayout('timetable-1440');
+    const tt1440 = await checkLayout('timetable-1440', true);
     assertCond(!tt1440.overflow && tt1440.brokenCount === 0, 'Timetable hero & filters clean at 1440px');
     assertCond(tt1440.rawSelectCount === 0, 'Zero raw <select> elements on Timetable');
     await evalJs(`document.querySelector('button[role="combobox"]')?.click()`);
@@ -281,26 +344,38 @@ async function main() {
     await sleep(200);
 
     await spaNavigate('/trainers', 750);
-    const trLayout = await checkLayout('trainers-1440');
+    const trLayout = await checkLayout('trainers-1440', true);
     assertCond(!trLayout.overflow && trLayout.brokenCount === 0, 'Trainers photo hero & roster loaded cleanly');
     await capture('public/03-trainers-1440.png');
 
     await spaNavigate('/membership-plans', 750);
-    const plansLayout = await checkLayout('plans-1440');
+    const plansLayout = await checkLayout('plans-1440', true);
     assertCond(!plansLayout.overflow && plansLayout.brokenCount === 0, 'Plans photo hero & matrix loaded cleanly');
     await capture('public/04-plans-1440.png');
 
     // Public Membership Prestige Collection Coverflow + 360° 3D Metal Card Studio (Journeys A & B)
-    await spaNavigate('/membership-collection', 1350);
+    await spaNavigate('/membership-collection', 600);
+    await waitForSelector('[data-coverflow-card]', 8000);
+    await sleep(450);
     const collLayout = await checkLayout('membership-collection-1440');
     const coverflowCount = await evalJs(`document.querySelectorAll('[data-coverflow-card]').length`);
     const collText = await evalJs(`document.body.textContent || ''`);
-    // Public collection verifies 0 private member leaks and 0 internal jargon (R7-18)
+    // Public collection verifies 0 private member leaks, 0 internal jargon, and APEX ELITE single-source-of-truth parity
     assertCond(!collLayout.overflow && collLayout.rawSelectCount === 0, 'Public /membership-collection zero overflow & portal controls');
     assertCond(coverflowCount === 4, `Coverflow renders all 4 metal card tiers (${coverflowCount}/4)`);
     assertCond(
       !collText.includes('SPECIMEN') && !collText.includes('GLSL') && !collText.includes('Nguyen Van A'),
       'Public /membership-collection shows zero SPECIMEN/GLSL jargon and zero private member identity leaks',
+    );
+    assertCond(
+      !collText.includes('PRO/ELITE') && collText.includes('ELITE'),
+      'Public /membership-collection APEX qualification matches single-source-of-truth (requires ELITE, never PRO/ELITE)',
+    );
+    assertCond(
+      (collText.includes('Bảo lưu') || collText.includes('Freeze')) &&
+        (collText.includes('Gia hạn') || collText.includes('Renewal')) &&
+        (collText.includes('Nâng cấp') || collText.includes('Upgrade')),
+      'Public /membership-collection displays fixed Freeze, Renewal, Upgrade & Cancellation policy cards',
     );
     await capture('membership/01-public-coverflow-apex-1440.png');
 
@@ -360,7 +435,9 @@ async function main() {
     }
 
     // Public Spatial 3D Overview + Blender GLTF Hydration + Isometric + Top-Down + Reception + All Zones + Reformer Close-Up + 2D Parity
-    await spaNavigate('/facility', 1800);
+    await spaNavigate('/facility', 700);
+    await waitForSelector('[data-spatial-mode="3d"] canvas', 10000);
+    await sleep(1200);
     await evalJs(`(() => {
       const wrap = document.getElementById('facility-spatial-viewer') || document.querySelector('canvas');
       if (wrap) wrap.scrollIntoView({ behavior: 'instant', block: 'start' });
@@ -381,8 +458,8 @@ async function main() {
     assertCond(!facLayout.overflow && facLayout.rawSelectCount === 0, 'Public Facility 3D zero overflow & portal controls');
     assertCond(spatialTelemetry.canvasW > 500 && spatialTelemetry.canvasH > 350, `Spatial 3D canvas sized properly (${spatialTelemetry.canvasW}x${spatialTelemetry.canvasH})`);
     assertCond(
-      spatialTelemetry.gltfHydrated === 'true' && spatialTelemetry.triangles > 14000,
-      `Blender 5.3 GLB architectural + equipment assets hydrated via GLTFLoader (gltfHydrated=${spatialTelemetry.gltfHydrated}, drawCalls=${spatialTelemetry.drawCalls}, triangles=${spatialTelemetry.triangles})`,
+      spatialTelemetry.gltfHydrated === 'true' && spatialTelemetry.triangles > 14000 && spatialTelemetry.drawCalls <= 160,
+      `Blender 5.3 GLB architectural + equipment assets hydrated & batched via GLTFLoader (gltfHydrated=${spatialTelemetry.gltfHydrated}, drawCalls=${spatialTelemetry.drawCalls}, triangles=${spatialTelemetry.triangles})`,
     );
     await capture('spatial/01-spatial-3d-overview-1440.png');
 
@@ -470,30 +547,42 @@ async function main() {
     );
     await capture('member/01-member-portal-1440.png');
 
-    await spaNavigate('/member/collection', 1100);
+    await spaNavigate('/member/collection', 800);
+    await waitForSelector('[data-coverflow-card]', 8000);
+    await sleep(600);
     const memCollText = await evalJs('document.body.textContent || ""');
     assertCond(
       !memCollText.includes('SPECIMEN') && memCollText.includes('KNTQ-0001'),
       'Authenticated Member /member/collection personalizes 3D Card with own member identity and zero technical leaks',
     );
     // Submit real TierServiceRequest via Member UI (R7-11 + R7-21 behavioral check)
-    const serviceReqSubmitted = await evalJs(`(() => {
+    const serviceReqSubmitted = await evalJs(`(async () => {
       const input = Array.from(document.querySelectorAll('input')).find((el) =>
         (el.placeholder || '').includes('đánh giá thể chất') || (el.placeholder || '').includes('Schedule 1-on-1'),
       );
       if (!input) return false;
+      input.scrollIntoView({ behavior: 'instant', block: 'center' });
+      input.focus();
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      setter.call(input, 'E2E Phase 8 Recovery Assessment');
+      setter.call(input, 'E2E Phase 9 Recovery Assessment');
       input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 350))));
       const form = input.closest('form');
       if (!form) return false;
-      form.requestSubmit();
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.click();
+      else form.requestSubmit();
       return true;
     })()`);
-    await sleep(450);
-    const memAfterReqText = await evalJs('document.body.textContent || ""');
+    let memAfterReqText = '';
+    for (let i = 0; i < 20; i++) {
+      await sleep(150);
+      memAfterReqText = await evalJs('document.body.textContent || ""');
+      if (memAfterReqText.includes('E2E Phase 9 Recovery Assessment')) break;
+    }
     assertCond(
-      serviceReqSubmitted && memAfterReqText.includes('E2E Phase 8 Recovery Assessment'),
+      serviceReqSubmitted && memAfterReqText.includes('E2E Phase 9 Recovery Assessment'),
       'Member /member/collection submits stateful TierServiceRequest persisted in IndexedDB',
     );
     await capture('membership/11-member-personalized-collection-1440.png');
@@ -549,20 +638,46 @@ async function main() {
     );
     await capture('membership/13-reception-checkin-standing-1440.png');
 
+    await spaNavigate('/reception/bookings', 700);
+    const recBkLayout = await checkLayout('reception-bookings');
+    assertCond(!recBkLayout.overflow && recBkLayout.rawSelectCount === 0, 'Reception Bookings fluid 2-column workspace zero overflow');
+    await capture('staff/01b-reception-bookings-1440.png');
+
     await loginRole('trainer@kinetiq.demo');
     await spaNavigate('/trainer', 700);
     await capture('staff/02-trainer-roster-1440.png');
+
+    await spaNavigate('/trainer/classes/ses_pilates_demo13', 700);
+    const trSesLayout = await checkLayout('trainer-session-detail');
+    assertCond(!trSesLayout.overflow, 'Trainer class attendance & Trial Visitor page renders cleanly');
+    await capture('staff/02b-trainer-session-1440.png');
 
     await loginRole('finance@kinetiq.demo');
     await spaNavigate('/finance/refunds', 700);
     await capture('staff/03-finance-refunds-1440.png');
 
-    // Manager Workspace + Center Settings + Maintenance Spatial 3D
+    // Manager Workspace + Suspended Member Detail + Finance Routes + Center Settings + Persistent GLSL Spatial Overlay Toggle
     await loginRole('manager@kinetiq.demo');
     await spaNavigate('/management', 800);
     const mgr1440 = await checkLayout('management-1440');
     assertCond(!mgr1440.overflow && mgr1440.rawSelectCount === 0, 'Management dashboard 1440px zero overflow & clean controls');
     await capture('management/01-dashboard-1440.png');
+
+    // Phase 9 Fix check: Suspended Member mem_045 renders 360° profile cleanly with ZERO crash
+    await spaNavigate('/management/members/mem_045', 700);
+    const suspMemText = await evalJs('document.body.textContent || ""');
+    assertCond(
+      suspMemText.includes('KNTQ-0045') || suspMemText.includes('Đình chỉ') || suspMemText.includes('Suspended'),
+      'Manager inspects SUSPENDED member /management/members/mem_045 cleanly with zero crash',
+    );
+    await capture('management/04-suspended-member-detail-1440.png');
+
+    // Phase 9 Fix check: Manager Finance routes mounted & reachable without 403/404
+    for (const mgrFinRoute of ['/management/invoices', '/management/payments', '/management/refunds']) {
+      await spaNavigate(mgrFinRoute, 500);
+      const okRoute = await evalJs(`window.location.pathname === ${JSON.stringify(mgrFinRoute)} && !document.body.textContent.includes('403')`);
+      assertCond(okRoute, `Manager finance route ${mgrFinRoute} mounted & accessible`);
+    }
 
     await spaNavigate('/management/settings', 700);
     const settingsInfo = await evalJs(`({
@@ -577,8 +692,45 @@ async function main() {
     );
     await capture('management/02-center-settings-1440.png');
 
-    await spaNavigate('/management/facility', 1100);
-    await capture('spatial/10-management-spatial-3d-1440.png');
+    await spaNavigate('/management/facility', 1500);
+    await evalJs(`(() => {
+      const wrap = document.getElementById('facility-spatial-viewer') || document.querySelector('canvas');
+      if (wrap) wrap.scrollIntoView({ behavior: 'instant', block: 'start' });
+    })()`);
+    await sleep(500);
+    const mgmtSpatialBefore = await evalJs(`(() => {
+      const host = document.querySelector('[data-spatial-mode="3d"] > div');
+      const toggle = document.querySelector('[data-overlay-toggle="true"]');
+      return {
+        gltfHydrated: host?.dataset?.gltfHydrated || 'false',
+        overlayMode: host?.dataset?.overlayMode || '',
+        overlayActive: host?.dataset?.overlayActive || 'false',
+        hasToggle: Boolean(toggle),
+        drawCalls: Number(host?.dataset?.drawCalls || 0),
+        triangles: Number(host?.dataset?.triangles || 0),
+      };
+    })()`);
+    assertCond(
+      mgmtSpatialBefore.gltfHydrated === 'true' && mgmtSpatialBefore.overlayActive === 'true' && mgmtSpatialBefore.hasToggle,
+      `Management 3D spatial viewer renders persistent GLSL overlay ON over Blender GLB (mode=${mgmtSpatialBefore.overlayMode}, drawCalls=${mgmtSpatialBefore.drawCalls}, triangles=${mgmtSpatialBefore.triangles})`,
+    );
+    await capture('spatial/10-management-spatial-overlay-on-1440.png');
+
+    // Toggle GLSL Overlay OFF and verify clean STANDARD architectural mode
+    await evalJs(`document.querySelector('[data-overlay-toggle="true"]')?.click()`);
+    await sleep(650);
+    const mgmtSpatialAfter = await evalJs(`(() => {
+      const host = document.querySelector('[data-spatial-mode="3d"] > div');
+      return {
+        overlayMode: host?.dataset?.overlayMode || '',
+        overlayActive: host?.dataset?.overlayActive || '',
+      };
+    })()`);
+    assertCond(
+      mgmtSpatialAfter.overlayMode === 'STANDARD' && mgmtSpatialAfter.overlayActive === 'false',
+      'Overlay toggle cleanly switches persistent GLSL overlay OFF (STANDARD mode)',
+    );
+    await capture('spatial/11-management-spatial-overlay-off-1440.png');
 
     await spaNavigate('/management/schedule', 750);
     const sch1440 = await checkLayout('schedule-1440');
@@ -612,15 +764,31 @@ async function main() {
       if (tabLabel === 'Chính sách 4 Hạng') {
         const queueCompleted = await evalJs(`(() => {
           const text = document.body.textContent || '';
-          if (!text.includes('E2E Phase 8 Recovery Assessment')) return false;
+          if (!text.includes('E2E Phase 9 Recovery Assessment')) return false;
           const btn = Array.from(document.querySelectorAll('button')).find((b) =>
             /Hoàn tất|Complete/i.test((b.textContent || '').trim()),
           );
           if (btn) btn.click();
           return Boolean(btn);
         })()`);
-        await sleep(400);
+        await sleep(450);
         assertCond(queueCompleted, 'Manager Tier Policies queue displays and completes member TierServiceRequest across role switch');
+
+        // Phase 9 Fix check: Completed consultation is locked and offers audited Amend/Reopen dialog
+        const lockedAndAmendReady = await evalJs(`(() => {
+          const text = document.body.textContent || '';
+          const amendBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+            /Đính chính|Amend/i.test((b.textContent || '').trim()),
+          );
+          return {
+            hasLocked: text.includes('Đã khóa') || text.includes('Locked'),
+            hasAmendBtn: Boolean(amendBtn),
+          };
+        })()`);
+        assertCond(
+          lockedAndAmendReady.hasLocked && lockedAndAmendReady.hasAmendBtn,
+          'Completed consultation record displays locked badge & audited Amend/Reopen action',
+        );
       }
       await capture(shotName);
     }
@@ -655,11 +823,15 @@ async function main() {
       { w: 1280, h: 720, mobile: false, route: '/management', shot: 'responsive/management-1280.png' },
       { w: 1024, h: 768, mobile: false, route: '/management', shot: 'responsive/management-1024.png' },
       { w: 768, h: 1024, mobile: true, route: '/management', shot: 'responsive/management-768.png' },
+      { w: 430, h: 932, mobile: true, route: '/management', shot: 'responsive/management-430.png' },
       { w: 390, h: 844, mobile: true, route: '/management', shot: 'responsive/management-390.png' },
       { w: 360, h: 800, mobile: true, route: '/management', shot: null },
       { w: 320, h: 640, mobile: true, route: '/management', shot: 'responsive/management-320.png' },
+      { w: 430, h: 932, mobile: true, route: '/membership-collection', shot: 'responsive/collection-430.png' },
       { w: 390, h: 844, mobile: true, route: '/membership-collection', shot: 'responsive/collection-390.png' },
       { w: 320, h: 640, mobile: true, route: '/membership-collection', shot: null },
+      { w: 390, h: 844, mobile: true, route: '/facility', shot: 'responsive/facility-390.png' },
+      { w: 430, h: 932, mobile: true, route: '/', shot: 'responsive/home-430.png' },
       { w: 390, h: 844, mobile: true, route: '/', shot: 'responsive/home-390.png' },
       { w: 320, h: 640, mobile: true, route: '/', shot: null },
     ];
@@ -675,9 +847,55 @@ async function main() {
     assertCond(pageErrors.length === 0, `Page uncaught exceptions = ${pageErrors.length}: ${pageErrors.join('; ')}`);
     assertCond(failedRequests.length === 0, `Failed network requests = ${failedRequests.length}: ${failedRequests.join('; ')}`);
 
+    fs.mkdirSync(path.dirname(METRICS_PATH), { recursive: true });
+    fs.writeFileSync(
+      METRICS_PATH,
+      JSON.stringify(
+        {
+          generatedAt: startedAtIso,
+          completedAt: new Date().toISOString(),
+          environment: 'headless-chromium-angle-swiftshader',
+          baseUrl: BASE_URL,
+          assertionsPassed: assertions.length,
+          consoleErrorsCount: consoleErrors.length,
+          pageErrorsCount: pageErrors.length,
+          failedRequestsCount: failedRequests.length,
+          spatialTelemetry,
+          mgmtSpatialBefore,
+          cardTelemetry,
+          routeMetrics,
+          assertions,
+        },
+        null,
+        2,
+      ),
+    );
+
     console.log('\n=== BROWSER E2E VERIFICATION SUMMARY ===');
     console.log(`Passed ${assertions.length} assertions, 0 console/page/network errors.`);
+    console.log(`Saved lab telemetry -> ${METRICS_PATH}`);
     assertions.forEach((a, i) => console.log(`  [${String(i + 1).padStart(2, '0')}] ${a}`));
+  } catch (err) {
+    console.error('\n[DIAGNOSTICS ON FAILURE]');
+    if (cdp) {
+      try {
+        const r = await cdp.send('Runtime.evaluate', {
+          expression: `({
+            path: window.location.pathname,
+            title: document.title,
+            bodySnippet: (document.body?.innerText || '').slice(0, 500),
+          })`,
+          returnByValue: true,
+        });
+        console.error('  pageSnapshot:', r?.result?.value);
+      } catch {
+        // ignore
+      }
+    }
+    console.error('  consoleErrors:', consoleErrors);
+    console.error('  pageErrors:', pageErrors);
+    console.error('  failedRequests:', failedRequests);
+    throw err;
   } finally {
     if (cdp) cdp.close();
     try {

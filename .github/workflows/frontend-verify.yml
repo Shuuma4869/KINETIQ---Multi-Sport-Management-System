@@ -8,9 +8,9 @@ on:
 
 jobs:
   verify:
-    name: Typecheck, Lint, Domain Tests & Production Build
+    name: Typecheck, Lint, Domain Tests, Build & Browser E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -30,8 +30,27 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
-      - name: Run Vitest domain & graphics regression suites
+      - name: Run Vitest domain, adversarial & graphics suites
         run: npm run test
 
       - name: Build production frontend bundle
         run: npm run build
+
+      - name: Run Headless Chromium Browser E2E, WebGL & Responsive Verification
+        env:
+          KINETIQ_PREVIEW_PORT: '4173'
+          KINETIQ_CDP_PORT: '9229'
+        run: |
+          CHROME_BIN=$(which google-chrome || which chromium-browser || which chromium)
+          echo "Using browser: $CHROME_BIN"
+          CHROME_PATH="$CHROME_BIN" npm run test:browser
+
+      - name: Upload Phase 9 Browser Verification Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kinetiq-phase9-browser-verification
+          path: |
+            docs/screenshots/phase-9/after/
+            docs/audit/phase-9-browser-metrics.json
+          retention-days: 14

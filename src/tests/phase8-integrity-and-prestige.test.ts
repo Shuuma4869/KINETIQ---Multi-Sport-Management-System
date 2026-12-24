@@ -179,6 +179,7 @@ describe('KINETIQ Phase 8 — Operational Integrity, Allocation Parity & Members
         (s) =>
           s.status === 'PUBLISHED' &&
           s.areaId === 'area_pilates' &&
+          s.trainerId === tr.trainerId &&
           parseMs(s.startTime) > parseMs(gw.getState().demoClockIso) + 90 * 60_000 &&
           computeEffectiveSessionCapacity(gw.getState(), s).remainingSpots >= 2,
       )
@@ -266,6 +267,10 @@ describe('KINETIQ Phase 8 — Operational Integrity, Allocation Parity & Members
     // Advance past sesB start + noShowFinalizeAfterMinutes + 1m -> NO_SHOW succeeds & clears equipment!
     const noShowAfter = gw.getState().settings.noShowFinalizeAfterMinutes + 12;
     gw.advanceDemoClock(adm, noShowAfter);
+    // Unassigned trainer is strictly blocked from marking Guest Pass attendance on sesB
+    const unassignedTr = gw.getState().accounts.find((a) => a.role === 'TRAINER' && a.trainerId !== sesB.trainerId)!;
+    expect(() => gw.markGuestPassAttendance(unassignedTr, gp2.id, 'NO_SHOW')).toThrow();
+
     const noShowPass = gw.markGuestPassAttendance(tr, gp2.id, 'NO_SHOW');
     expect(noShowPass.status).toBe('NO_SHOW');
     expect(noShowPass.allocatedEquipmentId).toBeUndefined();
