@@ -550,7 +550,8 @@ export const MemberCardControlPanel: React.FC<MemberCardControlPanelProps> = ({
               <div>
                 <p className="text-[#565B64]">{locale === 'vi' ? 'Vé khách mời' : 'Guest Passes'}</p>
                 <p className="font-mono-tabular font-bold text-sm text-[#17181C] mt-0.5">
-                  {upgradePreview.targetPolicy.monthlyGuestPassAllowance}/th
+                  {upgradePreview.targetPolicy.monthlyGuestPassAllowance}
+                  {locale === 'vi' ? ' vé/tháng' : '/mo'}
                   {upgradePreview.deltas.monthlyGuestPassAllowance > 0 && (
                     <span className="text-[#15803D] text-[11px] ml-1">
                       (+{upgradePreview.deltas.monthlyGuestPassAllowance})
@@ -571,21 +572,20 @@ export const MemberCardControlPanel: React.FC<MemberCardControlPanelProps> = ({
                 const pv = p.versions.find((v) => v.id === p.currentVersionId) ?? p.versions[0];
                 return {
                   value: p.id,
-                  label: `${locale === 'vi' ? p.nameVi : p.nameEn} — ${formatVnd(pv.priceVnd, locale)} (${pv.durationDays} ngày)`,
+                  label: `${locale === 'vi' ? p.nameVi : p.nameEn} — ${formatVnd(pv.priceVnd, locale)} (${pv.durationDays} ${locale === 'vi' ? 'ngày' : 'days'})`,
                 };
               })}
             />
           )}
 
-          {/* Payment Channel */}
+          {/* Payment Channel (Online / VietQR only for self-service settlement) */}
           <SelectField
-            label={locale === 'vi' ? '3. Phương thức thanh toán (mô phỏng)' : '3. Payment method (simulated)'}
-            value={paymentMethod}
+            label={locale === 'vi' ? '3. Phương thức thanh toán trực tuyến' : '3. Online payment method'}
+            value={paymentMethod === 'CASH' ? 'ONLINE_DEMO_SUCCESS' : paymentMethod}
             onChange={(v) => setPaymentMethod(v as PaymentMethod)}
             options={[
-              { value: 'ONLINE_DEMO_SUCCESS', label: locale === 'vi' ? 'Cổng VNPAY / Thẻ Online (Thành công)' : 'Online Gateway (Success)' },
-              { value: 'BANK_TRANSFER', label: locale === 'vi' ? 'Chuyển khoản VietQR 24/7' : 'VietQR Bank Transfer' },
-              { value: 'CASH', label: locale === 'vi' ? 'Thanh toán tiền mặt tại quầy' : 'Cash at Reception' },
+              { value: 'ONLINE_DEMO_SUCCESS', label: locale === 'vi' ? 'Cổng VNPAY / Thẻ Quốc tế 3DS' : 'VNPAY / Card 3DS Gateway' },
+              { value: 'BANK_TRANSFER', label: locale === 'vi' ? 'Chuyển khoản nhanh VietQR 24/7' : 'VietQR 24/7 Bank Transfer' },
             ]}
           />
 

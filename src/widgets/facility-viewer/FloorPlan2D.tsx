@@ -14,10 +14,21 @@ import {
 interface FloorPlan2DProps {
   selectedAreaId: string | null;
   selectedEquipmentId: string | null;
+  selectedRoomId?: string | null;
   onSelectArea: (area: TrainingArea) => void;
   onSelectEquipment: (eq: EquipmentItem) => void;
+  onSelectRoom?: (roomId: string | null) => void;
   overlayMode: SpatialOverlayMode;
   locale: Locale;
+}
+
+function compactCadEquipmentCode(code: string): string {
+  return code
+    .replace(/^YOGA-ST-/i, 'Y-')
+    .replace(/^PT-RIG-/i, 'PT-')
+    .replace(/^DNC-AUD-/i, 'D-')
+    .replace(/^GYM-RK-/i, 'R-')
+    .replace(/^GYM-TM-/i, 'C-');
 }
 
 const SVG_W = 920;
@@ -27,8 +38,10 @@ const SVG_PAD = 34;
 export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
   selectedAreaId,
   selectedEquipmentId,
+  selectedRoomId,
   onSelectArea,
   onSelectEquipment,
+  onSelectRoom,
   overlayMode,
   locale,
 }) => {
@@ -69,8 +82,8 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
       {/* Architectural HUD Strip */}
       <div className="px-4 py-2.5 border-b border-[#E2E4E8] bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2.5">
-          <span className="font-mono-tabular uppercase tracking-wider px-2 py-0.5 rounded bg-[#17181C] text-[#FFD43B] text-[10px] font-bold">
-            2D CAD · {canonical.geometryRevision}
+          <span className="font-mono-tabular tracking-wider px-2 py-0.5 rounded bg-[#17181C] text-[#FFD43B] text-[10px] font-bold">
+            {locale === 'vi' ? 'MẶT BẰNG 2D · 1.180 m²' : '2D BLUEPRINT · 1,180 m²'}
           </span>
           <span className="text-[#494D56]">
             {locale === 'vi'
@@ -153,13 +166,27 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
             fill="url(#kinetiq-cad-grid)"
           />
 
-          {/* Non-bookable Architectural Rooms: Lounge Bar, Women/Men Lockers & Sauna Recovery */}
+          {/* Clickable Architectural Amenity Rooms: Lounge Bar, Women/Men Lockers & Sauna Recovery */}
           {canonical.architecturalRooms.map((rm) => {
             const tl = proj(rm.minX, rm.minZ);
             const rw = rm.width * pxPerM;
             const rd = rm.depth * pxPerM;
+            const isRoomSel = selectedRoomId === rm.id;
             return (
-              <g key={rm.id} pointerEvents="none">
+              <g
+                key={rm.id}
+                role="button"
+                tabIndex={0}
+                aria-label={locale === 'vi' ? rm.labelVi : rm.labelEn}
+                onClick={() => onSelectRoom?.(rm.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectRoom?.(rm.id);
+                  }
+                }}
+                className="cursor-pointer focus:outline-none"
+              >
                 <rect
                   x={tl.u}
                   y={tl.v}
@@ -168,20 +195,10 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                   rx="4"
                   fill={rm.baseColorHex}
                   fillOpacity={0.92}
-                  stroke="#B8B1A3"
-                  strokeWidth="1"
-                  strokeDasharray="4 2"
+                  stroke={isRoomSel ? '#F5B700' : '#B8B1A3'}
+                  strokeWidth={isRoomSel ? 2.6 : 1}
+                  strokeDasharray={isRoomSel ? undefined : '4 2'}
                 />
-                <text
-                  x={tl.u + 9}
-                  y={tl.v + 14}
-                  fontSize="9.2"
-                  fontWeight="700"
-                  fill="#5A5346"
-                  fontFamily="Inter, system-ui, sans-serif"
-                >
-                  {locale === 'vi' ? rm.labelVi : rm.labelEn}
-                </text>
               </g>
             );
           })}
@@ -220,7 +237,7 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
               >
                 <defs>
                   <clipPath id={clipId}>
-                    <rect x={tl.u + 4} y={tl.v + 2} width={Math.max(20, zw - 8)} height={zd - 4} />
+                    <rect x={tl.u + 4} y={tl.v + 2} width={Math.max(20, zw - 54)} height={20} />
                   </clipPath>
                 </defs>
                 <rect
@@ -238,32 +255,32 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                   <rect x={tl.u} y={tl.v} width={zw} height={zd} rx="4" fill="url(#overcap-hatch)" />
                 )}
 
-                {/* Single-row clipped header strip so metric text NEVER collides with equipment silhouettes */}
+                {/* Left-clipped title + right-anchored metric badge so labels NEVER overlap */}
                 <g clipPath={`url(#${clipId})`}>
                   <text
-                    x={tl.u + 9}
+                    x={tl.u + 8}
                     y={tl.v + 15}
-                    fontSize="10"
+                    fontSize="9.5"
                     fontWeight="700"
                     fill="#17181C"
                     fontFamily="Inter, system-ui, sans-serif"
                   >
                     {isNarrow ? zone.code : `${zone.code} · ${locale === 'vi' ? zone.nameVi : zone.nameEn}`}
                   </text>
-                  {metric && (
-                    <text
-                      x={tl.u + zw - 9}
-                      y={tl.v + 15}
-                      textAnchor="end"
-                      fontSize="9"
-                      fontWeight="700"
-                      fill={metric.isOverCapacity ? '#B42318' : '#494D56'}
-                      fontFamily="ui-monospace, monospace"
-                    >
-                      {overlayMode !== 'STANDARD' && metric.hasData ? `${metric.ratioPercent}%` : `${area.areaSqm}m²`}
-                    </text>
-                  )}
                 </g>
+                {metric && (
+                  <text
+                    x={tl.u + zw - 8}
+                    y={tl.v + 15}
+                    textAnchor="end"
+                    fontSize="8.8"
+                    fontWeight="700"
+                    fill={metric.isOverCapacity ? '#B42318' : '#494D56'}
+                    fontFamily="ui-monospace, monospace"
+                  >
+                    {overlayMode !== 'STANDARD' && metric.hasData ? `${metric.ratioPercent}%` : `${area.areaSqm} m²`}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -298,15 +315,15 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                 ) : fx.kind === 'SAUNA_CABIN' ? (
                   <g>
                     <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="3" fill="#E3B386" stroke="#8E5423" strokeWidth="1.2" />
-                    <text x="0" y="3" textAnchor="middle" fontSize="8" fontWeight="700" fill="#5E310D" fontFamily="Inter, system-ui, sans-serif">
-                      CEDAR SAUNA
+                    <text x="0" y="3" textAnchor="middle" fontSize="7.4" fontWeight="700" fill="#5E310D" fontFamily="Inter, system-ui, sans-serif">
+                      {locale === 'vi' ? 'SAUNA GỖ' : 'CEDAR SAUNA'}
                     </text>
                   </g>
                 ) : fx.kind === 'COLD_PLUNGE' ? (
                   <g>
                     <rect x={-fw / 2} y={-fd / 2} width={fw} height={fd} rx="4" fill="#A5DFE6" stroke="#0E7490" strokeWidth="1.2" />
-                    <text x="0" y="3" textAnchor="middle" fontSize="7" fontWeight="700" fill="#155E75" fontFamily="Inter, system-ui, sans-serif">
-                      COLD
+                    <text x="0" y="3" textAnchor="middle" fontSize="6.8" fontWeight="700" fill="#155E75" fontFamily="Inter, system-ui, sans-serif">
+                      {locale === 'vi' ? 'HỒ LẠNH' : 'COLD'}
                     </text>
                   </g>
                 ) : fx.kind === 'SHOWER_CUBICLE' ? (
@@ -340,12 +357,12 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                     x="0"
                     y="3"
                     textAnchor="middle"
-                    fontSize="9"
+                    fontSize="8.5"
                     fontWeight="700"
                     fill="#FFD43B"
                     fontFamily="Inter, system-ui, sans-serif"
                   >
-                    RECEPTION
+                    {locale === 'vi' ? 'LỄ TÂN' : 'RECEPTION'}
                   </text>
                 )}
               </g>
@@ -511,17 +528,20 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
                   />
                 )}
 
-                {/* Compact Equipment Code Badge */}
+                {/* Compact Collision-Free Equipment Code Badge with White Halo */}
                 <text
                   x="0"
-                  y={dPx / 2 + 9}
+                  y={dPx / 2 + 8.5}
                   textAnchor="middle"
-                  fontSize="7.5"
+                  fontSize="7"
                   fontWeight="700"
                   fill={isMaint ? '#B42318' : '#17181C'}
+                  stroke="#FFFFFF"
+                  strokeWidth="2.4"
+                  paintOrder="stroke"
                   fontFamily="ui-monospace, monospace"
                 >
-                  {eqNode.code}
+                  {compactCadEquipmentCode(eqNode.code)}
                 </text>
 
                 {isMaint && (
@@ -567,13 +587,50 @@ export const FloorPlan2D: React.FC<FloorPlan2DProps> = ({
             );
           })}
 
+          {/* Top-Layer Collision-Free Architectural Room Labels (Placed in Open Floor Clearances) */}
+          {canonical.architecturalRooms.map((rm) => {
+            const tl = proj(rm.minX, rm.minZ);
+            const rw = rm.width * pxPerM;
+            const rd = rm.depth * pxPerM;
+            const isSauna = rm.id === 'room_sauna_recovery';
+            const pillW = Math.min(rw - 12, 148);
+            const pillX = tl.u + (rw - pillW) / 2;
+            const pillY = isSauna ? tl.v + rd - 20 : tl.v + rd / 2 - 7;
+            return (
+              <g key={`lbl_${rm.id}`} pointerEvents="none">
+                <rect
+                  x={pillX}
+                  y={pillY}
+                  width={pillW}
+                  height={15}
+                  rx="7.5"
+                  fill="#FFFFFF"
+                  fillOpacity="0.92"
+                  stroke="#D8D2C5"
+                  strokeWidth="0.8"
+                />
+                <text
+                  x={pillX + pillW / 2}
+                  y={pillY + 10.5}
+                  textAnchor="middle"
+                  fontSize="8"
+                  fontWeight="700"
+                  fill="#3F3A31"
+                  fontFamily="Inter, system-ui, sans-serif"
+                >
+                  {locale === 'vi' ? rm.labelVi : rm.labelEn}
+                </text>
+              </g>
+            );
+          })}
+
           {/* Architectural Scale Bar & Compass */}
           <g transform={`translate(${slabOrigin.u + 12}, ${SVG_H - 18})`} pointerEvents="none">
             <line x1="0" y1="0" x2={pxPerM * 5} y2="0" stroke="#17181C" strokeWidth="2" />
             <line x1="0" y1="-4" x2="0" y2="4" stroke="#17181C" strokeWidth="1.5" />
             <line x1={pxPerM * 5} y1="-4" x2={pxPerM * 5} y2="4" stroke="#17181C" strokeWidth="1.5" />
             <text x={pxPerM * 5 + 8} y="3" fontSize="9.5" fontWeight="700" fill="#17181C" fontFamily="ui-monospace, monospace">
-              5 m · NORTH ↑
+              {locale === 'vi' ? '5 m · HƯỚNG BẮC ↑' : '5 m · NORTH ↑'}
             </text>
           </g>
         </svg>

@@ -8,7 +8,6 @@ import { formatDisplayDate, formatDisplayDateTime, formatDisplayTime, parseMs } 
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
-import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
 import {
   MembershipStandingBadge,
   MembershipTierBadge,
@@ -67,7 +66,6 @@ export const TrainerDashboardPage: React.FC = () => {
         title={
           locale === 'vi' ? `Lịch giảng dạy — ${account?.displayName}` : `Coach Roster — ${account?.displayName}`
         }
-        meta={<LiveClockBadge locale={locale} compact />}
       />
 
       <FilterBar
@@ -359,6 +357,14 @@ export const TrainerClassAttendancePage: React.FC = () => {
           {pagedRoster.map((bk) => {
             const m = db.members.find((mem) => mem.id === bk.memberId);
             const rosterIdentity = m ? evaluateMemberIdentity(db, m.id) : null;
+            const dossier = m ? (db.memberDossiers ?? []).find((d) => d.memberId === m.id) : undefined;
+            const latestAssess = m
+              ? (db.fitnessAssessments ?? [])
+                  .filter((a) => a.memberId === m.id && a.injuryPrecautions)
+                  .sort((a, b) => parseMs(b.recordedAt) - parseMs(a.recordedAt))[0]
+              : undefined;
+            const medicalWarning = latestAssess?.injuryPrecautions || dossier?.medicalNotes;
+            const missingParq = Boolean(dossier && !dossier.parqCompleted);
             return (
               <div key={bk.id} className="py-3.5 first:pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
@@ -374,11 +380,21 @@ export const TrainerClassAttendancePage: React.FC = () => {
                         />
                       </>
                     )}
+                    {missingParq && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#FFF7D6] border border-[#F5B700]/50 text-[10.5px] font-semibold text-[#92400E]">
+                        {locale === 'vi' ? 'Chưa ký PAR-Q' : 'PAR-Q Pending'}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-[#686D76]">
                     {m?.memberCode} {bk.allocatedEquipmentId ? `· ${formatEquipmentLabel(db, bk.allocatedEquipmentId, locale)}` : ''} ·{' '}
                     {translateStatus(bk.status, locale)}
                   </p>
+                  {medicalWarning && (
+                    <p className="text-[11px] font-medium text-[#B42318] bg-[#FDECE9]/80 border border-[#B42318]/20 rounded-[8px] px-2.5 py-1 inline-block">
+                      {locale === 'vi' ? 'Lưu ý y tế / Chấn thương:' : 'Medical / Injury Alert:'} {medicalWarning}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {bk.status === 'CONFIRMED' ? (
@@ -435,7 +451,7 @@ export const TrainerClassAttendancePage: React.FC = () => {
                     </div>
                     <p className="font-mono-tabular text-[11px] text-[#565B64]">
                       {lead?.phone ?? ''}
-                      {eq ? ` · ${eq.toUpperCase()}` : ''}
+                      {eq ? ` · ${formatEquipmentLabel(db, eq, locale)}` : ''}
                     </p>
                   </div>
                   {(trl.status === 'SCHEDULED' || trl.status === 'ARRIVED') && (
@@ -449,7 +465,11 @@ export const TrainerClassAttendancePage: React.FC = () => {
                             try {
                               serviceGateway.markTrialAttendance(account, trl.id, 'ARRIVED');
                               soundEngine.play('attendance.marked');
-                              pushToast({ kind: 'success', title: `${lead?.fullName ?? trl.id} -> ARRIVED`, silent: true });
+                              pushToast({
+                                kind: 'success',
+                                title: `${lead?.fullName ?? trl.id}: ${translateStatus('ARRIVED', locale)}`,
+                                silent: true,
+                              });
                             } catch (err) {
                               soundEngine.play('action.error');
                               setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
@@ -467,7 +487,11 @@ export const TrainerClassAttendancePage: React.FC = () => {
                           try {
                             serviceGateway.markTrialAttendance(account, trl.id, 'COMPLETED');
                             soundEngine.play('attendance.marked');
-                            pushToast({ kind: 'success', title: `${lead?.fullName ?? trl.id} -> COMPLETED`, silent: true });
+                            pushToast({
+                              kind: 'success',
+                              title: `${lead?.fullName ?? trl.id}: ${translateStatus('COMPLETED', locale)}`,
+                              silent: true,
+                            });
                           } catch (err) {
                             soundEngine.play('action.error');
                             setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
@@ -485,7 +509,11 @@ export const TrainerClassAttendancePage: React.FC = () => {
                             try {
                               serviceGateway.markTrialAttendance(account, trl.id, 'NO_SHOW');
                               soundEngine.play('action.warning');
-                              pushToast({ kind: 'warning', title: `${lead?.fullName ?? trl.id} -> NO_SHOW`, silent: true });
+                              pushToast({
+                                kind: 'warning',
+                                title: `${lead?.fullName ?? trl.id}: ${translateStatus('NO_SHOW', locale)}`,
+                                silent: true,
+                              });
                             } catch (err) {
                               soundEngine.play('action.error');
                               setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));

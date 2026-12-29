@@ -125,8 +125,9 @@ export function createRecurringSeriesCmd(
     effectiveFromDate: string;
     weeksCount: number;
     configuredCapacity?: number;
+    skipConflicts?: boolean;
   },
-): { series: ScheduleSeries; createdSessions: ClassSession[] } {
+): { series: ScheduleSeries; createdSessions: ClassSession[]; skippedDates: string[] } {
   const auth = assertCapability(actor, 'MANAGE_SCHEDULE');
   const draft = cloneState(ctx.getState());
   const srv = draft.services.find((s) => s.id === input.serviceId);
@@ -155,6 +156,7 @@ export function createRecurringSeriesCmd(
   };
 
   const createdSessions: ClassSession[] = [];
+  const skippedDates: string[] = [];
   const totalDays = input.weeksCount * 7;
 
   for (let d = 0; d < totalDays; d++) {
@@ -172,6 +174,10 @@ export function createRecurringSeriesCmd(
       requiredEquipmentType: srv.requiresEquipmentType,
     });
     if (conflict.hasConflict) {
+      if (input.skipConflicts) {
+        skippedDates.push(getVnDateKey(candidateIso));
+        continue;
+      }
       throw new KinetiqBusinessError(conflict.conflicts[0].code, conflict.conflicts[0].messageVi, {
         overrideVi: `Xung đột lịch định kỳ ngày ${getVnDateKey(candidateIso)}: ${conflict.conflicts[0].messageVi}`,
         overrideEn: `Recurring conflict on ${getVnDateKey(candidateIso)}: ${conflict.conflicts[0].messageEn}`,
@@ -211,7 +217,7 @@ export function createRecurringSeriesCmd(
     `${createdSessions.length} sessions`,
   );
   ctx.commit(draft);
-  return { series, createdSessions };
+  return { series, createdSessions, skippedDates };
 }
 
 export function updateSessionWithScopeCmd(

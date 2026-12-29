@@ -47,11 +47,11 @@ function computeCardStudioFov(aspect: number): number {
 }
 
 const CARD_CAMERA_POSES: Record<CardStudioPreset, Pose> = {
-  FRONT: { pos: [0, 0, 13.4], target: [0, 0, 0] },
-  BACK_180: { pos: [0, 0, -13.4], target: [0, 0, 0] },
-  ANGLE_45: { pos: [8.8, 2.55, 10.4], target: [0, 0, 0] },
-  EDGE_90: { pos: [11.2, 0.42, 1.15], target: [0, 0, 0] },
-  ANGLE_270: { pos: [-8.8, 1.8, -8.8], target: [0, 0, 0] },
+  FRONT: { pos: [0, 0, 14.0], target: [0, 0, 0] },
+  BACK_180: { pos: [0, 0, -14.0], target: [0, 0, 0] },
+  ANGLE_45: { pos: [9.4, 2.25, 11.4], target: [0, 0, 0] },
+  EDGE_90: { pos: [11.8, 0.42, 1.2], target: [0, 0, 0] },
+  ANGLE_270: { pos: [-9.4, 1.9, -9.6], target: [0, 0, 0] },
   MACRO_LOGO: { pos: [-2.6, 1.35, 4.5], target: [-3.35, 1.88, 0.1] },
   MACRO_CREST: { pos: [2.4, 1.35, 4.6], target: [1.35, 1.74, 0.1] },
   MACRO_ENGRAVING: { pos: [2.9, -0.7, 4.0], target: [0.5, 0.1, 0.1] },
@@ -255,6 +255,8 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     let isIntersecting = true;
     let targetTiltX = 0;
     let targetTiltY = 0;
+    let targetSheen = 0.42;
+    let currentSheen = 0.42;
 
     const requestRender = () => {
       if (renderQueued) return;
@@ -298,7 +300,7 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
     controls.addEventListener('end', onControlsEnd);
     controls.addEventListener('change', requestRender);
 
-    // Damped hover-parallax micro-tilt (±8°) for tactile metal showcase feel
+    // Damped hover-parallax micro-tilt (±8°) + dynamic metallic uHoverSheen tracking
     const runTiltStep = () => {
       if (isSpinActive || isDragging) {
         tiltRaf = 0;
@@ -306,13 +308,22 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
       }
       builtCard.root.rotation.x += (targetTiltX - builtCard.root.rotation.x) * 0.12;
       builtCard.root.rotation.y += (targetTiltY - builtCard.root.rotation.y) * 0.12;
+      currentSheen += (targetSheen - currentSheen) * 0.14;
+      builtCard.sweepMaterials.forEach((m) => {
+        m.uniforms.uHoverSheen.value = currentSheen;
+      });
       requestRender();
       if (
         Math.abs(targetTiltX - builtCard.root.rotation.x) < 0.001 &&
-        Math.abs(targetTiltY - builtCard.root.rotation.y) < 0.001
+        Math.abs(targetTiltY - builtCard.root.rotation.y) < 0.001 &&
+        Math.abs(targetSheen - currentSheen) < 0.003
       ) {
         builtCard.root.rotation.x = targetTiltX;
         builtCard.root.rotation.y = targetTiltY;
+        currentSheen = targetSheen;
+        builtCard.sweepMaterials.forEach((m) => {
+          m.uniforms.uHoverSheen.value = currentSheen;
+        });
         tiltRaf = 0;
         return;
       }
@@ -326,12 +337,14 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
       const ny = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
       targetTiltY = nx * 0.14;
       targetTiltX = ny * 0.1;
+      targetSheen = Math.min(0.95, 0.52 + Math.hypot(nx, ny) * 0.34);
       if (!tiltRaf) tiltRaf = requestAnimationFrame(runTiltStep);
     };
     const onPointerLeaveTilt = () => {
       if (isSpinActive || isDragging) return;
       targetTiltX = 0;
       targetTiltY = 0;
+      targetSheen = 0.42;
       if (!tiltRaf) tiltRaf = requestAnimationFrame(runTiltStep);
     };
     renderer.domElement.addEventListener('pointermove', onPointerMoveTilt);
@@ -456,6 +469,9 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
         phase += dt * 0.62;
         builtCard.root.rotation.y = phase;
         builtCard.root.rotation.x = Math.sin(phase * 1.1) * 0.095;
+        builtCard.sweepMaterials.forEach((m) => {
+          m.uniforms.uHoverSheen.value = 0.62 + Math.abs(Math.sin(phase * 1.4)) * 0.28;
+        });
         requestRender();
         spinRaf = requestAnimationFrame(stepSpin);
       };
@@ -598,10 +614,10 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
   }, [webglState.supported, fallbackBackSide, tierCode, artwork, personalization]);
 
   const heightClass = isExpanded
-    ? 'h-[620px]'
+    ? 'flex-1 min-h-[380px]'
     : compactHeight
-      ? 'h-[380px] sm:h-[420px]'
-      : 'h-[440px] sm:h-[500px]';
+      ? 'h-[360px] sm:h-[410px]'
+      : 'h-[420px] sm:h-[480px]';
 
   return (
     <div
@@ -609,11 +625,11 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
       data-active-preset={activePreset}
       className={
         isExpanded
-          ? 'fixed inset-4 z-50 rounded-[20px] bg-[#0F1116] border border-[#C6A15B]/40 p-4 flex flex-col justify-between shadow-2xl'
-          : 'space-y-3'
+          ? 'fixed inset-4 z-50 rounded-[20px] bg-[#0D0F14] border border-[#C6A15B]/45 overflow-hidden flex flex-col shadow-2xl'
+          : 'rounded-[16px] overflow-hidden border border-[#2B2F3A] bg-[#0D0F14] flex flex-col'
       }
     >
-      <div className={`relative w-full ${heightClass} rounded-[16px] overflow-hidden border border-[#2B2F3A] bg-[#111319]`}>
+      <div className={`relative w-full ${heightClass} bg-[#111319]`}>
         {webglState.supported ? (
           <div
             ref={hostRef}
@@ -741,66 +757,69 @@ export const CardStudio360: React.FC<CardStudio360Props> = ({
           </div>
         )}
 
-        {/* Bottom Camera & Macro Inspection Dock */}
-        {webglState.supported && (
-          <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-1.5 bg-[#0D0F14]/92 backdrop-blur-md border border-white/12 rounded-[12px] p-1.5 text-white">
-            <div className="flex flex-wrap items-center gap-1">
-              {(
-                [
-                  ['FRONT', locale === 'vi' ? 'Mặt trước' : 'Front'],
-                  ['BACK_180', locale === 'vi' ? 'Mặt sau' : 'Back 180°'],
-                  ['ANGLE_45', '45°'],
-                  ['EDGE_90', locale === 'vi' ? 'Cạnh vát' : 'Bevel Edge'],
-                ] as Array<[CardStudioPreset, string]>
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={activePreset === key}
-                  onClick={() => selectPreset(key, key === 'BACK_180' || key === 'FRONT')}
-                  className={`h-7 px-2.5 rounded-[7px] text-[11px] font-semibold cursor-pointer transition-colors ${
-                    activePreset === key
-                      ? 'bg-[#E2BE75] text-[#111216]'
-                      : 'text-[#D6DAE2] hover:bg-white/10'
-                  }`}
-                >
-                  {key === 'BACK_180' && <RefreshCw className="w-3 h-3 inline mr-1" />}
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1 border-t sm:border-t-0 sm:border-l border-white/12 pt-1 sm:pt-0 sm:pl-2">
-              <span className="text-[10px] font-mono-tabular uppercase text-[#9EA3AE] px-1 inline-flex items-center gap-1">
-                <Eye className="w-3 h-3 text-[#E2BE75]" />
-                Macro:
-              </span>
-              {(
-                [
-                  ['MACRO_LOGO', 'Logo'],
-                  ['MACRO_CREST', locale === 'vi' ? 'Huy hiệu' : 'Crest'],
-                  ['MACRO_ENGRAVING', locale === 'vi' ? 'Vân khắc' : 'Engraving'],
-                  ['MACRO_SERIAL', 'Serial'],
-                ] as Array<[CardStudioPreset, string]>
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={activePreset === key}
-                  onClick={() => selectPreset(key)}
-                  className={`h-7 px-2 rounded-[7px] text-[11px] font-medium cursor-pointer transition-colors ${
-                    activePreset === key
-                      ? 'bg-white text-[#111216] font-semibold'
-                      : 'text-[#C8CDD6] hover:bg-white/10'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* Undocked Bottom Camera & Macro Inspection Bar (0px overlap on 3D card face at all angles) */}
       </div>
+      {webglState.supported && (
+        <div
+          data-card-studio-dock="true"
+          className="flex flex-wrap items-center justify-between gap-2 bg-[#0D0F14] border-t border-white/12 px-3 py-2 text-white"
+        >
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                ['FRONT', locale === 'vi' ? 'Mặt trước' : 'Front'],
+                ['BACK_180', locale === 'vi' ? 'Mặt sau' : 'Back 180°'],
+                ['ANGLE_45', '45°'],
+                ['EDGE_90', locale === 'vi' ? 'Cạnh vát' : 'Bevel Edge'],
+              ] as Array<[CardStudioPreset, string]>
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={activePreset === key}
+                onClick={() => selectPreset(key, key === 'BACK_180' || key === 'FRONT')}
+                className={`h-7 px-2.5 rounded-[7px] text-[11px] font-semibold cursor-pointer transition-colors ${
+                  activePreset === key
+                    ? 'bg-[#E2BE75] text-[#111216]'
+                    : 'text-[#D6DAE2] hover:bg-white/10'
+                }`}
+              >
+                {key === 'BACK_180' && <RefreshCw className="w-3 h-3 inline mr-1" />}
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 border-t sm:border-t-0 sm:border-l border-white/12 pt-1.5 sm:pt-0 sm:pl-2.5">
+            <span className="text-[10px] font-mono-tabular uppercase text-[#9EA3AE] px-1 inline-flex items-center gap-1">
+              <Eye className="w-3 h-3 text-[#E2BE75]" />
+              Macro:
+            </span>
+            {(
+              [
+                ['MACRO_LOGO', 'Logo'],
+                ['MACRO_CREST', locale === 'vi' ? 'Huy hiệu' : 'Crest'],
+                ['MACRO_ENGRAVING', locale === 'vi' ? 'Vân khắc' : 'Engraving'],
+                ['MACRO_SERIAL', 'Serial'],
+              ] as Array<[CardStudioPreset, string]>
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={activePreset === key}
+                onClick={() => selectPreset(key)}
+                className={`h-7 px-2 rounded-[7px] text-[11px] font-medium cursor-pointer transition-colors ${
+                  activePreset === key
+                    ? 'bg-white text-[#111216] font-semibold'
+                    : 'text-[#C8CDD6] hover:bg-white/10'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,8 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Activity, Plus } from 'lucide-react';
+import { Activity, CalendarOff, Plus } from 'lucide-react';
 import { computeTrainerKpiAndPayroll } from '../../domains/reporting/enterpriseAnalytics';
 import { KinetiqBusinessError } from '../../domains/shared/errors';
-import { formatDisplayDate, formatVnd } from '../../domains/shared/time';
+import {
+  buildVnIso,
+  formatDisplayDate,
+  formatDisplayDateTime,
+  formatVnd,
+  getVnDateKey,
+} from '../../domains/shared/time';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { soundEngine } from '../../shared/audio/soundEngine';
@@ -25,8 +31,16 @@ export const TrainerAssessmentsAndPayrollPage: React.FC = () => {
   const pushToast = useToastStore((s) => s.push);
 
   const myTrainerId = account?.trainerId ?? 'trn_01';
-  const [tab, setTab] = useState<'ASSESSMENTS' | 'PAYROLL'>('ASSESSMENTS');
+  const [tab, setTab] = useState<'ASSESSMENTS' | 'PAYROLL' | 'LEAVE'>('ASSESSMENTS');
+  const [payrollPeriod, setPayrollPeriod] = useState<'CURRENT_MONTH' | 'ALL'>('CURRENT_MONTH');
   const [createOpen, setCreateOpen] = useState(false);
+
+  // Leave / Unavailability form
+  const [leaveDate, setLeaveDate] = useState(() => getVnDateKey(db.demoClockIso));
+  const [leaveStartHm, setLeaveStartHm] = useState('13:00');
+  const [leaveEndHm, setLeaveEndHm] = useState('17:00');
+  const [leaveReason, setLeaveReason] = useState('');
+  const [leaveErr, setLeaveErr] = useState<string | null>(null);
 
   const [memberId, setMemberId] = useState('mem_001');
   const [weightKg, setWeightKg] = useState('56.5');
@@ -49,10 +63,46 @@ export const TrainerAssessmentsAndPayrollPage: React.FC = () => {
     [db.fitnessAssessments, myTrainerId, account?.role],
   );
 
-  const myPayroll = useMemo(
-    () => computeTrainerKpiAndPayroll(db, myTrainerId)[0],
-    [db, myTrainerId],
+  const myPayroll = useMemo(() => {
+    const monthPrefix = getVnDateKey(db.demoClockIso).slice(0, 7);
+    return computeTrainerKpiAndPayroll(
+      db,
+      myTrainerId,
+      payrollPeriod === 'CURRENT_MONTH'
+        ? { dateFrom: `${monthPrefix}-01`, dateTo: `${monthPrefix}-31` }
+        : { dateFrom: '2020-01-01', dateTo: '2099-12-31' },
+    )[0];
+  }, [db, myTrainerId, payrollPeriod]);
+
+  const myUnavailabilities = useMemo(
+    () => (db.trainerUnavailabilities ?? []).filter((u) => u.trainerId === myTrainerId),
+    [db.trainerUnavailabilities, myTrainerId],
   );
+
+  const handleSubmitLeave = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLeaveErr(null);
+    try {
+      serviceGateway.addTrainerUnavailability(account, {
+        trainerId: myTrainerId,
+        startTime: buildVnIso(leaveDate, leaveStartHm),
+        endTime: buildVnIso(leaveDate, leaveEndHm),
+        reason: leaveReason,
+      });
+      soundEngine.play('action.success');
+      setLeaveReason('');
+      pushToast({
+        kind: 'success',
+        title:
+          locale === 'vi'
+            ? 'Đã đăng ký khung giờ nghỉ phép / báo bận'
+            : 'Leave / unavailability block saved',
+      });
+    } catch (err) {
+      soundEngine.play('action.error');
+      setLeaveErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+    }
+  };
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,10 +150,22 @@ export const TrainerAssessmentsAndPayrollPage: React.FC = () => {
 
       <Tabs
         activeId={tab}
-        onChange={(id) => setTab(id as 'ASSESSMENTS' | 'PAYROLL')}
+        onChange={(id) => setTab(id as 'ASSESSMENTS' | 'PAYROLL' | 'LEAVE')}
         items={[
-          { id: 'ASSESSMENTS', label: 'Hồ sơ InBody & Giáo án', count: assessments.length },
-          { id: 'PAYROLL', label: 'Bảng công & Thu nhập dự kiến' },
+          {
+            id: 'ASSESSMENTS',
+            label: locale === 'vi' ? 'Hồ sơ InBody & Giáo án' : 'InBody & Plans',
+            count: assessments.length,
+          },
+          {
+            id: 'PAYROLL',
+            label: locale === 'vi' ? 'Bảng công & Thu nhập' : 'Payroll Summary',
+          },
+          {
+            id: 'LEAVE',
+            label: locale === 'vi' ? 'Đăng ký nghỉ phép / Báo bận' : 'Leave & Unavailability',
+            count: myUnavailabilities.length,
+          },
         ]}
       />
 
@@ -155,32 +217,142 @@ export const TrainerAssessmentsAndPayrollPage: React.FC = () => {
             })}
           </div>
         )
-      ) : myPayroll ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Surface className="p-5">
-            <p className="text-xs text-[#686D76]">Tổng lớp nhóm phụ trách</p>
-            <p className="font-mono-tabular text-2xl font-extrabold mt-1">{myPayroll.groupSessionsCount}</p>
-          </Surface>
-          <Surface className="p-5">
-            <p className="text-xs text-[#686D76]">Tổng buổi PT 1-1</p>
-            <p className="font-mono-tabular text-2xl font-extrabold mt-1">{myPayroll.ptSessionsCount}</p>
-          </Surface>
-          <Surface className="p-5">
-            <p className="text-xs text-[#686D76]">Tổng giờ giảng dạy</p>
-            <p className="font-mono-tabular text-2xl font-extrabold mt-1">{myPayroll.totalHours} giờ</p>
-          </Surface>
-          <Surface className="p-5">
-            <p className="text-xs text-[#686D76]">Tổng thu nhập dự kiến</p>
-            <p className="font-mono-tabular text-2xl font-extrabold text-[#15803D] mt-1">
-              {formatVnd(myPayroll.estimatedTotalVnd, locale)}
+      ) : tab === 'PAYROLL' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-[#565B64]">
+              {locale === 'vi'
+                ? 'Thống kê số buổi giảng dạy & thu nhập dự kiến theo kỳ kế toán.'
+                : 'Teaching sessions and estimated compensation by payroll period.'}
             </p>
-            <p className="text-[11px] text-[#686D76] mt-1">
-              Cơ bản: {formatVnd(myPayroll.estimatedBaseVnd, locale)} · Hoa hồng: {formatVnd(myPayroll.estimatedCommissionVnd, locale)}
-            </p>
-          </Surface>
+            <SelectField
+              ariaLabel={locale === 'vi' ? 'Kỳ bảng công' : 'Payroll period'}
+              value={payrollPeriod}
+              onChange={(v) => setPayrollPeriod(v as 'CURRENT_MONTH' | 'ALL')}
+              className="w-56"
+              options={[
+                {
+                  value: 'CURRENT_MONTH',
+                  label:
+                    locale === 'vi'
+                      ? `Tháng hiện tại (${getVnDateKey(db.demoClockIso).slice(0, 7)})`
+                      : `Current Month (${getVnDateKey(db.demoClockIso).slice(0, 7)})`,
+                },
+                {
+                  value: 'ALL',
+                  label: locale === 'vi' ? 'Lũy kế toàn bộ lịch sử' : 'All-Time Cumulative',
+                },
+              ]}
+            />
+          </div>
+          {myPayroll ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Surface className="p-5">
+                <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Tổng lớp nhóm phụ trách' : 'Group Classes'}</p>
+                <p className="font-mono-tabular text-2xl font-extrabold mt-1">{myPayroll.groupSessionsCount}</p>
+              </Surface>
+              <Surface className="p-5">
+                <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Tổng buổi PT 1-1' : '1-on-1 PT Sessions'}</p>
+                <p className="font-mono-tabular text-2xl font-extrabold mt-1">{myPayroll.ptSessionsCount}</p>
+              </Surface>
+              <Surface className="p-5">
+                <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Tổng giờ giảng dạy' : 'Total Teaching Hours'}</p>
+                <p className="font-mono-tabular text-2xl font-extrabold mt-1">
+                  {myPayroll.totalHours} {locale === 'vi' ? 'giờ' : 'hrs'}
+                </p>
+              </Surface>
+              <Surface className="p-5">
+                <p className="text-xs text-[#686D76]">{locale === 'vi' ? 'Tổng thu nhập dự kiến' : 'Estimated Compensation'}</p>
+                <p className="font-mono-tabular text-2xl font-extrabold text-[#15803D] mt-1">
+                  {formatVnd(myPayroll.estimatedTotalVnd, locale)}
+                </p>
+                <p className="text-[11px] text-[#686D76] mt-1">
+                  {locale === 'vi' ? 'Cơ bản:' : 'Base:'} {formatVnd(myPayroll.estimatedBaseVnd, locale)} ·{' '}
+                  {locale === 'vi' ? 'Hoa hồng:' : 'Comm:'} {formatVnd(myPayroll.estimatedCommissionVnd, locale)}
+                </p>
+              </Surface>
+            </div>
+          ) : (
+            <EmptyState title={locale === 'vi' ? 'Chưa có dữ liệu bảng công cho tài khoản này' : 'No payroll data for this account'} />
+          )}
         </div>
       ) : (
-        <EmptyState title="Chưa có dữ liệu bảng công cho tài khoản này" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <Surface className="lg:col-span-5 p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <CalendarOff className="w-4 h-4 text-[#17181C]" />
+              <h2 className="font-bold text-sm text-[#17181C]">
+                {locale === 'vi' ? 'Đăng ký khung giờ nghỉ phép / bận' : 'Submit Leave / Unavailability Block'}
+              </h2>
+            </div>
+            {leaveErr && <ErrorState message={leaveErr} />}
+            <form onSubmit={handleSubmitLeave} className="space-y-3.5 text-xs">
+              <Input
+                label={locale === 'vi' ? 'Ngày nghỉ / báo bận' : 'Date'}
+                type="date"
+                value={leaveDate}
+                onChange={(e) => setLeaveDate(e.target.value)}
+                required
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label={locale === 'vi' ? 'Từ giờ (HH:mm)' : 'From (HH:mm)'}
+                  value={leaveStartHm}
+                  onChange={(e) => setLeaveStartHm(e.target.value)}
+                  required
+                />
+                <Input
+                  label={locale === 'vi' ? 'Đến giờ (HH:mm)' : 'Until (HH:mm)'}
+                  value={leaveEndHm}
+                  onChange={(e) => setLeaveEndHm(e.target.value)}
+                  required
+                />
+              </div>
+              <Input
+                label={locale === 'vi' ? 'Lý do (bắt buộc)' : 'Reason (required)'}
+                value={leaveReason}
+                onChange={(e) => setLeaveReason(e.target.value)}
+                placeholder={locale === 'vi' ? 'VD: Đào tạo chứng chỉ chuyên môn / việc cá nhân...' : 'e.g. Certification workshop / personal leave'}
+                required
+              />
+              <Button type="submit" variant="solar" className="w-full">
+                {locale === 'vi' ? 'Lưu khung giờ báo bận' : 'Save Unavailability Block'}
+              </Button>
+            </form>
+          </Surface>
+
+          <Surface className="lg:col-span-7 p-5 space-y-3">
+            <h2 className="font-bold text-sm text-[#17181C]">
+              {locale === 'vi' ? 'Danh sách khung giờ đã đăng ký nghỉ phép' : 'Logged Unavailability Blocks'} ({myUnavailabilities.length})
+            </h2>
+            {myUnavailabilities.length === 0 ? (
+              <EmptyState
+                title={locale === 'vi' ? 'Chưa có lịch báo bận nào' : 'No leave blocks recorded'}
+                description={
+                  locale === 'vi'
+                    ? 'Hệ thống sẽ tự động chặn xếp lớp mới và đặt lịch PT 1-1 trong các khung giờ bạn đã đăng ký báo bận.'
+                    : 'The scheduler automatically prevents class assignments and PT bookings during logged blocks.'
+                }
+              />
+            ) : (
+              <div className="divide-y divide-[#E9EAEE] text-xs">
+                {myUnavailabilities.map((u) => (
+                  <div key={u.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-mono-tabular font-bold text-[#17181C]">
+                        {formatDisplayDateTime(u.startTime, locale)} → {formatDisplayDateTime(u.endTime, locale)}
+                      </p>
+                      <p className="text-[#565B64] mt-0.5">{u.reason}</p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-[#FFF7D6] text-[#92400E] font-semibold text-[11px]">
+                      {locale === 'vi' ? 'Chặn xếp lịch' : 'Blocked'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Surface>
+        </div>
       )}
 
       <Dialog
@@ -191,11 +363,11 @@ export const TrainerAssessmentsAndPayrollPage: React.FC = () => {
         <form onSubmit={handleCreate} className="space-y-3.5 text-xs">
           {errMsg && <ErrorState message={errMsg} />}
           <SelectField
-            label="Chọn học viên"
+            label={locale === 'vi' ? 'Chọn học viên (600+ hồ sơ)' : 'Select Member (600+ records)'}
             value={memberId}
             onChange={setMemberId}
             searchable
-            options={db.members.slice(0, 60).map((m) => ({
+            options={db.members.map((m) => ({
               value: m.id,
               label: `${m.memberCode} — ${m.fullName}`,
               description: m.phone,

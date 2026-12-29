@@ -1,12 +1,12 @@
-import heroKinetiqImg from '../../assets/images/hero_kinetiq_studio_1797328182405.jpg';
-import gymZoneImg from '../../assets/images/discipline_gym_zone_1797328181228.jpg';
-import yogaStudioImg from '../../assets/images/discipline_yoga_studio_1797328182477.jpg';
-import pilatesReformerImg from '../../assets/images/discipline_pilates_reformer_1797328183569.jpg';
-import shuffleDanceImg from '../../assets/images/discipline_shuffle_dance_1797328184193.jpg';
-import facilityPtLoungeImg from '../../assets/images/facility_pt_lounge_1797328184115.jpg';
-import timetableHeroImg from '../../assets/images/hero_timetable_class_1797441104874.jpg';
-import trainersHeroImg from '../../assets/images/hero_trainers_coaching_1797441113483.jpg';
-import plansHeroImg from '../../assets/images/hero_plans_membership_1797441124680.jpg';
+import heroKinetiqImg from '../../assets/images/hero_kinetiq_studio_1797328182405.webp';
+import gymZoneImg from '../../assets/images/discipline_gym_zone_1797328181228.webp';
+import yogaStudioImg from '../../assets/images/discipline_yoga_studio_1797328182477.webp';
+import pilatesReformerImg from '../../assets/images/discipline_pilates_reformer_1797328183569.webp';
+import shuffleDanceImg from '../../assets/images/discipline_shuffle_dance_1797328184193.webp';
+import facilityPtLoungeImg from '../../assets/images/facility_pt_lounge_1797328184115.webp';
+import timetableHeroImg from '../../assets/images/hero_timetable_class_1797441104874.webp';
+import trainersHeroImg from '../../assets/images/hero_trainers_coaching_1797441113483.webp';
+import plansHeroImg from '../../assets/images/hero_plans_membership_1797441124680.webp';
 
 export interface AssetEntry {
   key: string;

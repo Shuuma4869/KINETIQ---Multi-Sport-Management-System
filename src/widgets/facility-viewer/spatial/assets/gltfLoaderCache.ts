@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const loader = typeof window !== 'undefined' ? new GLTFLoader() : null;
+const loader = typeof window !== 'undefined' ? new GLTFLoader().setMeshoptDecoder(MeshoptDecoder) : null;
 const templateCache = new Map<string, Promise<THREE.Group | null>>();
 
 export function getGlbUrlForAssetId(assetId: string): string {
@@ -84,22 +85,33 @@ export function mergeGlbHierarchyByMaterial(root: THREE.Object3D, isSoftwareGl =
  * Gracefully returns null if offline, running in headless Vitest without HTTP server,
  * or if an asset fails validation — allowing ThreeFacilityScene to keep procedural geometry intact.
  */
-export function loadFacilityGlbTemplate(url: string): Promise<THREE.Group | null> {
+export function loadFacilityGlbTemplate(
+  url: string,
+  onProgress?: (loaded: number, total: number) => void,
+): Promise<THREE.Group | null> {
   if (!loader || typeof fetch === 'undefined') {
     return Promise.resolve(null);
   }
   const existing = templateCache.get(url);
-  if (existing) return existing;
+  if (existing) {
+    if (onProgress) onProgress(1, 1);
+    return existing;
+  }
 
   const task = new Promise<THREE.Group | null>((resolve) => {
     try {
       loader.load(
         url,
         (gltf) => {
+          if (onProgress) onProgress(1, 1);
           const batched = mergeGlbHierarchyByMaterial(gltf.scene, false);
           resolve(batched);
         },
-        undefined,
+        (evt) => {
+          if (onProgress && evt.lengthComputable && evt.total > 0) {
+            onProgress(evt.loaded, evt.total);
+          }
+        },
         () => resolve(null),
       );
     } catch {

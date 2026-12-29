@@ -8,6 +8,7 @@ import { EquipmentItem, TrainingArea } from '../../domains/shared/types';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { SelectField } from '../../shared/ui/Controls';
 import { Button, StatusBadge, Surface } from '../../shared/ui/Primitives';
+import { ARCHITECTURAL_AMENITIES } from './spatial/model/canonicalFacility';
 import { FloorPlan2D } from './FloorPlan2D';
 
 const ThreeFacilityScene = lazy(() =>
@@ -43,6 +44,7 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedAreaId, setSelectedAreaId] = useState<string>('area_pilates');
   const [selectedAreaFlyNonce, setSelectedAreaFlyNonce] = useState(0);
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(
     isInternalRole ? 'eq_ref_08' : null,
   );
@@ -57,6 +59,9 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
   }, [isFullscreen]);
 
   const selectedArea = db.areas.find((a) => a.id === selectedAreaId) ?? db.areas[0];
+  const selectedAmenity = selectedRoomId
+    ? ARCHITECTURAL_AMENITIES.find((a) => a.id === selectedRoomId) ?? null
+    : null;
   const selectedEquipment = selectedEquipmentId
     ? db.equipment.find((e) => e.id === selectedEquipmentId) ?? null
     : null;
@@ -78,6 +83,7 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
   const operationalCount = areaEquipments.filter((e) => e.technicalStatus === 'OPERATIONAL').length;
 
   const handleSelectArea = (area: TrainingArea, flyCamera = false) => {
+    setSelectedRoomId(null);
     setSelectedAreaId(area.id);
     setSelectedEquipmentId(null);
     if (flyCamera) setSelectedAreaFlyNonce((n) => n + 1);
@@ -98,8 +104,14 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
   };
 
   const handleSelectEquipment = (eq: EquipmentItem) => {
+    setSelectedRoomId(null);
     setSelectedEquipmentId(eq.id);
     setSelectedAreaId(eq.areaId);
+  };
+
+  const handleSelectRoom = (roomId: string | null) => {
+    setSelectedRoomId(roomId);
+    if (roomId) setSelectedEquipmentId(null);
   };
 
   const overlayOptions = isInternalRole
@@ -300,8 +312,10 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
                 selectedAreaId={selectedArea.id}
                 selectedAreaFlyNonce={selectedAreaFlyNonce}
                 selectedEquipmentId={selectedEquipmentId}
+                selectedRoomId={selectedRoomId}
                 onSelectArea={(area) => handleSelectArea(area, false)}
                 onSelectEquipment={handleSelectEquipment}
+                onSelectRoom={handleSelectRoom}
                 overlayMode={overlayMode}
                 onFallbackTo2D={() => setViewMode('2D')}
                 locale={locale}
@@ -311,17 +325,83 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
             <FloorPlan2D
               selectedAreaId={selectedArea.id}
               selectedEquipmentId={selectedEquipmentId}
+              selectedRoomId={selectedRoomId}
               onSelectArea={handleSelectArea}
               onSelectEquipment={handleSelectEquipment}
+              onSelectRoom={handleSelectRoom}
               overlayMode={overlayMode}
               locale={locale}
             />
           )}
         </div>
 
-        {/* Synchronized Inspector Panel */}
+        {/* Synchronized Inspector Panel (Supports Both 5 Training Studios & 5 Architectural Amenities) */}
         {!inspectorCollapsed && (
           <Surface className="xl:col-span-4 2xl:col-span-3 p-5 sm:p-6 space-y-5">
+            {selectedAmenity ? (
+              <div className="space-y-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-tabular text-xs uppercase tracking-wider text-[#9A6700] font-bold">
+                      {selectedAmenity.code} · {selectedAmenity.areaSqm} m²
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRoomId(null)}
+                      className="text-xs font-semibold text-[#565B64] hover:text-[#17181C] underline cursor-pointer"
+                    >
+                      {locale === 'vi' ? 'Xem khu tập' : 'Training zones'}
+                    </button>
+                  </div>
+                  <h3 className="font-display font-bold text-xl text-[#17181C] mt-1">
+                    {locale === 'vi' ? selectedAmenity.titleVi : selectedAmenity.titleEn}
+                  </h3>
+                  <p className="text-xs font-medium text-[#565B64] mt-0.5">
+                    {locale === 'vi' ? selectedAmenity.subtitleVi : selectedAmenity.subtitleEn}
+                  </p>
+                  <p className="text-sm text-[#494D56] mt-2 leading-relaxed">
+                    {locale === 'vi' ? selectedAmenity.descriptionVi : selectedAmenity.descriptionEn}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#17181C]">
+                    {locale === 'vi' ? 'Tiện ích kiến trúc nổi bật' : 'Architectural Highlights'}
+                  </p>
+                  <ul className="space-y-1.5 text-xs text-[#494D56]">
+                    {(locale === 'vi' ? selectedAmenity.highlightsVi : selectedAmenity.highlightsEn).map((hl) => (
+                      <li key={hl} className="flex items-start gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#F5B700] mt-1.5 shrink-0" />
+                        <span>{hl}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="pt-3 border-t border-[#E9EAEE] space-y-2">
+                  <p className="text-xs font-semibold text-[#17181C]">
+                    {locale === 'vi' ? 'Chuyển nhanh khu tiện ích (330 m²)' : 'Switch Amenity Suite (330 m²)'}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ARCHITECTURAL_AMENITIES.map((am) => (
+                      <button
+                        key={am.id}
+                        type="button"
+                        onClick={() => setSelectedRoomId(am.id)}
+                        className={`px-2.5 py-1.5 rounded-[8px] text-[11px] font-semibold border cursor-pointer transition-colors ${
+                          am.id === selectedAmenity.id
+                            ? 'bg-[#17181C] text-[#FFD43B] border-[#17181C]'
+                            : 'bg-white text-[#494D56] border-[#E2E4E8] hover:bg-[#F0F1F3]'
+                        }`}
+                      >
+                        {locale === 'vi' ? am.titleVi.split('&')[0].trim() : am.titleEn.split('&')[0].trim()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+            <>
             <div>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono-tabular text-xs uppercase tracking-wider text-[#686D76]">
@@ -515,6 +595,8 @@ export const FacilitySpatialViewer: React.FC<FacilitySpatialViewerProps> = ({
                 </div>
               )}
             </div>
+            </>
+            )}
           </Surface>
         )}
       </div>

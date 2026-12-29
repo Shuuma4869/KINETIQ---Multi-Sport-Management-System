@@ -31,9 +31,23 @@ export const MOTION_TIMING = {
   springGentle: { type: 'spring' as const, stiffness: 260, damping: 28, mass: 0.9 },
 } as const;
 
+import { useEffect, useState } from 'react';
+
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+export function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState<boolean>(() => prefersReducedMotion());
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setReduced(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return reduced;
 }
 
 export function getRevealVariants(reduced = prefersReducedMotion()) {

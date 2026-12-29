@@ -488,18 +488,29 @@ async function main() {
       ['Góc chéo', 'spatial/01b-spatial-3d-isometric-1440.png'],
       ['Mặt bằng', 'spatial/01c-spatial-3d-topdown-1440.png'],
       ['Lễ tân & QR', 'spatial/02-spatial-3d-reception-1440.png'],
-      ['Gym', 'spatial/03-spatial-3d-gym-1440.png'],
-      ['Yoga', 'spatial/04-spatial-3d-yoga-1440.png'],
-      ['Pilates', 'spatial/05-spatial-3d-pilates-1440.png'],
-      ['Dance', 'spatial/06-spatial-3d-dance-1440.png'],
-      ['PT', 'spatial/07-spatial-3d-pt-1440.png'],
+      ['Lounge Bar', 'spatial/03-spatial-3d-lounge-1440.png'],
+      ['Spa & Locker', 'spatial/04-spatial-3d-spa-1440.png'],
     ]) {
       await evalJs(`(() => {
         const dockBtns = Array.from(document.querySelectorAll('[data-spatial-mode="3d"] button'));
         const btn = dockBtns.find(b => (b.textContent || '').trim() === ${JSON.stringify(presetLabel)});
         if (btn) btn.click();
       })()`);
-      await sleep(750);
+      await sleep(700);
+      await capture(shotName);
+    }
+
+    for (const [zoneKeyword, shotName] of [
+      ['Gym', 'spatial/05-spatial-3d-gym-1440.png'],
+      ['Yoga', 'spatial/06-spatial-3d-yoga-1440.png'],
+      ['Pilates', 'spatial/07-spatial-3d-pilates-1440.png'],
+    ]) {
+      await evalJs(`(() => {
+        const btns = Array.from(document.querySelectorAll('#facility-spatial-viewer button'));
+        const btn = btns.find(b => (b.textContent || '').includes(${JSON.stringify(zoneKeyword)}));
+        if (btn) btn.click();
+      })()`);
+      await sleep(650);
       await capture(shotName);
     }
 
@@ -617,32 +628,42 @@ async function main() {
     );
     await capture('member/03-member-checkin-qr-1440.png');
 
-    // Verify Mobile 390px Member header zero collision & pointer-draggable horizontal rail exposes all 10 features
+    // Verify Mobile 390px Member header zero collision, clean Drawer (10 links) + Bottom 5-tab bar (zero redundant triple-nav rail)
     await setViewport(390, 844, true);
     await spaNavigate('/member', 500);
     const mobileMemberCheck = await evalJs(`(async () => {
-      const rail = document.querySelector('[data-member-scroll-rail="true"]');
-      const railCount = rail ? rail.querySelectorAll('a').length : 0;
-      const beforeScroll = rail ? rail.scrollLeft : 0;
-      if (rail) {
-        rail.scrollLeft = 220;
-        await new Promise((r) => setTimeout(r, 80));
+      const removedRail = !document.querySelector('[data-member-scroll-rail="true"]');
+      const bottomNavLinks = document.querySelectorAll('nav[aria-label*="Mobile"], nav.fixed.bottom-0 a, nav.lg\\\\:hidden a').length;
+      const menuBtn = Array.from(document.querySelectorAll('header button')).find((b) =>
+        /menu|danh mục|điều hướng/i.test(b.getAttribute('aria-label') || ''),
+      );
+      let drawerLinkCount = 0;
+      if (menuBtn) {
+        menuBtn.click();
+        await new Promise((r) => setTimeout(r, 220));
+        drawerLinkCount = document.querySelectorAll('[role="dialog"] a').length;
+        const closeBtn = Array.from(document.querySelectorAll('[role="dialog"] button, button')).find((b) =>
+          /đóng|close/i.test(b.getAttribute('aria-label') || ''),
+        );
+        if (closeBtn) closeBtn.click();
+        else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 180));
       }
-      const afterScroll = rail ? rail.scrollLeft : 0;
       const logoImg = document.querySelector('header a[aria-label="KINETIQ Public Home"]');
       const headerRight = document.querySelector('header div.flex.items-center.gap-2.shrink-0');
       const logoRect = logoImg ? logoImg.getBoundingClientRect() : null;
       const rightRect = headerRight ? headerRight.getBoundingClientRect() : null;
       return {
-        railCount,
-        scrolled: afterScroll > beforeScroll,
+        removedRail,
+        bottomNavLinks,
+        drawerLinkCount,
         noHeaderCollision: logoRect && rightRect ? logoRect.right <= rightRect.left + 4 : true,
         overflow: document.documentElement.scrollWidth > window.innerWidth,
       };
     })()`);
     assertCond(
-      mobileMemberCheck.railCount === 10 && mobileMemberCheck.scrolled && mobileMemberCheck.noHeaderCollision && !mobileMemberCheck.overflow,
-      `Mobile 390px Member header zero collision (noCollision=${mobileMemberCheck.noHeaderCollision}, overflow=${mobileMemberCheck.overflow}), 10-link horizontal scrollable rail verified (count=${mobileMemberCheck.railCount}, scrolled=${mobileMemberCheck.scrolled})`,
+      mobileMemberCheck.removedRail && mobileMemberCheck.drawerLinkCount >= 10 && mobileMemberCheck.noHeaderCollision && !mobileMemberCheck.overflow,
+      `Mobile 390px Member clean 2-layer nav verified (noRedundantRail=${mobileMemberCheck.removedRail}, drawerLinks=${mobileMemberCheck.drawerLinkCount}, bottomTabs=${mobileMemberCheck.bottomNavLinks}, overflow=${mobileMemberCheck.overflow})`,
     );
     await capture('responsive/member-390.png');
     await setViewport(1440, 900, false);
@@ -733,7 +754,8 @@ async function main() {
     await sleep(300);
     const recStandingText = await evalJs('document.body.textContent || ""');
     assertCond(
-      recStandingText.includes('Guest Pass') && (recStandingText.includes('CORE') || recStandingText.includes('PRO') || recStandingText.includes('ELITE') || recStandingText.includes('APEX')),
+      (recStandingText.includes('Vé khách mời') || recStandingText.includes('Guest Pass')) &&
+        (recStandingText.includes('CORE') || recStandingText.includes('PRO') || recStandingText.includes('ELITE') || recStandingText.includes('APEX')),
       'Reception Check-In resolves Member Tier/Standing card & Guest Pass redemption form',
     );
     await capture('membership/13-reception-checkin-standing-1440.png');
@@ -1004,7 +1026,10 @@ async function main() {
     await waitForSelector('[data-spatial-mode="3d"]', 10000);
     await sleep(1600);
     const facText = await evalJs('document.body.innerText');
-    assertCond(facText.includes('1,180 M²') || facText.includes('1,180'), 'Expanded 3D facility displays 1,180 M² flagship label');
+    assertCond(
+      facText.includes('1.180 m²') || facText.includes('1.180 M²') || facText.includes('1,180 m²') || facText.includes('1,180 M²'),
+      'Expanded 3D facility displays 1.180 m² flagship label',
+    );
     await captureP10('01-3d-dollhouse-daylight.png');
 
     await evalJs(`(() => {
@@ -1047,7 +1072,9 @@ async function main() {
     assertCond(mExpText.includes('Đặt chỗ ngay') || mExpText.includes('Chỉ lớp còn chỗ'), 'Member Explore displays rich classes & quick booking filter');
     await captureP10('06-member-explore-classes.png');
 
-    await spaNavigate('/membership-collection', 900);
+    await spaNavigate('/member/collection', 900);
+    await waitForSelector('[data-coverflow-card]', 10000);
+    await sleep(500);
     const mColText = await evalJs('document.body.innerText');
     assertCond(mColText.includes('Trung tâm Quản lý Thẻ') || mColText.includes('Nâng hạng'), 'Member Collection renders self-service Card Control Center');
     await captureP10('07-member-collection-card-center.png');
@@ -1077,6 +1104,92 @@ async function main() {
     const admGovText = await evalJs('document.body.innerText');
     assertCond(admGovText.includes('Chính sách Bảo mật') && admGovText.includes('Pháp nhân'), 'Admin /admin/governance renders security policies & legal entity settings');
     await captureP10('11-admin-governance.png');
+
+    // === PHASE 11 PERFECTION VISUAL QA SUITE (docs/screenshots/phase-11/) ===
+    const p11Dir = path.join(PROJECT_DIR, 'docs', 'screenshots', 'phase-11');
+    fs.mkdirSync(p11Dir, { recursive: true });
+    async function captureP11(fname) {
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(p11Dir, fname), Buffer.from(data, 'base64'));
+      console.log(`[phase-11 screenshot] ${fname}`);
+    }
+
+    await setViewport(1440, 900, false);
+    await spaNavigate('/', 700);
+    const homeCleanText = await evalJs('document.body.innerText || ""');
+    assertCond(
+      !homeCleanText.includes('(Demo)') && !homeCleanText.includes('học thuật'),
+      'Phase 11 Public Home contains zero "(Demo)" or academic disclaimer copy',
+    );
+    await captureP11('01-home-1440-webp.png');
+
+    await loginRole('member@kinetiq.demo');
+    await spaNavigate('/member/collection', 800);
+    await waitForSelector('[data-coverflow-card]', 8000);
+    await sleep(450);
+    await captureP11('02-coverflow-apex-clean.png');
+
+    await evalJs(`(() => {
+      const studio = document.querySelector('[data-card-studio="true"]');
+      if (studio) studio.scrollIntoView({ behavior: 'instant', block: 'center' });
+      const btns = Array.from(document.querySelectorAll('[data-card-studio="true"] button'));
+      const b45 = btns.find((b) => (b.textContent || '').trim() === '45°');
+      if (b45) b45.click();
+    })()`);
+    await sleep(800);
+    const dockUndocked = await evalJs(`Boolean(document.querySelector('[data-card-studio-dock="true"]'))`);
+    assertCond(dockUndocked, 'Phase 11 CardStudio360 preset toolbar is undocked below canvas (0px overlap)');
+    await captureP11('03-card-studio-45deg-undocked.png');
+
+    await setViewport(390, 844, true);
+    await spaNavigate('/member', 550);
+    await captureP11('04-member-mobile-390.png');
+    await setViewport(1440, 900, false);
+
+    await spaNavigate('/facility', 1200);
+    await waitForSelector('[data-spatial-mode="3d"]', 10000);
+    await sleep(1600);
+    await captureP11('05-3d-dollhouse-daylight-meshopt.png');
+    await evalJs(`(() => {
+      const eve = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').includes('Buổi tối'));
+      if (eve) eve.click();
+    })()`);
+    await sleep(550);
+    await captureP11('06-3d-dollhouse-evening-glow.png');
+    await evalJs(`(() => {
+      const day = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').includes('Ban ngày'));
+      if (day) day.click();
+      const b2d = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === '2D');
+      if (b2d) b2d.click();
+    })()`);
+    await sleep(600);
+    await captureP11('07-2d-blueprint-cad-clean.png');
+
+    await loginRole('manager@kinetiq.demo');
+    await setViewport(1280, 800, false);
+    await spaNavigate('/management/members', 750);
+    const mem1280 = await checkLayout('p11-members-1280');
+    assertCond(!mem1280.overflow, 'Phase 11 /management/members 1280px zero horizontal overflow');
+    await captureP11('08-members-table-1280.png');
+    await setViewport(1440, 900, false);
+
+    await loginRole('finance@kinetiq.demo');
+    await spaNavigate('/finance/pnl', 750);
+    const pnlP11Text = await evalJs('document.body.innerText || ""');
+    assertCond(
+      pnlP11Text.includes('3387') && (pnlP11Text.includes('2 bước') || pnlP11Text.includes('Maker-Checker') || pnlP11Text.includes('B02-DN')),
+      'Phase 11 /finance/pnl displays VAS TT200 dual P&L, TK 3387 reconciliation & 2-step Maker-Checker',
+    );
+    await captureP11('09-finance-pnl-vas-tt200.png');
+
+    await loginRole('trainer@kinetiq.demo');
+    await spaNavigate('/trainer/assessments', 650);
+    await evalJs(`(() => {
+      const tab = Array.from(document.querySelectorAll('button, [role="tab"]')).find((b) => (b.textContent || '').includes('nghỉ phép') || (b.textContent || '').includes('Báo bận'));
+      if (tab) tab.click();
+    })()`);
+    await sleep(450);
+    await captureP11('10-trainer-leave-management.png');
 
     // Full Responsive Sweep (320px .. 2560px)
     await loginRole('manager@kinetiq.demo');

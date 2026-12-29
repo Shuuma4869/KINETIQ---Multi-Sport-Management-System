@@ -140,6 +140,7 @@ export function buildArchitecturalFacility(
 
   const mb = createSpatialPbrMaterialBank();
   const batcher = new StaticMaterialBatcher();
+  const shadowBatcher = new StaticMaterialBatcher();
   const tmpGeosToDispose: THREE.BufferGeometry[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -192,7 +193,7 @@ export function buildArchitecturalFacility(
   const shadowQuadGeo = tempGeo(new THREE.PlaneGeometry(1, 1));
   shadowQuadGeo.rotateX(-Math.PI / 2);
   const addContactShadow = (x: number, y: number, z: number, w: number, d: number, rotY = 0) => {
-    batcher.add(shadowQuadGeo, mb.contactShadow, composeM4(x, y, z, 0, rotY, 0, w, 1, d), false, false);
+    shadowBatcher.add(shadowQuadGeo, mb.contactShadow, composeM4(x, y, z, 0, rotY, 0, w, 1, d), false, false);
   };
 
   // 1. Canonical Architectural Dollhouse Slab, Stepped Plinth & Entrance Steps
@@ -804,8 +805,35 @@ export function buildArchitecturalFacility(
 
   canonical.equipment.forEach(buildEquipmentModel);
 
-  // Flush all batched architectural, fixture, contact-shadow & static equipment parts directly into fallbackStaticGroup
-  // without ever touching persistent overlayLayerGroup, zone colliders, or equipment root beacons.
+  // Layer-1 clickable colliders for Architectural Amenity Rooms (Reception, Lounge Bar, Lockers, Sauna)
+  canonical.architecturalRooms.forEach((rm) => {
+    const roomCol = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(rm.width, rm.depth)),
+      colliderMat,
+    );
+    roomCol.rotation.x = -Math.PI / 2;
+    roomCol.position.set(rm.centerX, 0.14, rm.centerZ);
+    roomCol.layers.set(1);
+    roomCol.userData = { kind: 'ROOM', roomId: rm.id };
+    scene.add(roomCol);
+    interactiveMeshes.push(roomCol);
+  });
+  const recCol = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.4, 5.2)), colliderMat);
+  recCol.rotation.x = -Math.PI / 2;
+  recCol.position.set(-7.4, 0.14, -10.8);
+  recCol.layers.set(1);
+  recCol.userData = { kind: 'ROOM', roomId: 'room_reception' };
+  scene.add(recCol);
+  interactiveMeshes.push(recCol);
+
+  // Persistent contact-shadow group stays visible even after GLB hydration hides fallbackStaticGroup
+  const contactShadowGroup = new THREE.Group();
+  contactShadowGroup.name = 'PersistentContactShadows';
+  shadowBatcher.flushToScene(contactShadowGroup, geometries);
+  scene.add(contactShadowGroup);
+
+  // Flush all batched architectural, fixture & static equipment fallback parts directly into fallbackStaticGroup
+  // without ever touching persistent overlayLayerGroup, contactShadowGroup, zone colliders, or equipment beacons.
   batcher.flushToScene(fallbackStaticGroup, geometries);
   scene.add(fallbackStaticGroup);
   tmpGeosToDispose.forEach((g) => g.dispose());

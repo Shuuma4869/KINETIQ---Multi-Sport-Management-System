@@ -748,13 +748,28 @@ def build_architectural_shell(canonical, mats):
             add_box(f"{fx_id}_Body", w, h - 0.06, d, 0.0, (h - 0.06) / 2.0, 0.0, mats["limestone"], bevel=0.015, parent=f_root)
             add_box(f"{fx_id}_CounterTop", w + 0.14, 0.06, d + 0.12, 0.0, h - 0.03, 0.0, mats["oak"], bevel=0.012, parent=f_root)
             add_box(f"{fx_id}_ToeKick", w - 0.12, 0.09, d + 0.04, 0.0, 0.045, 0.0, mats["warm_led"], bevel=0.003, parent=f_root)
+            # Fluted vertical oak slats across front facade of reception desk
+            slat_count = max(8, int(round(w / 0.24)))
+            for si in range(slat_count):
+                sx = -w / 2.0 + 0.14 + si * ((w - 0.28) / max(1, slat_count - 1))
+                add_box(f"{fx_id}_Slat_{si}", 0.045, h - 0.22, 0.035, sx, h * 0.50, d / 2.0 + 0.012, mats["oak"], bevel=0.004, parent=f_root)
+            # Dual architectural brass pendant lamps above reception counter
+            for px in (-w * 0.26, w * 0.26):
+                add_cyl(f"{fx_id}_PendRod_{px}", 0.012, 0.72, px, h + 1.05, 0.0, mats["anodized"], segments=8, parent=f_root)
+                add_cyl(f"{fx_id}_PendShade_{px}", 0.16, 0.09, px, h + 0.72, 0.0, mats["brass_trim"], segments=16, parent=f_root)
+                add_cyl(f"{fx_id}_PendGlow_{px}", 0.12, 0.025, px, h + 0.67, 0.0, mats["warm_led"], segments=14, parent=f_root)
             for mx in (-1.45, 1.45):
                 add_box(f"{fx_id}_Monitor_{mx}", 0.56, 0.34, 0.03, mx, h + 0.24, 0.06, mats["graphite"], bevel=0.005, parent=f_root)
                 add_box(f"{fx_id}_Stand_{mx}", 0.06, 0.14, 0.06, mx, h + 0.07, 0.06, mats["chrome"], bevel=0.003, parent=f_root)
         elif kind == "BRAND_WALL":
             add_box(f"{fx_id}_Slate", w, h, d, 0.0, h / 2.0, 0.0, mats["anodized"], bevel=0.01, parent=f_root)
-            add_box(f"{fx_id}_GoldPlaque", 2.9, 0.68, 0.04, 0.0, h * 0.56, 0.08, mats["graphite"], bevel=0.008, parent=f_root)
-            add_box(f"{fx_id}_SolarBar", 0.10, 0.52, 0.055, -1.24, h * 0.56, 0.095, mats["solar"], bevel=0.004, parent=f_root)
+            add_box(f"{fx_id}_BackHalo", 3.16, 0.82, 0.035, 0.0, h * 0.56, 0.06, mats["warm_led"], bevel=0.006, parent=f_root)
+            add_box(f"{fx_id}_GoldPlaque", 2.96, 0.68, 0.045, 0.0, h * 0.56, 0.088, mats["graphite"], bevel=0.008, parent=f_root)
+            add_box(f"{fx_id}_SolarBar", 0.11, 0.50, 0.055, -1.24, h * 0.56, 0.105, mats["solar"], bevel=0.004, parent=f_root)
+            # Architectural raised metallic K-wordmark bars (clean geometric sculpture readable at distance)
+            for li, lx in enumerate([-0.92, -0.58, -0.24, 0.10, 0.44, 0.78, 1.12]):
+                add_box(f"{fx_id}_Glyph_{li}", 0.22, 0.26, 0.025, lx, h * 0.58, 0.114, mats["brass_trim"], bevel=0.003, parent=f_root)
+            add_box(f"{fx_id}_SubRule", 2.26, 0.035, 0.02, 0.10, h * 0.42, 0.114, mats["warm_led"], bevel=0.002, parent=f_root)
         elif kind == "QR_TURNSTILE":
             for sx in (-w * 0.34, w * 0.34):
                 add_box(f"{fx_id}_Pier_{sx}", 0.18, h, d, sx, h / 2.0, 0.0, mats["chrome"], bevel=0.012, parent=f_root)
@@ -900,21 +915,102 @@ def build_architectural_shell(canonical, mats):
         add_cyl(f"PilatesArchTopLED_{idx}", 0.62, 0.055, 7.82, 2.08, mz, mats["warm_led"], axis="X", segments=20, parent=root)
         add_cyl(f"PilatesArchTopGlass_{idx}", 0.54, 0.075, 7.77, 2.08, mz, mats["mirror"], axis="X", segments=20, parent=root)
 
+    # Yoga Studio Architectural Enhancements: Warm Oak Acoustic Wood-Slat Accent Wall + Cove LED + Olive Planters
+    for si in range(18):
+        sx = 0.7 + si * 0.36
+        add_box(f"YogaSlat_{si}", 0.055, 2.18, 0.06, sx, 1.20, -8.34, mats["oak"], bevel=0.003, parent=root)
+    add_box("YogaNorthCoveLED", 6.8, 0.04, 0.09, 3.8, 2.26, -8.28, mats["warm_led"], bevel=0.002, parent=root)
+    for px, pz in [(0.45, -7.8), (7.2, -7.8)]:
+        add_cyl(f"YogaOlivePot_{px}", 0.24, 0.44, px, 0.30, pz, mats["limestone"], segments=16, parent=root)
+        add_cyl(f"YogaOliveTrunk_{px}", 0.025, 0.72, px, 0.76, pz, mats["walnut"], segments=8, parent=root)
+        add_cyl(f"YogaOliveCanopy_{px}", 0.34, 0.46, px, 1.22, pz, mats["foliage"], segments=14, parent=root)
+
+    # Gym & Strength Enhancements: Overhead Linear LED Track Blades + Oak Deadlift Platform Inlays
+    for gx in (-12.5, -8.0, -3.5):
+        add_box(f"GymTrackRail_{gx}", 0.12, 0.07, 7.8, gx, 2.48, -4.4, mats["anodized"], bevel=0.003, parent=root)
+        add_box(f"GymTrackLED_{gx}", 0.06, 0.03, 7.4, gx, 2.44, -4.4, mats["warm_led"], bevel=0.002, parent=root)
+    for rpos in [(-13.2, -6.5), (-10.4, -6.5), (-7.6, -6.5)]:
+        add_box(f"GymOakInlay_{rpos[0]}", 1.35, 0.024, 1.85, rpos[0], 0.088, rpos[1], mats["oak"], bevel=0.004, parent=root)
+
+    # Shuffle Dance Studio Enhancements: Backlit Mirror Halo + Brushed Brass Double Barre + Acoustic Wood Baffles
+    add_box("DanceMirrorHalo", 8.8, 0.06, 0.08, -8.5, 2.24, 8.76, mats["warm_led"], bevel=0.002, parent=root)
+    for bh in (0.88, 1.12):
+        add_cyl(f"DanceBarre_{bh}", 0.022, 8.2, -8.5, bh, 8.56, mats["brass_trim"], axis="X", segments=10, parent=root)
+    for bx in (-11.8, -9.6, -7.4, -5.2):
+        add_box(f"DanceBaffle_{bx}", 0.12, 0.18, 5.2, bx, 2.42, 5.0, mats["oak"], bevel=0.005, parent=root)
+
     # Warm Overhead Reception Lighting Bar
     add_box("ReceptionLightBlade", 5.8, 0.06, 0.14, -7.4, 2.38, -10.1, mats["warm_led"], bevel=0.005, parent=root)
     return root
 
 
+def join_meshes_by_material():
+    """
+    Merges all static mesh objects in the active scene that share the same material
+    into one combined mesh per material prior to GLB export.
+    Dramatically shrinks GLB node/accessor overhead and eliminates 400+ runtime meshes.
+    """
+    bpy.context.view_layer.update()
+    mesh_objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    # Apply transforms & modifiers and detach from parent empties first
+    for obj in mesh_objs:
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        if obj.parent is not None:
+            mat_world = obj.matrix_world.copy()
+            obj.parent = None
+            obj.matrix_world = mat_world
+        for mod in list(obj.modifiers):
+            try:
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+            except Exception:
+                pass
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    # Remove leftover empties
+    for obj in list(bpy.context.scene.objects):
+        if obj.type == "EMPTY":
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+    groups = {}
+    for obj in [o for o in bpy.context.scene.objects if o.type == "MESH"]:
+        mat_name = obj.data.materials[0].name if len(obj.data.materials) > 0 and obj.data.materials[0] else "__none__"
+        groups.setdefault(mat_name, []).append(obj)
+
+    for mat_name, objs in groups.items():
+        if len(objs) <= 1:
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = objs[0]
+        bpy.ops.object.join()
+        objs[0].name = f"Merged_{mat_name}"
+
+
 def export_glb(filepath):
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    bpy.ops.export_scene.gltf(
+    join_meshes_by_material()
+    # Export with WebP embedded textures + Meshopt geometry compression (Blender 5.3 native!)
+    kwargs = dict(
         filepath=filepath,
         export_format="GLB",
         export_apply=True,
         export_materials="EXPORT",
         export_lights=False,
         export_cameras=False,
+        export_image_format="WEBP",
+        export_image_quality=82,
+        export_unused_images=False,
+        export_meshopt_compression_enable=True,
     )
+    try:
+        bpy.ops.export_scene.gltf(**kwargs)
+    except TypeError:
+        kwargs.pop("export_meshopt_compression_enable", None)
+        kwargs.pop("export_unused_images", None)
+        bpy.ops.export_scene.gltf(**kwargs)
     size_kb = os.path.getsize(filepath) / 1024.0
     print(f"[KINETIQ Blender Pipeline] Exported {filepath} ({size_kb:.1f} KB)")
 

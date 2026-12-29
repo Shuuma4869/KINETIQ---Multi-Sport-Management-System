@@ -2,7 +2,7 @@ import { ensureEnterpriseWorkflowsHydrated } from '../../domains/enterprise/hydr
 import { ensureMembershipIdentityHydrated } from '../../domains/membership/tierDomain';
 import { isValidIso } from '../../domains/shared/time';
 import { KinetiqDatabaseState, PersistenceStatus } from '../../domains/shared/types';
-import { CURRENT_SCHEMA_VERSION, createSeedDatabase } from '../fixtures/seedData';
+import { CURRENT_SCHEMA_VERSION, CURRENT_SEED_REVISION, createSeedDatabase } from '../fixtures/seedData';
 
 const IDB_NAME = 'kinetiq_solar_db';
 const IDB_VERSION = 1;
@@ -203,6 +203,13 @@ export async function loadAuthoritativeState(): Promise<{
 
       const check = validateSnapshotState(loaded);
       if (check.valid && check.state) {
+        if ((check.state.seedRevision ?? 0) < CURRENT_SEED_REVISION) {
+          savePreRecoveryBackup(loaded);
+          const upgraded = createSeedDatabase();
+          await saveAuthoritativeState(upgraded);
+          emitPersistenceStatus('SAVED');
+          return { state: upgraded, driver: 'indexeddb', recoveredFromCorruption: false };
+        }
         emitPersistenceStatus('SAVED');
         return { state: check.state, driver: 'indexeddb', recoveredFromCorruption: false };
       }
@@ -230,6 +237,13 @@ export async function loadAuthoritativeState(): Promise<{
         const parsed = JSON.parse(raw);
         const check = validateSnapshotState(parsed);
         if (check.valid && check.state) {
+          if ((check.state.seedRevision ?? 0) < CURRENT_SEED_REVISION) {
+            savePreRecoveryBackup(raw);
+            const upgraded = createSeedDatabase();
+            localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(upgraded));
+            emitPersistenceStatus('SAVED');
+            return { state: upgraded, driver: 'localstorage_fallback', recoveredFromCorruption: false };
+          }
           emitPersistenceStatus('SAVED');
           return { state: check.state, driver: 'localstorage_fallback', recoveredFromCorruption: false };
         }
@@ -293,12 +307,28 @@ async function writeSnapshotNow(state: KinetiqDatabaseState): Promise<Persistenc
   return 'MEMORY_ONLY';
 }
 
+let pendingWriteState: KinetiqDatabaseState | null = null;
+let flushPromise: Promise<PersistenceStatus> | null = null;
+
 export function saveAuthoritativeState(state: KinetiqDatabaseState): Promise<PersistenceStatus> {
   emitPersistenceStatus('SAVING');
-  saveQueue = saveQueue
-    .catch(() => 'IDLE' as PersistenceStatus)
-    .then(() => writeSnapshotNow(state));
-  return saveQueue;
+  pendingWriteState = state;
+  if (!flushPromise) {
+    flushPromise = saveQueue
+      .catch(() => 'IDLE' as PersistenceStatus)
+      .then(async () => {
+        let lastStatus: PersistenceStatus = 'SAVED';
+        while (pendingWriteState) {
+          const next = pendingWriteState;
+          pendingWriteState = null;
+          lastStatus = await writeSnapshotNow(next);
+        }
+        flushPromise = null;
+        return lastStatus;
+      });
+    saveQueue = flushPromise;
+  }
+  return flushPromise;
 }
 
 export async function resetAuthoritativeState(

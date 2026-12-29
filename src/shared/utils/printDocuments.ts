@@ -6,9 +6,75 @@ export const KINETIQ_COMPANY_INFO = {
   branchName: 'KINETIQ FLAGSHIP — QUẬN 1',
   address: '88 Nguyễn Đình Chiểu, Phường Đa Kao, Quận 1, TP. Hồ Chí Minh',
   taxCode: '0318945612',
-  hotline: '1900 6868 (mô phỏng)',
+  hotline: '028 3822 8899',
   bankAccount: 'MB Bank · 8888 6868 9999 · CT TNHH THE THAO KINETIQ',
 };
+
+const VI_DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+const VI_SCALES = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ'];
+
+function readThreeDigitsVi(num: number, isHighestGroup: boolean): string {
+  const hundreds = Math.floor(num / 100);
+  const tens = Math.floor((num % 100) / 10);
+  const ones = num % 10;
+  const parts: string[] = [];
+
+  if (hundreds > 0 || !isHighestGroup) {
+    parts.push(`${VI_DIGITS[hundreds]} trăm`);
+  }
+
+  if (tens > 1) {
+    parts.push(`${VI_DIGITS[tens]} mươi`);
+    if (ones === 1) parts.push('mốt');
+    else if (ones === 4) parts.push('tư');
+    else if (ones === 5) parts.push('lăm');
+    else if (ones > 0) parts.push(VI_DIGITS[ones]);
+  } else if (tens === 1) {
+    parts.push('mười');
+    if (ones === 5) parts.push('lăm');
+    else if (ones > 0) parts.push(VI_DIGITS[ones]);
+  } else if (ones > 0) {
+    if (hundreds > 0 || !isHighestGroup) {
+      parts.push('lẻ');
+    }
+    parts.push(VI_DIGITS[ones]);
+  }
+
+  return parts.join(' ');
+}
+
+/**
+ * Converts a VND integer amount into official Vietnamese accounting text (TT200).
+ * Example: 1799000 -> "Một triệu bảy trăm chín mươi chín nghìn đồng chẵn./."
+ */
+export function numberToVietnameseWords(amountVnd: number): string {
+  const rounded = Math.round(amountVnd);
+  if (!Number.isFinite(rounded) || rounded === 0) {
+    return 'Không đồng./.';
+  }
+  const isNegative = rounded < 0;
+  let remaining = Math.abs(rounded);
+  const groups: number[] = [];
+  while (remaining > 0) {
+    groups.push(remaining % 1000);
+    remaining = Math.floor(remaining / 1000);
+  }
+
+  const words: string[] = [];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const val = groups[i];
+    if (val === 0) continue;
+    const isHighest = i === groups.length - 1;
+    const chunk = readThreeDigitsVi(val, isHighest);
+    const scale = VI_SCALES[i] ?? '';
+    words.push(scale ? `${chunk} ${scale}` : chunk);
+  }
+
+  const prefix = isNegative ? 'Âm ' : '';
+  const body = words.join(' ').trim();
+  const sentence = `${prefix}${body} đồng chẵn./.`;
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
 
 function escapeCsvCell(value: unknown): string {
   const str = value === null || value === undefined ? '' : String(value);
@@ -90,19 +156,25 @@ export function openPrintableHtmlDocument(
   </div>
   <div class="sheet">
     <div class="head">
-      <div>
-        <div class="brand">KINETIQ · ${escapeHtml(KINETIQ_COMPANY_INFO.branchName)}</div>
-        <div class="muted">${escapeHtml(legalName)}</div>
-        <div class="muted">${escapeHtml(address)}</div>
-        <div class="muted">MST: <strong>${escapeHtml(taxCode)}</strong> · Hotline: ${KINETIQ_COMPANY_INFO.hotline}</div>
+      <div style="display:flex; align-items:flex-start; gap:12px;">
+        <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0; margin-top:2px;">
+          <rect width="36" height="36" rx="9" fill="#17181C"/>
+          <path d="M11 9.5H15.2V16.8L22.2 9.5H27.2L19.6 17.6L27.8 26.5H22.4L16.3 19.6L15.2 20.8V26.5H11V9.5Z" fill="#FFD43B"/>
+        </svg>
+        <div>
+          <div class="brand">KINETIQ · ${escapeHtml(KINETIQ_COMPANY_INFO.branchName)}</div>
+          <div class="muted">${escapeHtml(legalName)}</div>
+          <div class="muted">${escapeHtml(address)}</div>
+          <div class="muted">MST: <strong>${escapeHtml(taxCode)}</strong> · Hotline: ${KINETIQ_COMPANY_INFO.hotline}</div>
+        </div>
       </div>
       <div style="text-align:right;">
-        <span class="badge">CHỨNG TỪ MÔ PHỎNG HỌC THUẬT</span>
+        <span class="badge">BẢN GỐC · CHỨNG TỪ ĐIỆN TỬ</span>
       </div>
     </div>
     ${bodyHtml}
     <div class="notice">
-      Tài liệu được xuất từ hệ thống KINETIQ Solar Velocity Edition phục vụ trình diễn nghiệp vụ doanh nghiệp (không có giá trị pháp lý/thuế thực tế).
+      Chứng từ điện tử được phát hành, định danh và lưu vết đối soát bởi Hệ thống Quản trị KINETIQ Flagship — Quận 1.
     </div>
   </div>
 </body>
@@ -146,6 +218,7 @@ export function buildCashReceiptHtml(params: {
       <tr><td>Lý do thu</td><td>${escapeHtml(params.reason)}</td></tr>
       <tr><td>Hình thức thanh toán</td><td>${escapeHtml(params.methodLabel)}</td></tr>
       <tr><td>Số tiền thực thu</td><td style="font-size:15px;">${escapeHtml(formatVnd(params.amountVnd, 'vi'))}</td></tr>
+      <tr><td>Viết bằng chữ</td><td style="font-style:italic;">${escapeHtml(numberToVietnameseWords(params.amountVnd))}</td></tr>
     </table>
     <div class="sigs">
       <div><div class="sig-box"><strong>Người nộp tiền</strong><br/><span class="muted">(Ký, ghi rõ họ tên)</span></div><div>${escapeHtml(params.payerName)}</div></div>
@@ -173,6 +246,7 @@ export function buildRefundVoucherHtml(params: {
       <tr><td>Chứng từ gốc liên quan</td><td>Hóa đơn ${escapeHtml(params.invoiceNumber)}</td></tr>
       <tr><td>Lý do hoàn tiền</td><td>${escapeHtml(params.reason)}</td></tr>
       <tr><td>Số tiền chi hoàn</td><td style="font-size:15px; color:#B42318;">${escapeHtml(formatVnd(params.amountVnd, 'vi'))}</td></tr>
+      <tr><td>Viết bằng chữ</td><td style="font-style:italic;">${escapeHtml(numberToVietnameseWords(params.amountVnd))}</td></tr>
       <tr><td>Người phê duyệt</td><td>${escapeHtml(params.approverName)}</td></tr>
     </table>
     <div class="sigs">
@@ -218,6 +292,7 @@ export function buildVatInvoiceHtml(params: {
         </tr>
       </tbody>
     </table>
+    <p style="font-size:12px; margin-top:8px;"><strong>Số tiền viết bằng chữ:</strong> <em>${escapeHtml(numberToVietnameseWords(params.totalAmountVnd))}</em></p>
     <div class="sigs">
       <div><div class="sig-box"><strong>Người mua hàng</strong></div><div>${escapeHtml(params.buyerCompany)}</div></div>
       <div><div class="sig-box"><strong>Người lập hóa đơn</strong></div><div>Kế toán KINETIQ</div></div>
@@ -386,6 +461,7 @@ export function buildOperatingExpenseVoucherHtml(params: {
       <tr><td>Hình thức chi trả</td><td>${escapeHtml(params.methodLabel)}</td></tr>
       <tr><td>Nội dung diễn giải</td><td>${escapeHtml(params.description)}</td></tr>
       <tr><td>Số tiền chi</td><td style="font-size:15px; color:#B42318;">${escapeHtml(formatVnd(params.amountVnd, 'vi'))}</td></tr>
+      <tr><td>Viết bằng chữ</td><td style="font-style:italic;">${escapeHtml(numberToVietnameseWords(params.amountVnd))}</td></tr>
       <tr><td>Trạng thái chứng từ</td><td>${escapeHtml(params.statusLabel)}</td></tr>
     </table>
     <div class="sigs">
@@ -430,6 +506,7 @@ export function buildIncomeStatementPnlHtml(params: {
         <tr style="background:#FFF7D6;"><td><strong>5. Lợi nhuận hoạt động ròng (EBITDA nội bộ)</strong></td><td class="right"><strong>${escapeHtml(formatVnd(params.operatingProfitVnd, 'vi'))} (${params.marginPercent}%)</strong></td></tr>
       </tbody>
     </table>
+    <p style="font-size:12px; margin-top:8px;"><strong>Bằng chữ (Lợi nhuận hoạt động):</strong> <em>${escapeHtml(numberToVietnameseWords(params.operatingProfitVnd))}</em></p>
     <div class="sigs">
       <div><div class="sig-box"><strong>Người lập biểu</strong></div><div>Kế toán tổng hợp</div></div>
       <div><div class="sig-box"><strong>Kế toán trưởng</strong></div><div>Phòng Tài chính</div></div>

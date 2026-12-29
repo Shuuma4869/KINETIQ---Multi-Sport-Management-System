@@ -305,13 +305,14 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
               studioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }}
           />
-          {memberIdentity.guestPassesRemainingThisMonth > 0 && (
+          {memberIdentity.guestPassesRemainingThisMonth > 0 &&
+            db.governanceConfig?.featureFlags?.guestPasses !== false && (
             <div className="px-4 py-3 rounded-[12px] bg-[#FFF7D6] border border-[#F5B700]/40 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
               <div className="flex items-center gap-2 text-[#17181C]">
                 <Ticket className="w-4 h-4 text-[#9A6700] shrink-0" />
                 <span>
                   {locale === 'vi'
-                    ? `Bạn còn ${memberIdentity.guestPassesRemainingThisMonth}/${memberIdentity.monthlyGuestPassAllowance} Vé khách mời (Guest Pass) khả dụng trong tháng này.`
+                    ? `Bạn còn ${memberIdentity.guestPassesRemainingThisMonth}/${memberIdentity.monthlyGuestPassAllowance} Vé khách mời khả dụng trong tháng này.`
                     : `You have ${memberIdentity.guestPassesRemainingThisMonth}/${memberIdentity.monthlyGuestPassAllowance} monthly Guest Pass(es) available.`}
                 </span>
               </div>
@@ -344,7 +345,17 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
         onSelectTier={(code) => setSelectedTierCode(code)}
         onOpenStudio={(code) => {
           setSelectedTierCode(code);
-          setStudioModalOpen(true);
+          if (db.governanceConfig?.featureFlags?.cardStudio3D !== false) {
+            setStudioModalOpen(true);
+          } else {
+            pushToast({
+              kind: 'info',
+              title:
+                locale === 'vi'
+                  ? 'Card Studio 3D hiện đang tạm bảo trì theo cấu hình Quản trị Hệ thống.'
+                  : '3D Card Studio is temporarily paused by System Administration.',
+            });
+          }
         }}
         locale={locale}
       />
@@ -352,20 +363,33 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
       {/* Section A & C — Embedded 360° 3D Card Studio + Active Tier Identity & Benefits */}
       <div ref={studioRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7">
-          <Suspense
-            fallback={
-              <div className="h-[460px] rounded-[16px] bg-[#111319] border border-[#2B2F3A] flex items-center justify-center text-sm text-[#A8ADB8]">
-                {locale === 'vi' ? 'Đang khởi tạo Card Studio 3D...' : 'Initializing 3D Card Studio...'}
-              </div>
-            }
-          >
-            <CardStudio360
-              tierCode={selectedTier.code}
-              artwork={selectedArtwork}
-              personalization={personalization}
-              locale={locale}
-            />
-          </Suspense>
+          {db.governanceConfig?.featureFlags?.cardStudio3D === false ? (
+            <Surface className="h-[420px] p-8 flex flex-col items-center justify-center text-center space-y-2">
+              <p className="font-display font-bold text-lg text-[#17181C]">
+                {locale === 'vi' ? 'Phân hệ Card Studio 360° đang tạm bảo trì' : '3D Card Studio Temporarily Paused'}
+              </p>
+              <p className="text-xs text-[#686D76] max-w-md">
+                {locale === 'vi'
+                  ? 'Quản trị Hệ thống đang tạm ẩn trình xem thẻ 3D. Toàn bộ đặc quyền, lịch sử và thông tin hạng thẻ của bạn vẫn hoạt động bình thường.'
+                  : 'System Administration has temporarily paused the 3D card viewer. Your tier privileges and membership standing remain active.'}
+              </p>
+            </Surface>
+          ) : (
+            <Suspense
+              fallback={
+                <div className="h-[460px] rounded-[16px] bg-[#111319] border border-[#2B2F3A] flex items-center justify-center text-sm text-[#A8ADB8]">
+                  {locale === 'vi' ? 'Đang khởi tạo Card Studio 3D...' : 'Initializing 3D Card Studio...'}
+                </div>
+              }
+            >
+              <CardStudio360
+                tierCode={selectedTier.code}
+                artwork={selectedArtwork}
+                personalization={personalization}
+                locale={locale}
+              />
+            </Suspense>
+          )}
         </div>
 
         <Surface className="lg:col-span-5 p-6 space-y-5">
@@ -696,7 +720,51 @@ export const MembershipCollectionPage: React.FC<{ memberPortalMode?: boolean }> 
           </p>
         </div>
 
-        <table className="w-full text-left text-xs border-collapse min-w-[640px]">
+        {/* Mobile Card Stack Comparison (< md) */}
+        <div className="md:hidden grid grid-cols-1 gap-3">
+          {tiers.map((t) => {
+            const pol = policies.find((p) => p.tierCode === t.code && p.isCurrent);
+            return (
+              <div
+                key={`mob_tier_${t.id}`}
+                className="p-4 rounded-[12px] border border-[#E2E4E8] bg-[#F7F8FA] space-y-2 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <MembershipTierBadge tierCode={t.code} locale={locale} />
+                  <span className="font-mono-tabular text-[11px] font-semibold text-[#565B64]">
+                    {t.collection === 'BLACK_GOLD_COLLECTION' ? 'Black Gold' : 'Platinum'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-1 font-mono-tabular">
+                  <div className="p-2 rounded bg-white border border-[#E9EAEE]">
+                    <div className="text-[10px] text-[#686D76]">{locale === 'vi' ? 'Đặt sớm' : 'Advance'}</div>
+                    <div className="font-bold text-[#17181C]">
+                      {pol?.bookingAdvanceDays} {locale === 'vi' ? 'ngày' : 'd'}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-white border border-[#E9EAEE]">
+                    <div className="text-[10px] text-[#686D76]">{locale === 'vi' ? 'Ưu đãi' : 'Discount'}</div>
+                    <div className="font-bold text-[#17181C]">
+                      {pol && pol.addonDiscountPercent > 0 ? `${pol.addonDiscountPercent}%` : '—'}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-white border border-[#E9EAEE]">
+                    <div className="text-[10px] text-[#686D76]">{locale === 'vi' ? 'Vé mời' : 'Guest'}</div>
+                    <div className="font-bold text-[#17181C]">
+                      {pol?.monthlyGuestPassAllowance}/{locale === 'vi' ? 'th' : 'mo'}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[#494D56] pt-0.5">
+                  <strong className="text-[#17181C]">{locale === 'vi' ? 'Tư vấn:' : 'Coaching:'}</strong>{' '}
+                  {locale === 'vi' ? pol?.consultationVi : pol?.consultationEn}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        <table className="hidden md:table w-full text-left text-xs border-collapse min-w-[640px]">
           <thead>
             <tr className="border-b border-[#E2E4E8] text-[#686D76]">
               <th className="py-3 pr-4 font-semibold">{locale === 'vi' ? 'Tiêu chí đặc quyền' : 'Privilege Dimension'}</th>

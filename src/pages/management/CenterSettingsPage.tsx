@@ -6,6 +6,7 @@ import { buildVnIso, formatDisplayDateTime, getVnDateKey } from '../../domains/s
 import { CenterSettings } from '../../domains/shared/types';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
 import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
+import { formatAuditAction } from '../../shared/i18n/displayFormatters';
 import { ConfirmDialog, PageHeader, SelectField } from '../../shared/ui/Controls';
 import { Button, Input, Surface, useToastStore } from '../../shared/ui/Primitives';
 
@@ -28,6 +29,7 @@ export const CenterSettingsPage: React.FC = () => {
     attendanceCloseAfterMinutes: s.attendanceCloseAfterMinutes ?? 120,
     noShowFinalizeAfterMinutes: s.noShowFinalizeAfterMinutes,
     cleaningBufferDefaultMinutes: s.cleaningBufferDefaultMinutes,
+    expiringSoonThresholdDays: s.expiringSoonThresholdDays ?? 7,
     contactEmail: s.contactEmail ?? 'concierge@kinetiq.vn',
     contactPhone: s.contactPhone ?? '028 3822 8899',
   });
@@ -54,6 +56,7 @@ export const CenterSettingsPage: React.FC = () => {
       (form.attendanceCloseAfterMinutes ?? 120) !== (db.settings.attendanceCloseAfterMinutes ?? 120) ||
       form.noShowFinalizeAfterMinutes !== db.settings.noShowFinalizeAfterMinutes ||
       form.cleaningBufferDefaultMinutes !== db.settings.cleaningBufferDefaultMinutes ||
+      (form.expiringSoonThresholdDays ?? 7) !== (db.settings.expiringSoonThresholdDays ?? 7) ||
       (form.contactEmail ?? '') !== (db.settings.contactEmail ?? 'concierge@kinetiq.vn') ||
       (form.contactPhone ?? '') !== (db.settings.contactPhone ?? '028 3822 8899'),
     [db.settings, form],
@@ -109,6 +112,7 @@ export const CenterSettingsPage: React.FC = () => {
       attendanceCloseAfterMinutes: db.settings.attendanceCloseAfterMinutes ?? 120,
       noShowFinalizeAfterMinutes: db.settings.noShowFinalizeAfterMinutes,
       cleaningBufferDefaultMinutes: db.settings.cleaningBufferDefaultMinutes,
+      expiringSoonThresholdDays: db.settings.expiringSoonThresholdDays ?? 7,
       contactEmail: db.settings.contactEmail ?? 'concierge@kinetiq.vn',
       contactPhone: db.settings.contactPhone ?? '028 3822 8899',
     });
@@ -367,6 +371,15 @@ export const CenterSettingsPage: React.FC = () => {
                 value={form.cleaningBufferDefaultMinutes}
                 onChange={(e) => setForm((f) => ({ ...f, cleaningBufferDefaultMinutes: Number(e.target.value) }))}
               />
+              <Input
+                label={locale === 'vi' ? 'Ngưỡng cảnh báo gói sắp hết hạn (ngày)' : 'Expiring-Soon Alert Window (days)'}
+                type="number"
+                min={1}
+                max={60}
+                value={form.expiringSoonThresholdDays ?? 7}
+                onChange={(e) => setForm((f) => ({ ...f, expiringSoonThresholdDays: Number(e.target.value) }))}
+                hint={locale === 'vi' ? 'Áp dụng đồng bộ cho bảng điều khiển & trạng thái thẻ hội viên.' : 'Used across dashboards and member standing alerts.'}
+              />
             </div>
 
             <div className="pt-4 border-t border-[#E9EAEE] flex flex-wrap items-center justify-end gap-2.5">
@@ -563,7 +576,7 @@ export const CenterSettingsPage: React.FC = () => {
               .map((a) => (
                 <div key={a.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="font-mono-tabular font-bold text-[#17181C]">{a.action}</span>
+                    <span className="font-semibold text-[#17181C]">{formatAuditAction(a.action, locale)}</span>
                     {a.newState && <span className="ml-2 text-[#494D56]">{a.newState}</span>}
                   </div>
                   <span className="font-mono-tabular text-[#686D76]">

@@ -40,6 +40,10 @@ import {
   MembershipStandingBadge,
   MembershipTierBadge,
 } from '../../shared/ui/MembershipIdentityBadges';
+import {
+  buildCashReceiptHtml,
+  openPrintableHtmlDocument,
+} from '../../shared/utils/printDocuments';
 import { Button, ErrorState, Input, StatusBadge, Surface, useToastStore } from '../../shared/ui/Primitives';
 
 type GatewayTab = 'VIETQR' | 'CARD_VNPAY' | 'CASH_POS';
@@ -96,9 +100,8 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [termsAccepted, setTermsAccepted] = useState(true);
   const [gatewayTab, setGatewayTab] = useState<GatewayTab>(posMode ? 'CASH_POS' : 'VIETQR');
-  const [benefitSelection, setBenefitSelection] = useState<string>(
-    initialOfferId ? `OFFER:${initialOfferId}` : 'NONE',
-  );
+  const selectionScopeKey = `${memberId}:${resolvedPlanId}:${initialOfferId ?? ''}`;
+  const [benefitOverride, setBenefitOverride] = useState<{ key: string; value: string } | null>(null);
 
   // Stable attempt identity (AUD-21): NEVER generate Date.now() on retries of the same attempt!
   const [orderToken, setOrderToken] = useState(
@@ -121,6 +124,19 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
     () => (member ? evaluateMemberIdentity(db, member.id) : null),
     [db, member],
   );
+
+  // Auto-apply eligible tier privilege discount on member/plan change (pure derived default, zero cascading effects)
+  const defaultBenefitSelection = initialOfferId
+    ? `OFFER:${initialOfferId}`
+    : memberIdentity && memberIdentity.addonDiscountPercent > 0
+      ? 'TIER_RENEWAL'
+      : 'NONE';
+  const benefitSelection =
+    benefitOverride && benefitOverride.key === selectionScopeKey
+      ? benefitOverride.value
+      : defaultBenefitSelection;
+  const setBenefitSelection = (value: string) =>
+    setBenefitOverride({ key: selectionScopeKey, value });
 
   const selectedOfferId = benefitSelection.startsWith('OFFER:')
     ? benefitSelection.slice('OFFER:'.length)
@@ -149,10 +165,11 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
 
   const finalPayableVnd = discountEval.eligible ? discountEval.finalAmountVnd : (pv?.priceVnd ?? 0);
 
-  // POS Cash state
-  const [cashTenderedOverride, setCashTenderedOverride] = useState<number | null>(null);
-  const cashTendered = cashTenderedOverride ?? finalPayableVnd;
-  const setCashTendered = (val: number) => setCashTenderedOverride(val);
+  // POS Cash state (auto-resets cleanly when member or plan changes)
+  const [cashOverride, setCashOverride] = useState<{ key: string; value: number } | null>(null);
+  const cashTendered =
+    cashOverride && cashOverride.key === selectionScopeKey ? cashOverride.value : finalPayableVnd;
+  const setCashTendered = (value: number) => setCashOverride({ key: selectionScopeKey, value });
 
   // Outcome state
   const [gatewayError, setGatewayError] = useState<string | null>(null);
@@ -509,7 +526,9 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#686D76]">{locale === 'vi' ? 'Phí kích hoạt thẻ QR & 3D' : 'Card & QR issuance fee'}</span>
-                  <span className="font-mono-tabular text-[#15803D] font-semibold">0 VND</span>
+                  <span className="font-mono-tabular text-[#15803D] font-semibold">
+                    {locale === 'vi' ? 'Miễn phí (0 ₫)' : 'Free (0 ₫)'}
+                  </span>
                 </div>
                 <div className="pt-3 border-t border-[#E9EAEE] flex items-baseline justify-between">
                   <span className="font-semibold text-sm text-[#17181C]">
@@ -634,10 +653,10 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                       {locale === 'vi' ? 'Thanh toán thất bại — Giao dịch bị từ chối' : 'Payment Declined'}
                     </p>
                     <p className="mt-0.5">{gatewayError}</p>
-                    <p className="mt-1 font-mono-tabular text-[11px]">
+                    <p className="mt-1 text-[11px] text-[#7A271A]">
                       {locale === 'vi'
-                        ? 'Ghi nhận Invoice FAILED · Membership giữ PENDING_PAYMENT · 0 Credit được cấp.'
-                        : 'Recorded FAILED Invoice · Membership remains PENDING_PAYMENT · 0 credits issued.'}
+                        ? 'Giao dịch chưa được trừ tiền; gói hội viên vẫn ở trạng thái chờ thanh toán và chưa phát sinh lượt tập.'
+                        : 'No funds were captured; your membership remains pending payment and no credits were issued.'}
                     </p>
                     <div className="mt-2.5">
                       <Button size="sm" variant="outline" onClick={resetPaymentAttempt}>
@@ -686,19 +705,24 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                     </text>
                   </svg>
                   <p className="text-[11px] font-mono-tabular text-[#686D76] mt-2">
-                    NAPAS 247 · VietQR Demo
+                    NAPAS 247 · VietQR
                   </p>
                 </div>
 
                 <div className="md:col-span-7 space-y-3 text-xs">
                   <div className="flex items-center gap-2 font-semibold text-[#17181C]">
                     <Building2 className="w-4 h-4" />
-                    <span>Techcombank — KINETIQ Athletic Studio</span>
+                    <span>
+                      {db.governanceConfig?.bankName || 'MB Bank — CN Sài Gòn'} —{' '}
+                      {db.governanceConfig?.bankAccountName || 'CT TNHH THE THAO KINETIQ VIET NAM'}
+                    </span>
                   </div>
                   <div className="space-y-2 bg-white p-3.5 rounded-[10px] border border-[#E2E4E8]">
                     <div className="flex justify-between gap-2">
                       <span className="text-[#686D76]">{locale === 'vi' ? 'Số tài khoản' : 'Account No.'}</span>
-                      <span className="font-mono-tabular font-bold text-[#17181C]">1903 8868 2026 01</span>
+                      <span className="font-mono-tabular font-bold text-[#17181C]">
+                        {db.governanceConfig?.bankAccountNumber || '8888 6868 9999'}
+                      </span>
                     </div>
                     <div className="flex justify-between gap-2">
                       <span className="text-[#686D76]">{locale === 'vi' ? 'Số tiền chính xác' : 'Exact Amount'}</span>
@@ -760,7 +784,7 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
                   <div className="md:col-span-5 bg-[#17181C] text-white rounded-[12px] p-4 space-y-4 border border-[#2D3036]">
                     <div className="flex justify-between items-center text-[11px] text-[#FFD43B] font-mono-tabular">
-                      <span>VNPAY SANDBOX</span>
+                      <span>VNPAY 3DS</span>
                       <span>VISA</span>
                     </div>
                     <p className="font-mono-tabular text-base tracking-widest font-semibold pt-2">
@@ -801,8 +825,8 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
                       <ShieldCheck className="w-4 h-4 text-[#15803D]" />
                       <span>
                         {locale === 'vi'
-                          ? 'Xác thực 3D-Secure OTP (Mã mô phỏng hợp lệ: 123456)'
-                          : '3D-Secure OTP Verification (Valid demo OTP: 123456)'}
+                          ? 'Xác thực bảo mật 3D-Secure OTP (mã xác nhận SMS 6 chữ số)'
+                          : '3D-Secure OTP Verification (6-digit SMS verification code)'}
                       </span>
                     </div>
                     <Button
@@ -1024,9 +1048,29 @@ export const CheckoutGatewayPanel: React.FC<CheckoutGatewayPanelProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E9EAEE]">
-            <Button variant="outline" size="sm" onClick={() => window.print()}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const html = buildCashReceiptHtml({
+                  voucherNo: receipt.invoice.invoiceNumber,
+                  issuedAt: formatDisplayDateTime(receipt.payment.createdAt ?? db.demoClockIso, locale),
+                  payerName: member?.fullName ?? '',
+                  memberCode: member?.memberCode ?? '',
+                  reason: receipt.invoice.descriptionVi,
+                  methodLabel: formatPaymentMethod(receipt.payment.method, locale),
+                  amountVnd: receipt.payment.amountVnd,
+                  cashierName: currentAccount?.displayName ?? 'Bộ phận Thu ngân KINETIQ',
+                });
+                openPrintableHtmlDocument(
+                  `Phieu-thu-${receipt.invoice.invoiceNumber}`,
+                  html,
+                  db.governanceConfig,
+                );
+              }}
+            >
               <Printer className="w-3.5 h-3.5" />
-              <span>{locale === 'vi' ? 'In biên lai' : 'Print Receipt'}</span>
+              <span>{locale === 'vi' ? 'In biên lai 01-TT' : 'Print Receipt 01-TT'}</span>
             </Button>
 
             <div className="flex flex-wrap gap-2">

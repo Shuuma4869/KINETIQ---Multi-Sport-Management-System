@@ -154,67 +154,113 @@ function drawEngravingPattern(
   ctx.restore();
 }
 
+const engravingCanvasCache = new Map<
+  CardEngravingPattern,
+  { nCanvas: HTMLCanvasElement; rCanvas: HTMLCanvasElement }
+>();
+
 /**
- * Generates a real tangent-space normal map matching the brushed metal grain + engraved security lines.
+ * Generates a paired 1024x646 tangent-space normal map + PBR roughness map matching
+ * brushed stainless/carbon metal grain and recessed laser-etched security engraving grooves.
+ * Caches the backing 2D canvases per pattern so tier switches stay instant (<2ms) while
+ * returning fresh CanvasTexture wrappers safe for WebGL disposal.
  */
+export function createCardEngravingMaps(pattern: CardEngravingPattern): {
+  normalMap: THREE.CanvasTexture | null;
+  roughnessMap: THREE.CanvasTexture | null;
+} {
+  if (typeof document === 'undefined') return { normalMap: null, roughnessMap: null };
+
+  let pair = engravingCanvasCache.get(pattern);
+  if (!pair) {
+    const w = 1024;
+    const h = 646;
+    const hCanvas = document.createElement('canvas');
+    hCanvas.width = w;
+    hCanvas.height = h;
+    const hCtx = hCanvas.getContext('2d');
+    if (!hCtx) return { normalMap: null, roughnessMap: null };
+
+    // Mid-height brushed metallic baseline
+    hCtx.fillStyle = 'rgb(186,186,186)';
+    hCtx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 1) {
+      const v = 176 + Math.floor(hashNum(y * 3.1) * 18);
+      hCtx.fillStyle = `rgb(${v},${v},${v})`;
+      hCtx.fillRect(0, y, w, 1);
+    }
+
+    // Carved darker engraving grooves (lower height -> recessed normal bevel + matte roughness!)
+    drawEngravingPattern(hCtx, w, h, pattern, 'rgba(58, 58, 58, 0.88)');
+
+    const src = hCtx.getImageData(0, 0, w, h).data;
+    const nCanvas = document.createElement('canvas');
+    nCanvas.width = w;
+    nCanvas.height = h;
+    const nCtx = nCanvas.getContext('2d');
+    const rCanvas = document.createElement('canvas');
+    rCanvas.width = w;
+    rCanvas.height = h;
+    const rCtx = rCanvas.getContext('2d');
+    if (!nCtx || !rCtx) return { normalMap: null, roughnessMap: null };
+
+    const outN = nCtx.createImageData(w, h);
+    const dstN = outN.data;
+    const outR = rCtx.createImageData(w, h);
+    const dstR = outR.data;
+
+    const sample = (x: number, y: number) => {
+      const cx = Math.max(0, Math.min(w - 1, x));
+      const cy = Math.max(0, Math.min(h - 1, y));
+      return src[(cy * w + cx) * 4] / 255;
+    };
+
+    const strength = 3.2;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const hVal = sample(x, y);
+        const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength;
+        const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength;
+        const inv = 1 / Math.hypot(dx, dy, 1);
+        const idx = (y * w + x) * 4;
+        dstN[idx] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
+        dstN[idx + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255);
+        dstN[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+        dstN[idx + 3] = 255;
+
+        // Higher roughness inside laser-etched recessed grooves vs smoother brushed flat metal
+        const roughByte = Math.round(Math.max(76, Math.min(242, (1.0 - hVal) * 290 + 48)));
+        dstR[idx] = roughByte;
+        dstR[idx + 1] = roughByte;
+        dstR[idx + 2] = roughByte;
+        dstR[idx + 3] = 255;
+      }
+    }
+    nCtx.putImageData(outN, 0, 0);
+    rCtx.putImageData(outR, 0, 0);
+    pair = { nCanvas, rCanvas };
+    engravingCanvasCache.set(pattern, pair);
+  }
+
+  const normalMap = new THREE.CanvasTexture(pair.nCanvas);
+  normalMap.colorSpace = THREE.NoColorSpace;
+  normalMap.anisotropy = 4;
+  normalMap.needsUpdate = true;
+
+  const roughnessMap = new THREE.CanvasTexture(pair.rCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.anisotropy = 4;
+  roughnessMap.needsUpdate = true;
+
+  return { normalMap, roughnessMap };
+}
+
 export function createCardEngravingNormalMap(
   pattern: CardEngravingPattern,
 ): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const w = 512;
-  const h = 320;
-  const hCanvas = document.createElement('canvas');
-  hCanvas.width = w;
-  hCanvas.height = h;
-  const hCtx = hCanvas.getContext('2d');
-  if (!hCtx) return null;
-
-  // Mid-height brushed metallic baseline
-  hCtx.fillStyle = 'rgb(180,180,180)';
-  hCtx.fillRect(0, 0, w, h);
-  for (let y = 0; y < h; y += 1) {
-    const v = 172 + Math.floor(hashNum(y * 3.1) * 18);
-    hCtx.fillStyle = `rgb(${v},${v},${v})`;
-    hCtx.fillRect(0, y, w, 1);
-  }
-
-  // Carved darker engraving grooves (lower height -> recessed normal bevel!)
-  drawEngravingPattern(hCtx, w, h, pattern, 'rgba(65, 65, 65, 0.85)');
-
-  const src = hCtx.getImageData(0, 0, w, h).data;
-  const nCanvas = document.createElement('canvas');
-  nCanvas.width = w;
-  nCanvas.height = h;
-  const nCtx = nCanvas.getContext('2d');
-  if (!nCtx) return null;
-  const out = nCtx.createImageData(w, h);
-  const dst = out.data;
-
-  const sample = (x: number, y: number) => {
-    const cx = Math.max(0, Math.min(w - 1, x));
-    const cy = Math.max(0, Math.min(h - 1, y));
-    return src[(cy * w + cx) * 4] / 255;
-  };
-
-  const strength = 2.6;
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength;
-      const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength;
-      const inv = 1 / Math.hypot(dx, dy, 1);
-      const idx = (y * w + x) * 4;
-      dst[idx] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
-      dst[idx + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255);
-      dst[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
-      dst[idx + 3] = 255;
-    }
-  }
-  nCtx.putImageData(out, 0, 0);
-
-  const tex = new THREE.CanvasTexture(nCanvas);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  const { normalMap, roughnessMap } = createCardEngravingMaps(pattern);
+  roughnessMap?.dispose();
+  return normalMap;
 }
 
 function drawRegularPolygon2D(

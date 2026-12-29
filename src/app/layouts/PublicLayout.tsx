@@ -7,6 +7,7 @@ import { KinetiqLogo } from '../../shared/ui/KinetiqLogo';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
 import { Button } from '../../shared/ui/Primitives';
 import { SoundLocaleBar } from '../../shared/ui/SoundLocaleBar';
+import { SystemAnnouncementBanner } from '../../shared/ui/SystemAnnouncementBanner';
 
 function getWorkspaceHome(role?: string) {
   switch (role) {
@@ -55,6 +56,12 @@ export const PublicLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#17181C]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:px-4 focus:py-2 focus:rounded-[10px] focus:bg-[#17181C] focus:text-[#FFD43B] focus:text-xs focus:font-bold"
+      >
+        {locale === 'vi' ? 'Bỏ qua đến nội dung chính' : 'Skip to main content'}
+      </a>
       {/* 3-Zone Adaptive Top Bar */}
       <header className="sticky top-0 z-40 glass-surface border-b border-[#E2E4E8]">
         <div className="kinetiq-container-editorial h-[72px] flex items-center justify-between gap-8">
@@ -189,7 +196,9 @@ export const PublicLayout: React.FC = () => {
         )}
       </header>
 
-      <main className="flex-1">
+      <SystemAnnouncementBanner audience="PUBLIC" />
+
+      <main id="main-content" className="flex-1">
         <Outlet />
       </main>
 
@@ -216,7 +225,6 @@ export const PublicLayout: React.FC = () => {
             </p>
             <ul className="space-y-2 text-[#D2D5DC]">
               <li><Link to="/disciplines" className="hover:text-[#FFD43B]">{copy.navDisciplines}</Link></li>
-              <li><Link to="/classes" className="hover:text-[#FFD43B]">{locale === 'vi' ? 'Danh sách lớp' : 'Classes'}</Link></li>
               <li><Link to="/timetable" className="hover:text-[#FFD43B]">{copy.navTimetable}</Link></li>
               <li><Link to="/trainers" className="hover:text-[#FFD43B]">{copy.navTrainers}</Link></li>
               <li><Link to="/facility" className="hover:text-[#FFD43B]">{copy.navFacility}</Link></li>

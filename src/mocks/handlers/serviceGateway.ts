@@ -10,13 +10,16 @@ import {
   processRefundCmd,
   resetAccountPasswordByAdminCmd,
   syncDemoClockToNowCmd,
+  unlockAccountByAdminCmd,
   updateCenterSettingsCmd,
   updateDisciplineCmd,
   updateServiceOfferingCmd,
   updateSystemGovernanceConfigCmd,
 } from '../../application/admin/governanceHandlers';
 import {
+  addTrainerUnavailabilityCmd,
   assignLockerCmd,
+  cancelPendingInvoiceCmd,
   closeAccountingPeriodCmd,
   collectOutstandingInvoiceCmd,
   issueVatInvoiceCmd,
@@ -26,6 +29,7 @@ import {
   returnLockerCmd,
   transitionOperatingExpenseCmd,
   upsertMemberDossierCmd,
+  voidVatInvoiceCmd,
 } from '../../application/enterprise/enterpriseHandlers';
 import {
   addMemberNoteCmd,
@@ -651,8 +655,9 @@ export class KinetiqServiceGateway implements MutationContext {
       effectiveFromDate: string;
       weeksCount: number;
       configuredCapacity?: number;
+      skipConflicts?: boolean;
     },
-  ): { series: ScheduleSeries; createdSessions: ClassSession[] } {
+  ): { series: ScheduleSeries; createdSessions: ClassSession[]; skippedDates: string[] } {
     return createRecurringSeriesCmd(this, actor, input);
   }
 
@@ -996,6 +1001,27 @@ export class KinetiqServiceGateway implements MutationContext {
     return collectOutstandingInvoiceCmd(this, actor, input);
   }
 
+  cancelPendingInvoice(
+    actor: UserAccount | null,
+    input: Parameters<typeof cancelPendingInvoiceCmd>[2],
+  ) {
+    return cancelPendingInvoiceCmd(this, actor, input);
+  }
+
+  voidVatInvoice(
+    actor: UserAccount | null,
+    input: Parameters<typeof voidVatInvoiceCmd>[2],
+  ) {
+    return voidVatInvoiceCmd(this, actor, input);
+  }
+
+  addTrainerUnavailability(
+    actor: UserAccount | null,
+    input: Parameters<typeof addTrainerUnavailabilityCmd>[2],
+  ) {
+    return addTrainerUnavailabilityCmd(this, actor, input);
+  }
+
   updateSystemGovernanceConfig(
     actor: UserAccount | null,
     patch: Parameters<typeof updateSystemGovernanceConfigCmd>[2],
@@ -1009,6 +1035,13 @@ export class KinetiqServiceGateway implements MutationContext {
     input: Parameters<typeof resetAccountPasswordByAdminCmd>[2],
   ) {
     return resetAccountPasswordByAdminCmd(this, actor, input);
+  }
+
+  unlockAccountByAdmin(
+    actor: UserAccount | null,
+    input: Parameters<typeof unlockAccountByAdminCmd>[2],
+  ) {
+    return unlockAccountByAdminCmd(this, actor, input);
   }
 
   broadcastSystemAnnouncement(

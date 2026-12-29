@@ -220,7 +220,8 @@ describe('KINETIQ Phase 10 — 9.5/10 Excellence Master Upgrade Suite', () => {
     expect(beforePnl.paidExpensesVnd).toBeGreaterThan(0);
     expect(beforePnl.netCollectedVnd).toBe(beforePnl.grossCollectedVnd - beforePnl.refundsVnd);
 
-    // Record -> Approve -> Pay cash operating expense; verify S07-DN closing balance drops by exact amount
+    // Record -> Strict Maker-Checker rejects self-approval by creator -> Manager approves -> Accountant pays
+    const managerActor = actor(gw, 'manager@kinetiq.demo')!;
     const exp = gw.recordOperatingExpense(finActor, {
       expenseDate: '2026-12-13',
       category: 'UTILITIES',
@@ -230,7 +231,8 @@ describe('KINETIQ Phase 10 — 9.5/10 Excellence Master Upgrade Suite', () => {
       amountVnd: 2_500_000,
     });
     expect(exp.status).toBe('PENDING_APPROVAL');
-    const approved = gw.transitionOperatingExpense(finActor, exp.id, 'APPROVE', 'Đã duyệt chứng từ');
+    expect(() => gw.transitionOperatingExpense(finActor, exp.id, 'APPROVE', 'Tự duyệt')).toThrow();
+    const approved = gw.transitionOperatingExpense(managerActor, exp.id, 'APPROVE', 'Đã duyệt chứng từ 2 bước');
     expect(approved.status).toBe('APPROVED');
     const paid = gw.transitionOperatingExpense(finActor, exp.id, 'PAY', 'Đã chi tiền mặt tại quỹ');
     expect(paid.status).toBe('PAID');

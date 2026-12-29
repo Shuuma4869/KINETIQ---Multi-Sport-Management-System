@@ -208,9 +208,10 @@ class KinetiqSoundEngine {
     const graph = this.ensureGraph();
     if (!graph) return;
     const { ctx, destination } = graph;
-    const now = ctx.currentTime + delaySec;
+    const now = ctx.currentTime + 0.008 + delaySec;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
+    let filter: BiquadFilterNode | null = null;
 
     const peak = Math.max(0.005, Math.min(0.65, this.prefs.volume * 0.55 * gainScale));
 
@@ -225,7 +226,16 @@ class KinetiqSoundEngine {
     gain.gain.setValueAtTime(peak * 0.78, now + Math.max(0.02, durationSec * 0.5));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
 
-    osc.connect(gain);
+    if (type === 'sawtooth') {
+      filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1400, now);
+      filter.Q.setValueAtTime(0.8, now);
+      osc.connect(filter);
+      filter.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
     gain.connect(destination);
 
     const nodeRef = { osc, gain };
@@ -233,6 +243,7 @@ class KinetiqSoundEngine {
     osc.onended = () => {
       try {
         osc.disconnect();
+        filter?.disconnect();
         gain.disconnect();
       } catch {
         // Safe cleanup
@@ -378,8 +389,9 @@ class KinetiqSoundEngine {
         this.tone(920, 0.065, 'sine', 0.04, 0.32);
         break;
       case 'membership.card.inspect':
-        this.tone(740, 0.05, 'sine', 0, 0.35);
-        this.tone(1108.73, 0.08, 'sine', 0.045, 0.4);
+        this.tone(740, 0.055, 'sine', 0, 0.34);
+        this.tone(1108.73, 0.085, 'sine', 0.045, 0.38);
+        this.tone(2217.46, 0.09, 'sine', 0.055, 0.14);
         break;
       case 'membership.card.issued':
         this.tone(587.33, 0.08, 'triangle', 0, 0.62);

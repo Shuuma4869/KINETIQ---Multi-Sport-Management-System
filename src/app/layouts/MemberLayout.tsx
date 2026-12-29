@@ -1,10 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Award,
   Bell,
   CalendarDays,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Compass,
   CreditCard,
@@ -28,6 +26,7 @@ import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
 import { MembershipTierBadge } from '../../shared/ui/MembershipIdentityBadges';
 import { Drawer } from '../../shared/ui/Primitives';
 import { SoundLocaleBar } from '../../shared/ui/SoundLocaleBar';
+import { SystemAnnouncementBanner } from '../../shared/ui/SystemAnnouncementBanner';
 
 type MemberNavGroupId = 'TRAINING' | 'IDENTITY' | 'ACCOUNT';
 
@@ -80,15 +79,6 @@ export const MemberLayout: React.FC = () => {
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const railRef = useRef<HTMLDivElement | null>(null);
-  const activeRailItemRef = useRef<HTMLAnchorElement | null>(null);
-  const dragStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number; moved: boolean }>({
-    active: false,
-    startX: 0,
-    scrollLeft: 0,
-    moved: false,
-  });
-
   const memberId = currentAccount?.memberId ?? 'mem_001';
   const member = db.members.find((m) => m.id === memberId) ?? db.members[0];
   const memberIdentity = useMemo(
@@ -122,10 +112,6 @@ export const MemberLayout: React.FC = () => {
     [],
   );
 
-  useEffect(() => {
-    activeRailItemRef.current?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-  }, [location.pathname]);
-
   const toggleCollapse = () => {
     setCollapsed((prev) => {
       const next = !prev;
@@ -136,41 +122,6 @@ export const MemberLayout: React.FC = () => {
       }
       return next;
     });
-  };
-
-  const scrollRail = (delta: number) => {
-    railRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
-  };
-
-  const onRailPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = railRef.current;
-    if (!el || e.pointerType === 'touch') return;
-    dragStateRef.current = {
-      active: true,
-      startX: e.clientX,
-      scrollLeft: el.scrollLeft,
-      moved: false,
-    };
-  };
-
-  const onRailPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const st = dragStateRef.current;
-    const el = railRef.current;
-    if (!st.active || !el) return;
-    const dx = e.clientX - st.startX;
-    if (Math.abs(dx) > 6) {
-      st.moved = true;
-    }
-    if (st.moved) {
-      el.scrollLeft = st.scrollLeft - dx;
-    }
-  };
-
-  const onRailPointerEnd = () => {
-    dragStateRef.current.active = false;
-    window.setTimeout(() => {
-      dragStateRef.current.moved = false;
-    }, 60);
   };
 
   const handleSignOut = () => {
@@ -325,7 +276,7 @@ export const MemberLayout: React.FC = () => {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Clean Single-Row Sticky Top Header */}
         <header className="sticky top-0 z-40 bg-white/96 backdrop-blur-md border-b border-[#E5E3DD]">
-          <div className="h-16 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
+          <div className="h-14 lg:h-16 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
             {/* Left: Mobile Drawer Trigger + Logo (below lg) OR Current Route Breadcrumb (lg+) */}
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -343,7 +294,7 @@ export const MemberLayout: React.FC = () => {
 
               <div className="hidden lg:flex items-center gap-2.5 min-w-0">
                 <span className="text-[11px] font-mono-tabular uppercase tracking-wider px-2 py-0.5 rounded bg-[#F2F1ED] text-[#565B64] shrink-0">
-                  MEMBER
+                  {locale === 'vi' ? 'HỘI VIÊN' : 'MEMBER'}
                 </span>
                 <span className="text-sm font-bold text-[#17181C] truncate">
                   {locale === 'vi' ? activeNavItem.labelVi : activeNavItem.labelEn}
@@ -393,69 +344,11 @@ export const MemberLayout: React.FC = () => {
               </button>
             </div>
           </div>
-
-          {/* Mobile & Tablet Pointer-Draggable Horizontal Feature Rail (< lg) */}
-          <div className="lg:hidden relative border-t border-[#ECEAE4] bg-[#F8F7F4] flex items-center">
-            <button
-              type="button"
-              data-rail-scroll="left"
-              onClick={() => scrollRail(-220)}
-              aria-label={locale === 'vi' ? 'Cuộn thanh tác vụ sang trái' : 'Scroll features left'}
-              className="hidden sm:inline-flex h-10 w-8 shrink-0 items-center justify-center bg-gradient-to-r from-[#F8F7F4] to-transparent text-[#565B64] hover:text-[#17181C] cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div
-              ref={railRef}
-              data-member-scroll-rail="true"
-              onPointerDown={onRailPointerDown}
-              onPointerMove={onRailPointerMove}
-              onPointerUp={onRailPointerEnd}
-              onPointerLeave={onRailPointerEnd}
-              onPointerCancel={onRailPointerEnd}
-              className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3 py-2 cursor-grab active:cursor-grabbing select-none"
-              style={{ touchAction: 'pan-x' }}
-            >
-              {MEMBER_NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = isRouteActive(item);
-                return (
-                  <NavLink
-                    key={item.to}
-                    ref={active ? activeRailItemRef : undefined}
-                    to={item.to}
-                    end={item.end}
-                    draggable={false}
-                    onClick={(e) => {
-                      if (dragStateRef.current.moved) {
-                        e.preventDefault();
-                      }
-                    }}
-                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
-                      active
-                        ? 'bg-[#17181C] text-white border-[#17181C]'
-                        : 'bg-white text-[#565B64] border-[#E5E3DD] hover:text-[#17181C]'
-                    }`}
-                  >
-                    <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#FFD43B]' : 'text-[#5C616B]'}`} />
-                    <span>{locale === 'vi' ? item.shortVi : item.shortEn}</span>
-                  </NavLink>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              data-rail-scroll="right"
-              onClick={() => scrollRail(220)}
-              aria-label={locale === 'vi' ? 'Cuộn thanh tác vụ sang phải' : 'Scroll features right'}
-              className="hidden sm:inline-flex h-10 w-8 shrink-0 items-center justify-center bg-gradient-to-l from-[#F8F7F4] to-transparent text-[#565B64] hover:text-[#17181C] cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
         </header>
 
-        <main className="flex-1 kinetiq-container-workspace px-4 sm:px-6 lg:px-8 py-6 sm:py-7">
+        <SystemAnnouncementBanner audience="MEMBER" />
+
+        <main id="main-content" className="flex-1 kinetiq-container-workspace px-4 sm:px-6 lg:px-8 py-6 sm:py-7">
           <Outlet />
         </main>
       </div>

@@ -813,6 +813,12 @@ export function memberSelfResumeMembershipCmd(
     throw new KinetiqBusinessError('PERMISSION_DENIED');
   }
   const draft = cloneState(ctx.getState());
+  if (draft.governanceConfig?.featureFlags?.memberSelfFreeze === false) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Chức năng hội viên tự bảo lưu / mở lại gói hiện đang tạm tắt bởi Quản trị Hệ thống.',
+      overrideEn: 'Self-service membership freeze/resume is currently disabled by System Administration.',
+    });
+  }
   const ms = draft.memberships.find((m) => m.id === membershipId);
   if (!ms) throw new KinetiqBusinessError('NOT_FOUND');
   if (ms.memberId !== actor.memberId) {

@@ -225,8 +225,18 @@ const AUDIT_ACTION_LABELS: Record<string, { vi: string; en: string }> = {
   LOCKER_ASSIGNED: { vi: 'Cấp phát tủ đồ / khăn tập', en: 'Assigned locker & towel' },
   LOCKER_RETURNED: { vi: 'Thu hồi chìa khóa tủ đồ', en: 'Returned locker key' },
   VAT_INVOICE_ISSUED: { vi: 'Phát hành hóa đơn GTGT điện tử', en: 'Issued VAT e-invoice' },
+  VAT_INVOICE_VOIDED: { vi: 'Hủy hóa đơn GTGT điện tử', en: 'Voided VAT e-invoice' },
+  INVOICE_CANCELLED: { vi: 'Hủy hóa đơn công nợ chưa thanh toán', en: 'Cancelled unpaid invoice' },
   FINANCE_PERIOD_RECONCILED: { vi: 'Chốt sổ & đối soát kỳ kế toán', en: 'Closed accounting period' },
   TRAINER_ASSESSMENT_SAVED: { vi: 'Lưu hồ sơ thể chất InBody', en: 'Saved InBody assessment' },
+  TRAINER_UNAVAILABILITY_LOGGED: { vi: 'Đăng ký nghỉ phép / báo bận HLV', en: 'Logged trainer leave' },
+  ACCOUNT_UNLOCKED: { vi: 'Mở khóa tài khoản đăng nhập', en: 'Unlocked user account' },
+  OPERATING_EXPENSE_RECORDED: { vi: 'Lập phiếu chi vận hành (02-TT)', en: 'Recorded operating expense' },
+  OPERATING_EXPENSE_TRANSITIONED: { vi: 'Cập nhật trạng thái phiếu chi (02-TT)', en: 'Updated operating expense status' },
+  RECEIVABLE_COLLECTED: { vi: 'Thu hồi công nợ phải thu', en: 'Collected receivable' },
+  GOVERNANCE_CONFIG_UPDATED: { vi: 'Cập nhật cấu hình pháp lý & quản trị', en: 'Updated governance configuration' },
+  FEATURE_FLAGS_UPDATED: { vi: 'Cập nhật cờ bật/tắt tính năng hệ thống', en: 'Updated system feature flags' },
+  BROADCAST_CREATED: { vi: 'Phát hành thông báo toàn hệ thống', en: 'Published system broadcast' },
 };
 
 export function formatAuditAction(action: string, locale: Locale): string {

@@ -155,6 +155,13 @@ export function processRefundCmd(
   if (totalRefundedOnPay >= payment.amountVnd) {
     payment.status = 'REFUNDED';
     invoice.status = 'REFUNDED';
+    // Automatically void any ISSUED VAT e-invoice linked to this fully refunded invoice
+    for (const vat of draft.vatInvoices ?? []) {
+      if (vat.invoiceId === invoice.id && vat.status === 'ISSUED') {
+        vat.status = 'VOIDED';
+        addAudit(draft, auth, 'VAT_INVOICE_AUTO_VOIDED', 'VatInvoiceRecord', vat.id, 'ISSUED', 'VOIDED', `Tự động hủy HĐ GTGT do hoàn tiền toàn phần ${invoice.invoiceNumber}`);
+      }
+    }
     const ms = draft.memberships.find((m) => m.orderId === payment.orderId);
     if (ms && ms.status !== 'TERMINATED' && ms.status !== 'CANCELLED') {
       const futureBks = draft.bookings.filter(
@@ -950,6 +957,54 @@ export function resetAccountPasswordByAdminCmd(
     linkTo: target.role === 'MEMBER' ? '/member/profile' : '/login',
   });
   addAudit(draft, auth, 'ADMIN_PASSWORD_RESET', 'UserAccount', target.id, undefined, 'RESET', input.reason.trim());
+  ctx.commit(draft);
+  return target;
+}
+
+export function unlockAccountByAdminCmd(
+  ctx: MutationContext,
+  actor: UserAccount | null,
+  input: { accountId: string; reason: string },
+): UserAccount {
+  const auth = assertCapability(actor, 'MANAGE_SYSTEM');
+  const cleanReason = input.reason.trim();
+  if (!cleanReason) {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi: 'Cần nhập lý do bắt buộc khi mở khóa bảo mật tài khoản.',
+      overrideEn: 'Audit reason is required to unlock an account.',
+    });
+  }
+  const draft = cloneState(ctx.getState());
+  const target = draft.accounts.find((a) => a.id === input.accountId);
+  if (!target) throw new KinetiqBusinessError('NOT_FOUND');
+
+  target.failedLoginAttempts = 0;
+  target.lockedUntil = undefined;
+  if (target.status === 'SUSPENDED') {
+    target.status = 'ACTIVE';
+  }
+
+  if (!Array.isArray(draft.securityEvents)) draft.securityEvents = [];
+  draft.securityEvents.unshift({
+    id: uid('sec'),
+    actorId: auth.id,
+    actorEmail: target.email,
+    actorRole: target.role,
+    eventType: 'GOVERNANCE_UPDATED',
+    summaryVi: `Quản trị viên ${auth.displayName} đã mở khóa đăng nhập cho tài khoản ${target.email} (${cleanReason}).`,
+    createdAt: draft.demoClockIso,
+  });
+
+  addNotification(draft, {
+    recipientActorId: target.id,
+    category: 'SYSTEM',
+    titleVi: 'Tài khoản của bạn đã được mở khóa',
+    titleEn: 'Your Account Has Been Unlocked',
+    bodyVi: 'Quản trị Hệ thống đã mở khóa bảo mật tài khoản. Bạn có thể đăng nhập bình thường.',
+    bodyEn: 'System Administration has unlocked your account. You may sign in normally.',
+    linkTo: target.role === 'MEMBER' ? '/member' : '/login',
+  });
+  addAudit(draft, auth, 'ADMIN_UNLOCK_ACCOUNT', 'UserAccount', target.id, 'LOCKED', 'ACTIVE', cleanReason);
   ctx.commit(draft);
   return target;
 }

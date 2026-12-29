@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import React, { useEffect } from 'react';
+import { MotionConfig } from 'motion/react';
 import { BrowserRouter } from 'react-router-dom';
 import { AppRouter } from './app/router/AppRouter';
 import { useKinetiqStore, useLocale } from './shared/api/clientStore';
@@ -31,9 +32,11 @@ export default function App() {
   }
 
   return (
-    <BrowserRouter>
-      <AppRouter />
-      <ToastHost />
-    </BrowserRouter>
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
+        <AppRouter />
+        <ToastHost />
+      </BrowserRouter>
+    </MotionConfig>
   );
 }
