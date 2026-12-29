@@ -93,8 +93,9 @@ export const FinanceAccountingBooksPage: React.FC = () => {
         bookTitle: isCash ? 'SỔ QUỸ TIỀN MẶT' : 'SỔ TIỀN GỬI NGÂN HÀNG & CỔNG THANH TOÁN',
         bookCode: isCash ? 'Mẫu số S07-DN (Thông tư 200/2014/TT-BTC)' : 'Mẫu số S08-DN (Thông tư 200/2014/TT-BTC)',
         periodLabel: dateFrom || dateTo ? `${dateFrom || 'Đầu kỳ'} đến ${dateTo || 'Hiện tại'}` : 'Toàn bộ phát sinh',
-        rows: activeRows.slice(0, 120),
+        rows: activeRows,
       }),
+      db.governanceConfig,
     );
   };
 
@@ -145,21 +146,25 @@ export const FinanceAccountingBooksPage: React.FC = () => {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Surface className="p-4">
-          <p className="text-xs text-[#686D76]">Tồn quỹ tiền mặt (S07-DN)</p>
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi' ? 'Tồn quỹ tiền mặt (S07-DN)' : 'Cash Book Closing (S07-DN)'}
+          </p>
           <p className="font-mono-tabular text-xl font-extrabold text-[#17181C] mt-1">
             {formatVnd(books.cashTotals.closingVnd, locale)}
           </p>
           <p className="text-[11px] font-mono-tabular text-[#565B64] mt-1">
-            Thu: {formatVnd(books.cashTotals.inVnd, locale)} · Chi: {formatVnd(books.cashTotals.outVnd, locale)}
+            {locale === 'vi' ? 'Đầu kỳ:' : 'Open:'} {formatVnd(books.cashTotals.openingVnd, locale)} · {locale === 'vi' ? 'Thu:' : 'In:'} {formatVnd(books.cashTotals.inVnd, locale)} · {locale === 'vi' ? 'Chi:' : 'Out:'} {formatVnd(books.cashTotals.outVnd, locale)}
           </p>
         </Surface>
         <Surface className="p-4">
-          <p className="text-xs text-[#686D76]">Tồn tiền gửi & Cổng ĐT (S08-DN)</p>
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi' ? 'Tồn tiền gửi & Cổng ĐT (S08-DN)' : 'Bank & Gateway Closing (S08-DN)'}
+          </p>
           <p className="font-mono-tabular text-xl font-extrabold text-[#17181C] mt-1">
             {formatVnd(books.bankTotals.closingVnd, locale)}
           </p>
           <p className="text-[11px] font-mono-tabular text-[#565B64] mt-1">
-            Thu: {formatVnd(books.bankTotals.inVnd, locale)} · Chi: {formatVnd(books.bankTotals.outVnd, locale)}
+            {locale === 'vi' ? 'Đầu kỳ:' : 'Open:'} {formatVnd(books.bankTotals.openingVnd, locale)} · {locale === 'vi' ? 'Thu:' : 'In:'} {formatVnd(books.bankTotals.inVnd, locale)} · {locale === 'vi' ? 'Chi:' : 'Out:'} {formatVnd(books.bankTotals.outVnd, locale)}
           </p>
         </Surface>
         <Surface className="p-4">
@@ -212,13 +217,13 @@ export const FinanceAccountingBooksPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
                 <tr>
-                  <th className="py-3 px-4">Ngày ghi sổ</th>
-                  <th className="py-3 px-4">Số chứng từ</th>
-                  <th className="py-3 px-4">Diễn giải nghiệp vụ</th>
-                  <th className="py-3 px-4">Hình thức</th>
-                  <th className="py-3 px-4 text-right">Thu vào</th>
-                  <th className="py-3 px-4 text-right">Chi hoàn</th>
-                  <th className="py-3 px-4 text-right">Tồn lũy kế</th>
+                  <th className="py-3 px-3">{locale === 'vi' ? 'Ngày ghi sổ' : 'Entry Date'}</th>
+                  <th className="py-3 px-3">{locale === 'vi' ? 'Số chứng từ' : 'Voucher No.'}</th>
+                  <th className="py-3 px-3">{locale === 'vi' ? 'Diễn giải nghiệp vụ' : 'Description'}</th>
+                  <th className="py-3 px-3">{locale === 'vi' ? 'Hình thức' : 'Channel'}</th>
+                  <th className="py-3 px-3 text-right">{locale === 'vi' ? 'Thu vào (Nợ)' : 'Debit (In)'}</th>
+                  <th className="py-3 px-3 text-right">{locale === 'vi' ? 'Chi / Hoàn (Có)' : 'Credit (Out)'}</th>
+                  <th className="py-3 px-3 text-right">{locale === 'vi' ? 'Tồn lũy kế' : 'Running Balance'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E9EAEE]">
@@ -297,9 +302,9 @@ export const FinanceAccountingBooksPage: React.FC = () => {
                     {formatDisplayDateTime(cls.closedAt, locale)}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-tabular">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 font-mono-tabular">
                   <div className="p-2 rounded bg-[#F7F8FA]">
-                    <div className="text-[10px] text-[#686D76]">Tiền mặt</div>
+                    <div className="text-[10px] text-[#686D76]">{locale === 'vi' ? 'Tiền mặt' : 'Cash'}</div>
                     <div className="font-bold">{formatVnd(cls.cashCollectedVnd, locale)}</div>
                   </div>
                   <div className="p-2 rounded bg-[#F7F8FA]">
@@ -307,12 +312,20 @@ export const FinanceAccountingBooksPage: React.FC = () => {
                     <div className="font-bold">{formatVnd(cls.bankTransferCollectedVnd, locale)}</div>
                   </div>
                   <div className="p-2 rounded bg-[#F7F8FA]">
-                    <div className="text-[10px] text-[#686D76]">Cổng điện tử</div>
+                    <div className="text-[10px] text-[#686D76]">{locale === 'vi' ? 'Cổng ĐT' : 'Online'}</div>
                     <div className="font-bold">{formatVnd(cls.onlineCollectedVnd, locale)}</div>
                   </div>
                   <div className="p-2 rounded bg-[#E8F5EB]">
-                    <div className="text-[10px] text-[#15803D]">Thực thu ròng</div>
+                    <div className="text-[10px] text-[#15803D]">{locale === 'vi' ? 'Thực thu ròng' : 'Net Collected'}</div>
                     <div className="font-bold text-[#15803D]">{formatVnd(cls.netCollectedVnd, locale)}</div>
+                  </div>
+                  <div className="p-2 rounded bg-[#FDECE9]/70">
+                    <div className="text-[10px] text-[#B42318]">{locale === 'vi' ? 'Chi phí 02-TT' : 'Paid OPEX'}</div>
+                    <div className="font-bold text-[#B42318]">-{formatVnd(cls.totalExpensesVnd ?? 0, locale)}</div>
+                  </div>
+                  <div className="p-2 rounded bg-[#FFF7D6]/75">
+                    <div className="text-[10px] text-[#92400E]">{locale === 'vi' ? 'Biến động quỹ ròng' : 'Net Cash Flow'}</div>
+                    <div className="font-bold text-[#17181C]">{formatVnd(cls.netCashMovementVnd ?? (cls.netCollectedVnd - (cls.totalExpensesVnd ?? 0)), locale)}</div>
                   </div>
                 </div>
                 <p className="text-[#565B64]">
@@ -345,6 +358,9 @@ export const FinanceTaxAndDeferredPage: React.FC = () => {
   const [buyerEmail, setBuyerEmail] = useState('');
   const [vatRate, setVatRate] = useState<'8' | '10'>('8');
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [voidTarget, setVoidTarget] = useState<{ id: string; number: string; company: string } | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidErr, setVoidErr] = useState<string | null>(null);
 
   const deferred = useMemo(() => computeDeferredRevenueSchedule(db), [db]);
   const vatList = useMemo(() => db.vatInvoices ?? [], [db.vatInvoices]);
@@ -354,9 +370,9 @@ export const FinanceTaxAndDeferredPage: React.FC = () => {
   );
   const eligibleInvoices = useMemo(
     () =>
-      db.invoices
-        .filter((i) => (i.status === 'PAID' || i.status === 'PARTIALLY_REFUNDED') && !issuedInvoiceIds.has(i.id))
-        .slice(0, 80),
+      db.invoices.filter(
+        (i) => (i.status === 'PAID' || i.status === 'PARTIALLY_REFUNDED') && !issuedInvoiceIds.has(i.id),
+      ),
     [db.invoices, issuedInvoiceIds],
   );
 
@@ -494,9 +510,11 @@ export const FinanceTaxAndDeferredPage: React.FC = () => {
           </p>
         </Surface>
         <Surface className="p-4">
-          <p className="text-xs text-[#686D76]">Tổng thuế GTGT đầu ra đã xuất</p>
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi' ? 'Tổng thuế GTGT đầu ra hợp lệ (Đã phát hành)' : 'Issued Output VAT Total'}
+          </p>
           <p className="font-mono-tabular text-xl font-extrabold text-[#17181C] mt-1">
-            {formatVnd(vatList.reduce((s, v) => s + v.vatAmountVnd, 0), locale)}
+            {formatVnd(vatList.filter((v) => v.status === 'ISSUED').reduce((s, v) => s + v.vatAmountVnd, 0), locale)}
           </p>
         </Surface>
       </div>
@@ -558,14 +576,13 @@ export const FinanceTaxAndDeferredPage: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
               <tr>
-                <th className="py-3 px-4">Ký hiệu / Số HĐ</th>
-                <th className="py-3 px-4">Đơn vị mua hàng & MST</th>
-                <th className="py-3 px-4 text-right">Trước thuế</th>
-                <th className="py-3 px-4 text-center">Thuế suất</th>
-                <th className="py-3 px-4 text-right">Tiền thuế GTGT</th>
-                <th className="py-3 px-4 text-right">Tổng tiền</th>
-                <th className="py-3 px-4">Trạng thái</th>
-                <th className="py-3 px-4 text-right">In HĐ</th>
+                <th className="py-3 px-3">{locale === 'vi' ? 'Ký hiệu / Số HĐ' : 'Serial / No.'}</th>
+                <th className="py-3 px-3">{locale === 'vi' ? 'Đơn vị mua hàng & MST' : 'Buyer & Tax Code'}</th>
+                <th className="py-3 px-3 text-right">{locale === 'vi' ? 'Trước thuế' : 'Pre-Tax'}</th>
+                <th className="py-3 px-3 text-right">{locale === 'vi' ? 'Tiền thuế (Thuế suất)' : 'VAT (Rate)'}</th>
+                <th className="py-3 px-3 text-right">{locale === 'vi' ? 'Tổng tiền' : 'Total'}</th>
+                <th className="py-3 px-3">{locale === 'vi' ? 'Trạng thái' : 'Status'}</th>
+                <th className="py-3 px-3 text-right sticky right-0 bg-[#F7F8FA]">{locale === 'vi' ? 'Thao tác' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
@@ -573,46 +590,64 @@ export const FinanceTaxAndDeferredPage: React.FC = () => {
                 const srcInv = invMap.get(v.invoiceId);
                 return (
                   <tr key={v.id} className="hover:bg-[#F7F8FA]">
-                    <td className="py-3 px-4 font-mono-tabular">
+                    <td className="py-3 px-3 font-mono-tabular whitespace-nowrap">
                       <p className="font-bold text-[#17181C]">{v.vatInvoiceNumber}</p>
                       <p className="text-[11px] text-[#686D76]">{v.serial} · {formatDisplayDate(v.issuedAt, locale)}</p>
                     </td>
-                    <td className="py-3 px-4">
-                      <p className="font-semibold text-[#17181C]">{v.buyerCompanyName}</p>
-                      <p className="font-mono-tabular text-[11px] text-[#686D76]">MST: {v.taxCode} · {v.buyerEmail}</p>
+                    <td className="py-3 px-3 max-w-[240px]">
+                      <p className="font-semibold text-[#17181C] truncate" title={v.buyerCompanyName}>{v.buyerCompanyName}</p>
+                      <p className="font-mono-tabular text-[11px] text-[#686D76] truncate">MST: {v.taxCode} · {v.buyerEmail}</p>
                     </td>
-                    <td className="py-3 px-4 text-right font-mono-tabular">{formatVnd(v.preTaxAmountVnd, locale)}</td>
-                    <td className="py-3 px-4 text-center font-mono-tabular">{v.vatRatePercent}%</td>
-                    <td className="py-3 px-4 text-right font-mono-tabular">{formatVnd(v.vatAmountVnd, locale)}</td>
-                    <td className="py-3 px-4 text-right font-mono-tabular font-bold">{formatVnd(v.totalAmountVnd, locale)}</td>
-                    <td className="py-3 px-4"><StatusBadge status={v.status} locale={locale} /></td>
-                    <td className="py-3 px-4 text-right">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          openPrintableHtmlDocument(
-                            `HD-GTGT-${v.vatInvoiceNumber}`,
-                            buildVatInvoiceHtml({
-                              serial: v.serial,
-                              invoiceNo: v.vatInvoiceNumber,
-                              issuedAt: formatDisplayDate(v.issuedAt, 'vi'),
-                              buyerCompany: v.buyerCompanyName,
-                              taxCode: v.taxCode,
-                              buyerAddress: v.buyerAddress,
-                              buyerEmail: v.buyerEmail,
-                              description: srcInv?.descriptionVi ?? 'Dịch vụ tập luyện thể thao KINETIQ',
-                              preTaxAmountVnd: v.preTaxAmountVnd,
-                              vatRatePercent: v.vatRatePercent,
-                              vatAmountVnd: v.vatAmountVnd,
-                              totalAmountVnd: v.totalAmountVnd,
-                            }),
-                          )
-                        }
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>In</span>
-                      </Button>
+                    <td className="py-3 px-3 text-right font-mono-tabular whitespace-nowrap">{formatVnd(v.preTaxAmountVnd, locale)}</td>
+                    <td className="py-3 px-3 text-right font-mono-tabular whitespace-nowrap">
+                      <p className="font-semibold text-[#17181C]">{formatVnd(v.vatAmountVnd, locale)}</p>
+                      <p className="text-[10.5px] text-[#686D76]">{v.vatRatePercent}% GTGT</p>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono-tabular font-bold whitespace-nowrap">{formatVnd(v.totalAmountVnd, locale)}</td>
+                    <td className="py-3 px-3 whitespace-nowrap"><StatusBadge status={v.status} locale={locale} /></td>
+                    <td className="py-3 px-3 text-right whitespace-nowrap sticky right-0 bg-white">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            openPrintableHtmlDocument(
+                              `HD-GTGT-${v.vatInvoiceNumber}`,
+                              buildVatInvoiceHtml({
+                                serial: v.serial,
+                                invoiceNo: v.vatInvoiceNumber,
+                                issuedAt: formatDisplayDate(v.issuedAt, 'vi'),
+                                buyerCompany: v.buyerCompanyName,
+                                taxCode: v.taxCode,
+                                buyerAddress: v.buyerAddress,
+                                buyerEmail: v.buyerEmail,
+                                description: srcInv?.descriptionVi ?? 'Dịch vụ tập luyện thể thao KINETIQ',
+                                preTaxAmountVnd: v.preTaxAmountVnd,
+                                vatRatePercent: v.vatRatePercent,
+                                vatAmountVnd: v.vatAmountVnd,
+                                totalAmountVnd: v.totalAmountVnd,
+                              }),
+                              db.governanceConfig,
+                            )
+                          }
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>{locale === 'vi' ? 'In' : 'Print'}</span>
+                        </Button>
+                        {v.status === 'ISSUED' && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setVoidErr(null);
+                              setVoidReason('');
+                              setVoidTarget({ id: v.id, number: v.vatInvoiceNumber, company: v.buyerCompanyName });
+                            }}
+                          >
+                            {locale === 'vi' ? 'Hủy' : 'Void'}
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -706,6 +741,58 @@ export const FinanceTaxAndDeferredPage: React.FC = () => {
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setIssueOpen(false)}>Hủy</Button>
             <Button type="submit" variant="solar">Xuất Hóa đơn GTGT</Button>
+          </div>
+        </form>
+      </Dialog>
+      <Dialog
+        open={Boolean(voidTarget)}
+        onClose={() => setVoidTarget(null)}
+        title={
+          locale === 'vi'
+            ? `Hủy Hóa đơn GTGT số ${voidTarget?.number ?? ''}`
+            : `Void VAT Invoice ${voidTarget?.number ?? ''}`
+        }
+        subtitle={voidTarget?.company}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!voidTarget) return;
+            setVoidErr(null);
+            try {
+              serviceGateway.voidVatInvoice(account, { vatInvoiceId: voidTarget.id, reason: voidReason });
+              soundEngine.play('action.success');
+              pushToast({
+                kind: 'success',
+                title:
+                  locale === 'vi'
+                    ? `Đã hủy Hóa đơn GTGT ${voidTarget.number}`
+                    : `Voided VAT invoice ${voidTarget.number}`,
+              });
+              setVoidTarget(null);
+              setVoidReason('');
+            } catch (err) {
+              soundEngine.play('action.error');
+              setVoidErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+            }
+          }}
+          className="space-y-4 text-xs"
+        >
+          {voidErr && <ErrorState message={voidErr} />}
+          <Input
+            label={locale === 'vi' ? 'Lý do hủy hóa đơn GTGT (NĐ 123/2020/NĐ-CP)' : 'VAT void reason (required)'}
+            value={voidReason}
+            onChange={(e) => setVoidReason(e.target.value)}
+            placeholder={locale === 'vi' ? 'VD: Sai mã số thuế / khách yêu cầu xuất lại hóa đơn mới...' : 'e.g. Incorrect tax code / re-issue requested'}
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setVoidTarget(null)}>
+              {locale === 'vi' ? 'Đóng' : 'Close'}
+            </Button>
+            <Button type="submit" variant="danger">
+              {locale === 'vi' ? 'Xác nhận Hủy HĐ GTGT' : 'Confirm Void VAT'}
+            </Button>
           </div>
         </form>
       </Dialog>

@@ -11,6 +11,7 @@ import { KinetiqLogo } from '../../shared/ui/KinetiqLogo';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
 import { Drawer } from '../../shared/ui/Primitives';
 import { SoundLocaleBar } from '../../shared/ui/SoundLocaleBar';
+import { SystemAnnouncementBanner } from '../../shared/ui/SystemAnnouncementBanner';
 
 export type WorkspaceMode = 'MANAGEMENT' | 'RECEPTION' | 'TRAINER' | 'FINANCE' | 'ADMIN';
 
@@ -310,7 +311,19 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
         </nav>
 
         {/* Current Actor Footer */}
-        <div className="p-3.5 border-t border-[#E9EAEE] bg-[#F7F8FA] shrink-0">
+        <div className="p-3.5 border-t border-[#E9EAEE] bg-[#F7F8FA] shrink-0 space-y-2.5">
+          {isMobileDrawer && (
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E2E4E8]">
+              <SoundLocaleBar compact />
+              <Link
+                to="/"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="inline-flex items-center px-2.5 h-8 rounded-[8px] border border-[#E2E4E8] bg-white text-xs font-semibold text-[#17181C]"
+              >
+                {locale === 'vi' ? 'Trang chủ' : 'Public Site'}
+              </Link>
+            </div>
+          )}
           <div className={`flex items-center ${isNarrow ? 'justify-center' : 'justify-between'} gap-2`}>
             {!isNarrow && (
               <Link
@@ -547,7 +560,9 @@ export const WorkspaceLayout: React.FC<{ mode: WorkspaceMode }> = ({ mode }) => 
           </div>
         </header>
 
-        <main className="flex-1 p-5 sm:p-6 lg:p-8 2xl:px-10 kinetiq-container-workspace">
+        <SystemAnnouncementBanner audience="STAFF" />
+
+        <main id="main-content" className="flex-1 p-5 sm:p-6 lg:p-8 2xl:px-10 kinetiq-container-workspace">
           <Outlet />
         </main>
       </div>

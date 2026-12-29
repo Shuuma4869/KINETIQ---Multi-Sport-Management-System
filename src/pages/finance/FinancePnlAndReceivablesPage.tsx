@@ -81,6 +81,17 @@ export const FinancePnlAndReceivablesPage: React.FC = () => {
   const [collectNote, setCollectNote] = useState('');
   const [collectErr, setCollectErr] = useState<string | null>(null);
 
+  // Void / Cancel Unpaid AR Invoice Dialog
+  const [cancelInvTarget, setCancelInvTarget] = useState<{
+    invoiceId: string;
+    invoiceNumber: string;
+    memberName: string;
+  } | null>(null);
+  const [cancelInvReason, setCancelInvReason] = useState('');
+  const [cancelInvErr, setCancelInvErr] = useState<string | null>(null);
+
+  const canApproveVouchers = account?.role === 'MANAGER' || account?.role === 'SYSTEM_ADMIN';
+
   const pnl = useMemo(() => computeIncomeStatementPnL(db), [db]);
   const ar = useMemo(() => computeAccountsReceivableAging(db), [db]);
   const expenses = useMemo(
@@ -205,6 +216,31 @@ export const FinancePnlAndReceivablesPage: React.FC = () => {
     }
   };
 
+  const submitCancelArInvoice = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelInvTarget) return;
+    setCancelInvErr(null);
+    try {
+      serviceGateway.cancelPendingInvoice(account, {
+        invoiceId: cancelInvTarget.invoiceId,
+        reason: cancelInvReason,
+      });
+      soundEngine.play('action.success');
+      pushToast({
+        kind: 'success',
+        title:
+          locale === 'vi'
+            ? `Đã hủy hóa đơn công nợ ${cancelInvTarget.invoiceNumber}`
+            : `Voided unpaid invoice ${cancelInvTarget.invoiceNumber}`,
+      });
+      setCancelInvTarget(null);
+      setCancelInvReason('');
+    } catch (err) {
+      soundEngine.play('action.error');
+      setCancelInvErr(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -236,45 +272,53 @@ export const FinancePnlAndReceivablesPage: React.FC = () => {
       {/* Executive KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Surface className="p-4">
-          <p className="text-xs text-[#686D76]">Thực thu thuần (Sau hoàn tiền)</p>
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi' ? 'Thực thu thuần (Dòng tiền)' : 'Net Cash Collected'}
+          </p>
           <p className="font-mono-tabular text-xl font-extrabold text-[#17181C] mt-1">
             {formatVnd(pnl.netCollectedVnd, locale)}
           </p>
           <p className="text-[11px] font-mono-tabular text-[#565B64] mt-1">
-            Hoàn tiền: -{formatVnd(pnl.refundsVnd, locale)}
+            {locale === 'vi' ? 'Hoàn tiền:' : 'Refunds:'} -{formatVnd(pnl.refundsVnd, locale)}
           </p>
         </Surface>
         <Surface className="p-4">
-          <p className="text-xs text-[#686D76]">Chi phí vận hành đã chi</p>
-          <p className="font-mono-tabular text-xl font-extrabold text-[#B42318] mt-1">
-            -{formatVnd(pnl.paidExpensesVnd, locale)}
+          <p className="text-xs text-[#686D76]">
+            {locale === 'vi' ? 'Thặng dư dòng tiền vận hành' : 'Cash Operating Surplus'}
+          </p>
+          <p className={`font-mono-tabular text-xl font-extrabold mt-1 ${pnl.cashOperatingSurplusVnd >= 0 ? 'text-[#15803D]' : 'text-[#B42318]'}`}>
+            {formatVnd(pnl.cashOperatingSurplusVnd, locale)}
           </p>
           <p className="text-[11px] font-mono-tabular text-[#565B64] mt-1">
-            Chờ duyệt/chi: {formatVnd(pnl.pendingExpensesVnd, locale)}
+            {locale === 'vi' ? 'Chi phí đã giải ngân:' : 'Paid OPEX:'} -{formatVnd(pnl.paidExpensesVnd, locale)}
           </p>
         </Surface>
         <Surface className="p-4 bg-[#FFF7D6]/40 border-[#F5B700]/40">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-[#17181C]">Lợi nhuận hoạt động (EBITDA)</p>
+            <p className="text-xs font-semibold text-[#17181C]">
+              {locale === 'vi' ? 'Lợi nhuận dồn tích VAS (B02-DN)' : 'VAS Accrual Operating Profit'}
+            </p>
             <TrendingUp className="w-4 h-4 text-[#15803D]" />
           </div>
-          <p className={`font-mono-tabular text-xl font-extrabold mt-1 ${pnl.operatingProfitEbitdaVnd >= 0 ? 'text-[#15803D]' : 'text-[#B42318]'}`}>
-            {formatVnd(pnl.operatingProfitEbitdaVnd, locale)}
+          <p className={`font-mono-tabular text-xl font-extrabold mt-1 ${pnl.vasAccrualOperatingProfitVnd >= 0 ? 'text-[#15803D]' : 'text-[#B42318]'}`}>
+            {formatVnd(pnl.vasAccrualOperatingProfitVnd, locale)}
           </p>
           <p className="text-[11px] font-mono-tabular font-semibold text-[#494D56] mt-1">
-            Biên lợi nhuận: {pnl.operatingMarginPercent}%
+            {locale === 'vi' ? 'Biên lợi nhuận VAS:' : 'VAS Margin:'} {pnl.vasAccrualMarginPercent}% · TK 5113
           </p>
         </Surface>
         <Surface className="p-4">
           <div className="flex items-center justify-between">
-            <p className="text-xs text-[#686D76]">Công nợ phải thu chưa thu</p>
+            <p className="text-xs text-[#686D76]">
+              {locale === 'vi' ? 'Công nợ phải thu (AR)' : 'Accounts Receivable'}
+            </p>
             <AlertCircle className="w-4 h-4 text-[#92400E]" />
           </div>
           <p className="font-mono-tabular text-xl font-extrabold text-[#92400E] mt-1">
             {formatVnd(ar.totalOutstandingVnd, locale)}
           </p>
           <p className="text-[11px] font-mono-tabular text-[#565B64] mt-1">
-            {ar.rows.length} hóa đơn cần theo dõi
+            {ar.rows.length} {locale === 'vi' ? 'hóa đơn cần theo dõi' : 'invoices pending'}
           </p>
         </Surface>
       </div>
@@ -309,19 +353,39 @@ export const FinancePnlAndReceivablesPage: React.FC = () => {
                   <td className="py-3 px-4 text-right font-mono-tabular text-[#B42318]">-{formatVnd(pnl.refundsVnd, locale)}</td>
                 </tr>
                 <tr className="bg-[#F8F7F4]">
-                  <td className="py-3 px-4 font-bold text-[#17181C]">2. Thực thu thuần (Sau hoàn tiền)</td>
+                  <td className="py-3 px-4 font-bold text-[#17181C]">
+                    {locale === 'vi' ? '2. Thực thu thuần (Cơ sở Dòng tiền · Cash Basis)' : '2. Net Cash Collected (Cash Basis)'}
+                  </td>
                   <td className="py-3 px-4 text-right font-mono-tabular font-bold text-[#17181C]">{formatVnd(pnl.netCollectedVnd, locale)}</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#565B64] pl-8">• Trong đó: Doanh thu đã phân bổ (TK 5113)</td>
+                  <td className="py-2.5 px-4 text-[#565B64] pl-8">
+                    • {locale === 'vi' ? 'Doanh thu đã phân bổ bao gồm VAT (TK 5113 + 33311)' : 'Recognized Revenue incl. VAT'}
+                  </td>
                   <td className="py-2.5 px-4 text-right font-mono-tabular text-[#15803D]">{formatVnd(pnl.recognizedRevenueTk5113Vnd, locale)}</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#565B64] pl-8">• Doanh thu chưa thực hiện chờ phân bổ (TK 3387)</td>
+                  <td className="py-2.5 px-4 text-[#565B64] pl-8">
+                    • {locale === 'vi' ? 'Trong đó: Doanh thu thuần trước thuế (TK 5113 chuẩn VAS)' : 'Pre-Tax Recognized Revenue (TK 5113)'}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono-tabular font-semibold text-[#15803D]">{formatVnd(pnl.recognizedPreTaxTk5113Vnd, locale)}</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-4 text-[#565B64] pl-8">
+                    • {locale === 'vi' ? 'Thuế GTGT đầu ra ước tính trích nộp (TK 33311 · 8%)' : 'Estimated Output VAT Liability (TK 33311 · 8%)'}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono-tabular text-[#565B64]">{formatVnd(pnl.estimatedVatLiabilityTk33311Vnd, locale)}</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-4 text-[#565B64] pl-8">
+                    • {locale === 'vi' ? 'Doanh thu chưa thực hiện chờ phân bổ (TK 3387)' : 'Deferred Revenue Unearned (TK 3387)'}
+                  </td>
                   <td className="py-2.5 px-4 text-right font-mono-tabular text-[#92400E]">{formatVnd(pnl.deferredRevenueTk3387Vnd, locale)}</td>
                 </tr>
                 <tr>
-                  <td className="py-3 px-4 font-bold text-[#17181C]">3. Chi phí vận hành đã giải ngân</td>
+                  <td className="py-3 px-4 font-bold text-[#17181C]">
+                    {locale === 'vi' ? '3. Chi phí vận hành đã giải ngân (Mẫu 02-TT)' : '3. Paid Operating Expenses (02-TT)'}
+                  </td>
                   <td className="py-3 px-4 text-right font-mono-tabular font-bold text-[#B42318]">-{formatVnd(pnl.paidExpensesVnd, locale)}</td>
                 </tr>
                 {pnl.expensesByCategory.map((c) => (
@@ -330,10 +394,26 @@ export const FinancePnlAndReceivablesPage: React.FC = () => {
                     <td className="py-2 px-4 text-right font-mono-tabular text-[#565B64]">-{formatVnd(c.amountVnd, locale)}</td>
                   </tr>
                 ))}
+                <tr>
+                  <td className="py-2.5 px-4 text-[#565B64] pl-8">
+                    • {locale === 'vi' ? 'Trích trước lương & hoa hồng HLV chưa giải ngân (TK 334)' : 'Accrued Trainer Payroll Remaining (TK 334)'}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono-tabular text-[#92400E]">-{formatVnd(pnl.accruedTrainerPayrollRemainingVnd, locale)}</td>
+                </tr>
+                <tr className="bg-[#F0F1F3]/70">
+                  <td className="py-3 px-4 font-bold text-[#17181C]">
+                    {locale === 'vi' ? '4A. Thặng dư Dòng tiền Vận hành (Cash Basis = Thực thu − Đã chi)' : '4A. Cash Operating Surplus (Cash Basis)'}
+                  </td>
+                  <td className={`py-3 px-4 text-right font-mono-tabular font-bold ${pnl.cashOperatingSurplusVnd >= 0 ? 'text-[#15803D]' : 'text-[#B42318]'}`}>
+                    {formatVnd(pnl.cashOperatingSurplusVnd, locale)} ({pnl.operatingMarginPercent}%)
+                  </td>
+                </tr>
                 <tr className="bg-[#FFF7D6]">
-                  <td className="py-3.5 px-4 font-extrabold text-[#17181C]">4. Lợi nhuận hoạt động ròng (EBITDA nội bộ)</td>
-                  <td className={`py-3.5 px-4 text-right font-mono-tabular font-extrabold text-base ${pnl.operatingProfitEbitdaVnd >= 0 ? 'text-[#15803D]' : 'text-[#B42318]'}`}>
-                    {formatVnd(pnl.operatingProfitEbitdaVnd, locale)} ({pnl.operatingMarginPercent}%)
+                  <td className="py-3.5 px-4 font-extrabold text-[#17181C]">
+                    {locale === 'vi' ? '4B. Lợi nhuận hoạt động Dồn tích chuẩn VAS B02-DN (TK 5113 − OPEX − TK 334)' : '4B. VAS B02-DN Accrual Operating Profit'}
+                  </td>
+                  <td className={`py-3.5 px-4 text-right font-mono-tabular font-extrabold text-base ${pnl.vasAccrualOperatingProfitVnd >= 0 ? 'text-[#15803D]' : 'text-[#B42318]'}`}>
+                    {formatVnd(pnl.vasAccrualOperatingProfitVnd, locale)} ({pnl.vasAccrualMarginPercent}%)
                   </td>
                 </tr>
               </tbody>
@@ -358,9 +438,29 @@ export const FinancePnlAndReceivablesPage: React.FC = () => {
                 </p>
               </div>
               <div className="p-3 rounded-[10px] bg-[#F8F7F4] border border-[#E5E3DD]">
-                <p className="text-[#565B64]">Ước tính quỹ lương &amp; hoa hồng HLV (18 HLV)</p>
+                <p className="text-[#565B64]">
+                  {locale === 'vi' ? 'Ước tính quỹ lương & hoa hồng HLV (18 HLV)' : 'Estimated Trainer Payroll (18 Coaches)'}
+                </p>
                 <p className="font-mono-tabular font-bold text-sm text-[#17181C] mt-0.5">
                   {formatVnd(pnl.estimatedTrainerPayrollVnd, locale)}
+                </p>
+              </div>
+              <div
+                className={`p-3 rounded-[10px] border ${
+                  pnl.deferredReconciliationGapVnd === 0
+                    ? 'bg-[#E8F5EB]/70 border-[#15803D]/25'
+                    : 'bg-[#FFF7D6]/70 border-[#F5B700]/50'
+                }`}
+              >
+                <p className="text-[#565B64]">
+                  {locale === 'vi' ? 'Đối soát TK 5113 + TK 3387 vs Thực thu' : 'TK 5113 + TK 3387 Reconciliation'}
+                </p>
+                <p className="font-mono-tabular font-bold text-sm text-[#15803D] mt-0.5">
+                  {pnl.deferredReconciliationGapVnd === 0
+                    ? locale === 'vi'
+                      ? 'Khớp 100% (Chênh lệch 0 ₫)'
+                      : '100% Reconciled (0 ₫ Gap)'
+                    : formatVnd(pnl.deferredReconciliationGapVnd, locale)}
                 </p>
               </div>
             </div>
@@ -442,24 +542,30 @@ export const FinancePnlAndReceivablesPage: React.FC = () => {
                           {EXPENSE_STATUS_LABEL_VI[exp.status]}
                         </span>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-3 sticky right-0 bg-white">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                           {exp.status === 'PENDING_APPROVAL' && (
-                            <>
-                              <Button size="sm" variant="solar" onClick={() => handleExpenseAction(exp.id, 'APPROVE')}>
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Duyệt</span>
-                              </Button>
-                              <Button size="sm" variant="ghost" onClick={() => handleExpenseAction(exp.id, 'REJECT')}>
-                                <XCircle className="w-3.5 h-3.5" />
-                                <span>Từ chối</span>
-                              </Button>
-                            </>
+                            canApproveVouchers && account?.id !== exp.createdByActorId ? (
+                              <>
+                                <Button size="sm" variant="solar" onClick={() => handleExpenseAction(exp.id, 'APPROVE')}>
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>{locale === 'vi' ? 'Duyệt' : 'Approve'}</span>
+                                </Button>
+                                <Button size="sm" variant="ghost" onClick={() => handleExpenseAction(exp.id, 'REJECT')}>
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  <span>{locale === 'vi' ? 'Từ chối' : 'Reject'}</span>
+                                </Button>
+                              </>
+                            ) : (
+                              <span className="px-2 py-1 rounded-[8px] bg-[#FFF7D6] border border-[#F5B700]/45 text-[10.5px] font-semibold text-[#92400E] whitespace-nowrap">
+                                {locale === 'vi' ? 'Chờ QL/Admin duyệt (2 bước)' : 'Awaiting 2nd Approver'}
+                              </span>
+                            )
                           )}
                           {exp.status === 'APPROVED' && (
                             <Button size="sm" variant="carbon" onClick={() => handleExpenseAction(exp.id, 'PAY')}>
                               <Banknote className="w-3.5 h-3.5 text-[#FFD43B]" />
-                              <span>Xác nhận đã chi</span>
+                              <span>{locale === 'vi' ? 'Giải ngân' : 'Mark Paid'}</span>
                             </Button>
                           )}
                           <Button
@@ -557,23 +663,40 @@ export const FinancePnlAndReceivablesPage: React.FC = () => {
                         {formatVnd(row.outstandingVnd, locale)}
                       </td>
                       <td className="py-3 px-4"><StatusBadge status={row.status} locale={locale} /></td>
-                      <td className="py-3 px-4 text-right">
-                        <Button
-                          size="sm"
-                          variant="solar"
-                          onClick={() => {
-                            setCollectErr(null);
-                            setCollectNote('');
-                            setCollectTarget({
-                              invoiceId: row.invoiceId,
-                              invoiceNumber: row.invoiceNumber,
-                              memberName: row.memberName,
-                              outstandingVnd: row.outstandingVnd,
-                            });
-                          }}
-                        >
-                          Thu công nợ
-                        </Button>
+                      <td className="py-3 px-3 text-right whitespace-nowrap sticky right-0 bg-white">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="solar"
+                            onClick={() => {
+                              setCollectErr(null);
+                              setCollectNote('');
+                              setCollectTarget({
+                                invoiceId: row.invoiceId,
+                                invoiceNumber: row.invoiceNumber,
+                                memberName: row.memberName,
+                                outstandingVnd: row.outstandingVnd,
+                              });
+                            }}
+                          >
+                            {locale === 'vi' ? 'Thu công nợ' : 'Collect'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setCancelInvErr(null);
+                              setCancelInvReason('');
+                              setCancelInvTarget({
+                                invoiceId: row.invoiceId,
+                                invoiceNumber: row.invoiceNumber,
+                                memberName: row.memberName,
+                              });
+                            }}
+                          >
+                            {locale === 'vi' ? 'Hủy HĐ' : 'Void'}
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -642,6 +765,41 @@ export const FinancePnlAndReceivablesPage: React.FC = () => {
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setCollectTarget(null)}>Đóng</Button>
             <Button type="submit" variant="solar">Xác nhận đã thu tiền</Button>
+          </div>
+        </form>
+      </Dialog>
+      {/* Cancel / Void Unpaid AR Invoice Dialog */}
+      <Dialog
+        open={Boolean(cancelInvTarget)}
+        onClose={() => setCancelInvTarget(null)}
+        title={
+          locale === 'vi'
+            ? `Hủy hóa đơn chưa thanh toán ${cancelInvTarget?.invoiceNumber ?? ''}`
+            : `Void Unpaid Invoice ${cancelInvTarget?.invoiceNumber ?? ''}`
+        }
+        subtitle={cancelInvTarget?.memberName}
+      >
+        <form onSubmit={submitCancelArInvoice} className="space-y-4 text-xs">
+          {cancelInvErr && <ErrorState message={cancelInvErr} />}
+          <p className="text-[#565B64]">
+            {locale === 'vi'
+              ? 'Hóa đơn chưa thu tiền và hợp đồng ở trạng thái Chờ thanh toán liên kết sẽ chuyển sang Đã hủy chứng từ.'
+              : 'This unpaid invoice and any linked PENDING_PAYMENT contract will be voided cleanly.'}
+          </p>
+          <Input
+            label={locale === 'vi' ? 'Lý do hủy hóa đơn (bắt buộc)' : 'Void reason (required)'}
+            value={cancelInvReason}
+            onChange={(e) => setCancelInvReason(e.target.value)}
+            placeholder={locale === 'vi' ? 'VD: Khách hàng đổi gói khác / hết hạn giữ đơn...' : 'e.g. Member switched plan / order expired'}
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setCancelInvTarget(null)}>
+              {locale === 'vi' ? 'Đóng' : 'Close'}
+            </Button>
+            <Button type="submit" variant="danger">
+              {locale === 'vi' ? 'Xác nhận hủy chứng từ' : 'Confirm Void'}
+            </Button>
           </div>
         </form>
       </Dialog>

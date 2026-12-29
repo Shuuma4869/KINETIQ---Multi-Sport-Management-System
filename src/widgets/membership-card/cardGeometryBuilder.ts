@@ -4,7 +4,7 @@ import {
   CARD_FINISH_SPECS,
   CardPersonalizationPayload,
   createCardBackFaceTexture,
-  createCardEngravingNormalMap,
+  createCardEngravingMaps,
   createCardFrontFaceTexture,
   createCardLightSweepShaderMaterial,
 } from './cardMaterialsAndShaders';
@@ -37,6 +37,23 @@ function createRoundedRectShape(width: number, height: number, radius: number): 
   s.lineTo(x, y + radius);
   s.quadraticCurveTo(x, y, x + radius, y);
   return s;
+}
+
+function createRoundedFacePlaneGeometry(
+  width: number,
+  height: number,
+  radius: number,
+): THREE.ShapeGeometry {
+  const shape = createRoundedRectShape(width, height, radius);
+  const geo = new THREE.ShapeGeometry(shape, 18);
+  const pos = geo.attributes.position;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i += 1) {
+    uvs[i * 2] = pos.getX(i) / width + 0.5;
+    uvs[i * 2 + 1] = pos.getY(i) / height + 0.5;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geo;
 }
 
 function createRegularPolygonShape(radius: number, sides: number, rotationRad = 0): THREE.Shape {
@@ -105,8 +122,11 @@ export function buildLuxuryMetalCard3D(
   };
 
   const spec = CARD_FINISH_SPECS[artwork.finishPreset];
-  const normalTex = createCardEngravingNormalMap(artwork.engravingPattern);
+  const { normalMap: normalTex, roughnessMap: roughTex } = createCardEngravingMaps(
+    artwork.engravingPattern,
+  );
   if (normalTex) textures.push(normalTex);
+  if (roughTex) textures.push(roughTex);
 
   const frontTex = createCardFrontFaceTexture(tierCode, artwork, personalization);
   if (frontTex) textures.push(frontTex);
@@ -144,15 +164,16 @@ export function buildLuxuryMetalCard3D(
   coreMesh.receiveShadow = true;
   root.add(coreMesh);
 
-  // 2. Front & Back Precision Engraved Face Inlays (Flush on beveled front/back faces)
-  const faceGeo = trackGeo(new THREE.PlaneGeometry(W - 0.16, H - 0.16));
+  // 2. Front & Back Precision Engraved Rounded Face Inlays (Flush inside beveled chamfer)
+  const faceGeo = trackGeo(createRoundedFacePlaneGeometry(W - 0.14, H - 0.14, 0.3));
 
   const frontFaceMat = trackMat(
     new THREE.MeshPhysicalMaterial({
       map: frontTex,
       normalMap: normalTex,
-      normalScale: new THREE.Vector2(0.55, 0.55),
-      roughness: spec.roughness,
+      normalScale: new THREE.Vector2(0.58, 0.58),
+      roughnessMap: roughTex,
+      roughness: Math.min(1, spec.roughness + 0.12),
       metalness: spec.metalness,
       clearcoat: spec.clearcoat,
       clearcoatRoughness: 0.14,
@@ -166,8 +187,9 @@ export function buildLuxuryMetalCard3D(
     new THREE.MeshPhysicalMaterial({
       map: backTex,
       normalMap: normalTex,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughness: spec.roughness + 0.04,
+      normalScale: new THREE.Vector2(0.48, 0.48),
+      roughnessMap: roughTex,
+      roughness: Math.min(1, spec.roughness + 0.16),
       metalness: spec.metalness,
       clearcoat: spec.clearcoat * 0.8,
       clearcoatRoughness: 0.16,
@@ -197,11 +219,12 @@ export function buildLuxuryMetalCard3D(
     new THREE.MeshPhysicalMaterial({
       color: spec.reliefMetalHex,
       emissive: spec.reliefEmissiveHex,
-      emissiveIntensity: 0.12,
+      emissiveIntensity: 0.14,
       roughness: spec.reliefRoughness,
       metalness: spec.reliefMetalness,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.08,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.07,
+      envMapIntensity: 1.35,
     }),
   );
 

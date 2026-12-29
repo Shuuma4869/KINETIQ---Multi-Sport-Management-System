@@ -124,29 +124,42 @@ export const PlanDetailPage: React.FC = () => {
 
   const [priceVnd, setPriceVnd] = useState(String(currentVer.priceVnd));
   const [durationDays, setDurationDays] = useState(String(currentVer.durationDays));
-  const [firstCredits, setFirstCredits] = useState(
-    String(currentVer.entitlements[0]?.totalCredits ?? 9),
+  const [bucketCredits, setBucketCredits] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      currentVer.entitlements
+        .filter((e) => e.totalCredits !== null)
+        .map((e) => [e.id, String(e.totalCredits)]),
+    ),
   );
-  const [changeNote, setChangeNote] = useState('Cập nhật quyền lợi gói tập');
+  const [cancelHours, setCancelHours] = useState(String(currentVer.policy.cancellationDeadlineHours));
+  const [maxFreezeDays, setMaxFreezeDays] = useState(String(currentVer.policy.maxFreezeDays));
+  const [changeNote, setChangeNote] = useState('Cập nhật quyền lợi & chính sách gói tập');
 
   const handlePublishVersion = (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const nextEnts = currentVer.entitlements.map((ent, idx) =>
-        idx === 0 && ent.totalCredits !== null
-          ? {
-              ...ent,
-              id: `${ent.id}_v${plan.versions.length + 1}`,
-              totalCredits: Number(firstCredits),
-              labelVi: `${firstCredits} lượt ${plan.nameVi}`,
-              labelEn: `${firstCredits} credits ${plan.nameEn}`,
-            }
-          : ent,
-      );
+      const nextNum = plan.versions.length + 1;
+      const nextEnts = currentVer.entitlements.map((ent) => {
+        if (ent.totalCredits === null) return ent;
+        const nextQty = Number(bucketCredits[ent.id] ?? ent.totalCredits);
+        return {
+          ...ent,
+          id: `${ent.id}_v${nextNum}`,
+          totalCredits: nextQty,
+          labelVi: ent.labelVi.replace(/^\d+/, String(nextQty)),
+          labelEn: ent.labelEn.replace(/^\d+/, String(nextQty)),
+        };
+      });
       const pv = serviceGateway.publishNewPlanVersion(account, plan.id, {
         priceVnd: Number(priceVnd),
         durationDays: Number(durationDays),
         entitlements: nextEnts,
+        policy: {
+          ...currentVer.policy,
+          id: `${currentVer.policy.id}_v${nextNum}`,
+          cancellationDeadlineHours: Number(cancelHours),
+          maxFreezeDays: Number(maxFreezeDays),
+        },
         changeNote,
       });
       pushToast({
@@ -185,26 +198,56 @@ export const PlanDetailPage: React.FC = () => {
           </p>
 
           <form onSubmit={handlePublishVersion} className="space-y-3.5">
-            <Input
-              label={locale === 'vi' ? 'Giá mới (VND)' : 'New Price (VND)'}
-              type="number"
-              value={priceVnd}
-              onChange={(e) => setPriceVnd(e.target.value)}
-            />
-            <Input
-              label={locale === 'vi' ? 'Thời hạn (ngày)' : 'Duration (days)'}
-              type="number"
-              value={durationDays}
-              onChange={(e) => setDurationDays(e.target.value)}
-            />
-            {currentVer.entitlements[0]?.totalCredits !== null && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
-                label={locale === 'vi' ? 'Số lượt tập chính' : 'Primary Credit Allocation'}
+                label={locale === 'vi' ? 'Giá mới (VND)' : 'New Price (VND)'}
                 type="number"
-                value={firstCredits}
-                onChange={(e) => setFirstCredits(e.target.value)}
+                value={priceVnd}
+                onChange={(e) => setPriceVnd(e.target.value)}
               />
-            )}
+              <Input
+                label={locale === 'vi' ? 'Thời hạn (ngày)' : 'Duration (days)'}
+                type="number"
+                value={durationDays}
+                onChange={(e) => setDurationDays(e.target.value)}
+              />
+            </div>
+            {currentVer.entitlements
+              .filter((ent) => ent.totalCredits !== null)
+              .map((ent) => (
+                <Input
+                  key={ent.id}
+                  label={
+                    locale === 'vi'
+                      ? `Số lượt — ${ent.labelVi}`
+                      : `Credits — ${ent.labelEn}`
+                  }
+                  type="number"
+                  min={1}
+                  value={bucketCredits[ent.id] ?? String(ent.totalCredits)}
+                  onChange={(e) =>
+                    setBucketCredits((prev) => ({ ...prev, [ent.id]: e.target.value }))
+                  }
+                />
+              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label={locale === 'vi' ? 'Hạn hủy miễn phí (giờ)' : 'Free Cancel Cutoff (hrs)'}
+                type="number"
+                min={0}
+                max={72}
+                value={cancelHours}
+                onChange={(e) => setCancelHours(e.target.value)}
+              />
+              <Input
+                label={locale === 'vi' ? 'Bảo lưu tối đa (ngày)' : 'Max Freeze Days'}
+                type="number"
+                min={0}
+                max={90}
+                value={maxFreezeDays}
+                onChange={(e) => setMaxFreezeDays(e.target.value)}
+              />
+            </div>
             <Input
               label={locale === 'vi' ? 'Ghi chú thay đổi phiên bản' : 'Version Change Note'}
               value={changeNote}
@@ -231,12 +274,16 @@ export const PlanDetailPage: React.FC = () => {
               >
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-mono-tabular font-bold">
-                    v{version.versionNumber} {version.isCurrent ? '(CURRENT)' : '(LEGACY SNAPSHOT)'}
+                    {locale === 'vi'
+                      ? `Phiên bản v${version.versionNumber} ${version.isCurrent ? '(HIỆN HÀNH)' : '(LƯU TRỮ CŨ)'}`
+                      : `v${version.versionNumber} ${version.isCurrent ? '(CURRENT)' : '(LEGACY)'}`}
                   </span>
-                  <span className="font-mono-tabular font-semibold">{count} memberships</span>
+                  <span className="font-mono-tabular font-semibold">
+                    {count} {locale === 'vi' ? 'hợp đồng' : 'contracts'}
+                  </span>
                 </div>
                 <p className="font-mono-tabular text-sm font-bold text-[#17181C] mt-1">
-                  {formatVnd(version.priceVnd, locale)} · {version.durationDays}d
+                  {formatVnd(version.priceVnd, locale)} · {version.durationDays} {locale === 'vi' ? 'ngày' : 'days'}
                 </p>
                 <ul className="text-xs text-[#686D76] mt-1">
                   {version.entitlements.map((e) => (
@@ -612,6 +659,7 @@ export const StaffAdminPage: React.FC = () => {
   const account = useCurrentAccount();
   const { db } = useKinetiqStore();
   const pushToast = useToastStore((s) => s.push);
+  const [activeTab, setActiveTab] = useState<'STAFF' | 'ALL_ACCOUNTS'>('STAFF');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [page, setPage] = useState(1);
@@ -669,12 +717,64 @@ export const StaffAdminPage: React.FC = () => {
   const safePage = Math.min(page, totalPages);
   const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
+  const filteredAccounts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return db.accounts.filter((a) => {
+      if (roleFilter !== 'ALL' && a.role !== roleFilter) return false;
+      if (!q) return true;
+      return (
+        a.displayName.toLowerCase().includes(q) ||
+        a.email.toLowerCase().includes(q) ||
+        translateRole(a.role, locale).toLowerCase().includes(q)
+      );
+    });
+  }, [db.accounts, search, roleFilter, locale]);
+
+  const roleSelectOptions = [
+    { value: 'RECEPTIONIST', label: translateRole('RECEPTIONIST', locale) },
+    { value: 'TRAINER', label: translateRole('TRAINER', locale) },
+    { value: 'ACCOUNTANT', label: translateRole('ACCOUNTANT', locale) },
+    { value: 'MANAGER', label: translateRole('MANAGER', locale) },
+    { value: 'SYSTEM_ADMIN', label: translateRole('SYSTEM_ADMIN', locale) },
+  ];
+
   return (
     <div className="space-y-5">
       <PageHeader
-        overline="STAFF & ACCESS"
+        overline={locale === 'vi' ? 'NHÂN SỰ & PHÂN QUYỀN' : 'STAFF & ACCESS'}
         title={locale === 'vi' ? 'Nhân sự & Phân quyền tài khoản' : 'Staff & Role Access'}
       />
+
+      {account?.role === 'SYSTEM_ADMIN' && (
+        <div className="inline-flex rounded-[10px] border border-[#E2E4E8] bg-[#F7F8FA] p-1 gap-1 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('STAFF');
+              setPage(1);
+            }}
+            className={`px-3 py-1.5 rounded-[7px] cursor-pointer transition-colors ${
+              activeTab === 'STAFF' ? 'bg-[#17181C] text-white' : 'text-[#565B64] hover:text-[#17181C]'
+            }`}
+          >
+            {locale === 'vi' ? `Nhân sự nội bộ (${db.staff.length})` : `Internal Staff (${db.staff.length})`}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('ALL_ACCOUNTS');
+              setPage(1);
+            }}
+            className={`px-3 py-1.5 rounded-[7px] cursor-pointer transition-colors ${
+              activeTab === 'ALL_ACCOUNTS' ? 'bg-[#17181C] text-white' : 'text-[#565B64] hover:text-[#17181C]'
+            }`}
+          >
+            {locale === 'vi'
+              ? `Tài khoản đăng nhập (${db.accounts.length})`
+              : `All Login Accounts (${db.accounts.length})`}
+          </button>
+        </div>
+      )}
 
       <FilterBar
         activeFilterCount={(search.trim() ? 1 : 0) + (roleFilter !== 'ALL' ? 1 : 0)}
@@ -685,7 +785,13 @@ export const StaffAdminPage: React.FC = () => {
         }}
         resetLabel={locale === 'vi' ? 'Đặt lại' : 'Reset'}
         resultText={
-          locale === 'vi' ? `${filtered.length} / ${db.staff.length} nhân sự` : `${filtered.length} / ${db.staff.length}`
+          activeTab === 'STAFF'
+            ? locale === 'vi'
+              ? `${filtered.length} / ${db.staff.length} nhân sự`
+              : `${filtered.length} / ${db.staff.length}`
+            : locale === 'vi'
+              ? `${filteredAccounts.length} / ${db.accounts.length} tài khoản`
+              : `${filteredAccounts.length} / ${db.accounts.length}`
         }
       >
         <SearchField
@@ -707,15 +813,123 @@ export const StaffAdminPage: React.FC = () => {
           className="w-full sm:w-52"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Tất cả vai trò' : 'All roles' },
-            { value: 'RECEPTIONIST', label: 'RECEPTIONIST' },
-            { value: 'TRAINER', label: 'TRAINER' },
-            { value: 'ACCOUNTANT', label: 'ACCOUNTANT' },
-            { value: 'MANAGER', label: 'MANAGER' },
-            { value: 'SYSTEM_ADMIN', label: 'SYSTEM_ADMIN' },
+            ...(activeTab === 'ALL_ACCOUNTS'
+              ? [{ value: 'MEMBER', label: translateRole('MEMBER', locale) }]
+              : []),
+            ...roleSelectOptions,
           ]}
         />
       </FilterBar>
 
+      {activeTab === 'ALL_ACCOUNTS' && account?.role === 'SYSTEM_ADMIN' ? (
+        <Surface className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
+                <tr>
+                  <th className="py-3 px-3">{locale === 'vi' ? 'Tài khoản' : 'Account'}</th>
+                  <th className="py-3 px-3">{locale === 'vi' ? 'Vai trò' : 'Role'}</th>
+                  <th className="py-3 px-3">{locale === 'vi' ? 'Trạng thái & Bảo mật' : 'Status & Security'}</th>
+                  <th className="py-3 px-3 text-right">{locale === 'vi' ? 'Thao tác quản trị' : 'Admin Actions'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E9EAEE]">
+                {filteredAccounts.map((acc) => {
+                  const isLocked = Boolean(acc.lockedUntil && acc.lockedUntil > db.demoClockIso);
+                  return (
+                    <tr key={acc.id} className="hover:bg-[#F8F7F4]/60">
+                      <td className="py-3 px-3">
+                        <p className="font-semibold text-[#17181C]">{acc.displayName}</p>
+                        <p className="font-mono-tabular text-[11px] text-[#686D76]">{acc.email}</p>
+                      </td>
+                      <td className="py-3 px-3 font-medium text-[#17181C]">
+                        {translateRole(acc.role, locale)}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={acc.status} locale={locale} />
+                          {isLocked && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#FEE4E2] text-[#B42318] font-semibold text-[11px]">
+                              {locale === 'vi'
+                                ? `Tạm khóa (${acc.failedLoginAttempts ?? 0} lần sai)`
+                                : `Locked (${acc.failedLoginAttempts ?? 0} fails)`}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {(isLocked || acc.status === 'SUSPENDED') && (
+                            <Button
+                              size="sm"
+                              variant="solar"
+                              onClick={() => {
+                                try {
+                                  serviceGateway.unlockAccountByAdmin(account, {
+                                    accountId: acc.id,
+                                    reason: 'Quản trị viên mở khóa bảo mật tài khoản',
+                                  });
+                                  pushToast({
+                                    kind: 'success',
+                                    title:
+                                      locale === 'vi'
+                                        ? `Đã mở khóa tài khoản ${acc.email}`
+                                        : `Unlocked ${acc.email}`,
+                                  });
+                                } catch (err) {
+                                  pushToast({
+                                    kind: 'error',
+                                    title: err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err),
+                                  });
+                                }
+                              }}
+                            >
+                              {locale === 'vi' ? 'Mở khóa' : 'Unlock'}
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant={acc.status === 'ACTIVE' ? 'outline' : 'danger'}
+                            disabled={acc.id === account.id}
+                            onClick={() => {
+                              const nextSt = acc.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                              setPendingStatusChange({
+                                accountId: acc.id,
+                                email: acc.email,
+                                nextStatus: nextSt,
+                              });
+                            }}
+                          >
+                            {acc.status === 'ACTIVE'
+                              ? locale === 'vi'
+                                ? 'Đang hoạt động'
+                                : 'Active'
+                              : locale === 'vi'
+                                ? 'Tạm khóa'
+                                : 'Suspended'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setResetPwTarget({ accountId: acc.id, email: acc.email });
+                              setTempPassword('');
+                              setResetReason('');
+                              setResetErr(null);
+                            }}
+                          >
+                            {locale === 'vi' ? 'Đặt lại MK' : 'Reset PW'}
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Surface>
+      ) : (
       <Surface className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -724,7 +938,7 @@ export const StaffAdminPage: React.FC = () => {
                 <th className="py-3 px-4">{locale === 'vi' ? 'Họ tên' : 'Name'}</th>
                 <th className="py-3 px-4">Email</th>
                 <th className="py-3 px-4">{locale === 'vi' ? 'Phòng ban' : 'Department'}</th>
-                <th className="py-3 px-4">{locale === 'vi' ? 'Vai trò RBAC' : 'RBAC Role'}</th>
+                <th className="py-3 px-4">{locale === 'vi' ? 'Vai trò phân quyền' : 'Access Role'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
@@ -769,13 +983,7 @@ export const StaffAdminPage: React.FC = () => {
                               }}
                               className="w-44"
                               triggerClassName="h-9 text-xs"
-                              options={[
-                                { value: 'RECEPTIONIST', label: 'RECEPTIONIST' },
-                                { value: 'TRAINER', label: 'TRAINER' },
-                                { value: 'ACCOUNTANT', label: 'ACCOUNTANT' },
-                                { value: 'MANAGER', label: 'MANAGER' },
-                                { value: 'SYSTEM_ADMIN', label: 'SYSTEM_ADMIN' },
-                              ]}
+                              options={roleSelectOptions}
                             />
                             <Button
                               size="sm"
@@ -790,7 +998,13 @@ export const StaffAdminPage: React.FC = () => {
                                 });
                               }}
                             >
-                              {acc.status}
+                              {acc.status === 'ACTIVE'
+                                ? locale === 'vi'
+                                  ? 'Đang hoạt động'
+                                  : 'Active'
+                                : locale === 'vi'
+                                  ? 'Tạm khóa'
+                                  : 'Suspended'}
                             </Button>
                             <Button
                               size="sm"
@@ -826,6 +1040,7 @@ export const StaffAdminPage: React.FC = () => {
           />
         </div>
       </Surface>
+      )}
 
       <ConfirmDialog
         open={Boolean(pendingRoleChange)}
@@ -836,8 +1051,8 @@ export const StaffAdminPage: React.FC = () => {
             ? rolePreview && !rolePreview.allowed
               ? (locale === 'vi' ? rolePreview.blockingReasonVi : rolePreview.blockingReasonEn) ?? ''
               : locale === 'vi'
-                ? `Chuyển quyền tài khoản ${pendingRoleChange.displayName} (${pendingRoleChange.email}) từ ${pendingRoleChange.currentRole} sang ${pendingRoleChange.targetRole}. Thay đổi sẽ được ghi nhận vào Nhật ký kiểm toán.`
-                : `Change ${pendingRoleChange.displayName} (${pendingRoleChange.email}) from ${pendingRoleChange.currentRole} to ${pendingRoleChange.targetRole}. Logged in Audit Trail.`
+                ? `Chuyển quyền tài khoản ${pendingRoleChange.displayName} (${pendingRoleChange.email}) từ ${translateRole(pendingRoleChange.currentRole, locale)} sang ${translateRole(pendingRoleChange.targetRole, locale)}. Thay đổi sẽ được ghi nhận vào Nhật ký kiểm toán.`
+                : `Change ${pendingRoleChange.displayName} (${pendingRoleChange.email}) from ${translateRole(pendingRoleChange.currentRole, locale)} to ${translateRole(pendingRoleChange.targetRole, locale)}. Logged in Audit Trail.`
             : ''
         }
         confirmLabel={locale === 'vi' ? 'Xác nhận đổi quyền' : 'Confirm Role Change'}
@@ -854,7 +1069,7 @@ export const StaffAdminPage: React.FC = () => {
             pushToast({
               kind: 'success',
               title: locale === 'vi' ? 'Đã cập nhật vai trò tài khoản' : 'Updated RBAC role',
-              detail: `${pendingRoleChange.email} → ${pendingRoleChange.targetRole}`,
+              detail: `${pendingRoleChange.email} → ${translateRole(pendingRoleChange.targetRole, locale)}`,
             });
             setPendingRoleChange(null);
           } catch (err) {
@@ -897,8 +1112,8 @@ export const StaffAdminPage: React.FC = () => {
         description={
           pendingStatusChange
             ? locale === 'vi'
-              ? `Xác nhận chuyển trạng thái tài khoản ${pendingStatusChange.email} sang ${pendingStatusChange.nextStatus}?`
-              : `Confirm changing account ${pendingStatusChange.email} status to ${pendingStatusChange.nextStatus}?`
+              ? `Xác nhận chuyển trạng thái tài khoản ${pendingStatusChange.email} sang ${pendingStatusChange.nextStatus === 'ACTIVE' ? 'Đang hoạt động' : 'Tạm khóa'}?`
+              : `Confirm changing account ${pendingStatusChange.email} status to ${pendingStatusChange.nextStatus === 'ACTIVE' ? 'Active' : 'Suspended'}?`
             : ''
         }
         variant={pendingStatusChange?.nextStatus === 'SUSPENDED' ? 'danger' : 'solar'}
@@ -913,7 +1128,7 @@ export const StaffAdminPage: React.FC = () => {
             );
             pushToast({
               kind: 'success',
-              title: `${pendingStatusChange.email}: ${pendingStatusChange.nextStatus}`,
+              title: `${pendingStatusChange.email}: ${pendingStatusChange.nextStatus === 'ACTIVE' ? (locale === 'vi' ? 'Đang hoạt động' : 'Active') : (locale === 'vi' ? 'Tạm khóa' : 'Suspended')}`,
             });
             setPendingStatusChange(null);
           } catch (err) {

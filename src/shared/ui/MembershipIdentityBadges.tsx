@@ -266,7 +266,11 @@ export const MembershipStandingPanel: React.FC<{
           <p className="font-mono-tabular font-bold mt-0.5">
             {identity.validUntilIso
               ? `${formatDisplayDate(identity.validUntilIso, locale)}${
-                  identity.daysRemaining !== null ? ` (${identity.daysRemaining}d)` : ''
+                  identity.daysRemaining !== null
+                    ? locale === 'vi'
+                      ? ` (${identity.daysRemaining} ngày)`
+                      : ` (${identity.daysRemaining}d)`
+                    : ''
                 }`
               : formatDisplayDate(joinedAt, locale)}
           </p>
@@ -281,11 +285,11 @@ export const MembershipStandingPanel: React.FC<{
         </div>
         <div>
           <p className={isDarkCard ? 'text-[#9EA3AE]' : 'text-[#686D76]'}>
-            {locale === 'vi' ? 'Chiết khấu / Guest Pass' : 'Discount / Guest Pass'}
+            {locale === 'vi' ? 'Chiết khấu / Vé khách mời' : 'Discount / Guest Passes'}
           </p>
           <p className="font-mono-tabular font-bold mt-0.5">
             {identity.effectiveTier
-              ? `${identity.addonDiscountPercent}% · ${identity.guestPassesRemainingThisMonth}/${identity.monthlyGuestPassAllowance} GP`
+              ? `${identity.addonDiscountPercent}% · ${identity.guestPassesRemainingThisMonth}/${identity.monthlyGuestPassAllowance} ${locale === 'vi' ? 'vé' : 'passes'}`
               : locale === 'vi'
                 ? 'Mua gói để kích hoạt'
                 : 'Activate plan to unlock'}

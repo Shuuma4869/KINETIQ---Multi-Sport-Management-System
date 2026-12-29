@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, MapPin } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { z } from 'zod';
 import { getErrorMessage } from '../../domains/shared/errors';
 import { serviceGateway } from '../../mocks/handlers/serviceGateway';
@@ -34,8 +35,13 @@ export const TrialForm: React.FC<{ defaultDisciplineId?: string }> = ({
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [createdLeadId, setCreatedLeadId] = useState<string | null>(null);
+  const [createdReceipt, setCreatedReceipt] = useState<{
+    refCode: string;
+    disciplineLabel: string;
+    timeSlot: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const trialPortalEnabled = db.governanceConfig?.featureFlags?.trialLeadPortal !== false;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +80,7 @@ export const TrialForm: React.FC<{ defaultDisciplineId?: string }> = ({
     setSubmitting(true);
     setTimeout(() => {
       try {
-        const lead = serviceGateway.submitTrialLead({
+        serviceGateway.submitTrialLead({
           fullName: parsed.data.fullName,
           phone: parsed.data.phone,
           email: parsed.data.email,
@@ -84,7 +90,13 @@ export const TrialForm: React.FC<{ defaultDisciplineId?: string }> = ({
           consentAccepted: true,
         });
         soundEngine.play('action.success');
-        setCreatedLeadId(lead.id);
+        const chosenDisc = db.disciplines.find((d) => d.id === parsed.data.interestedDisciplineId);
+        const refNum = String(db.leads.length + 1).padStart(3, '0');
+        setCreatedReceipt({
+          refCode: `KNTQ-TRIAL-${refNum}`,
+          disciplineLabel: chosenDisc ? (locale === 'vi' ? chosenDisc.nameVi : chosenDisc.nameEn) : '',
+          timeSlot: parsed.data.preferredTimeSlot,
+        });
         setFullName('');
         setPhone('');
         setEmail('');
@@ -99,23 +111,84 @@ export const TrialForm: React.FC<{ defaultDisciplineId?: string }> = ({
     }, 180);
   };
 
-  if (createdLeadId) {
+  if (!trialPortalEnabled) {
     return (
-      <div className="bg-white border border-[#E2E4E8] rounded-[16px] p-6 sm:p-8 space-y-4">
-        <div className="w-11 h-11 rounded-[10px] bg-[#E8F5EB] text-[#15803D] flex items-center justify-center">
-          <CheckCircle2 className="w-6 h-6" />
+      <div className="bg-white border border-[#E2E4E8] rounded-[16px] p-6 sm:p-8 space-y-3">
+        <ErrorState
+          message={
+            locale === 'vi'
+              ? 'Cổng đăng ký tập thử trực tuyến hiện đang tạm dừng tiếp nhận theo cấu hình quản trị. Quý khách vui lòng gọi Hotline 1900 6868 hoặc ghé trực tiếp Quầy Lễ tân KINETIQ Quận 1.'
+              : 'Online trial registration is currently paused. Please call 1900 6868 or visit KINETIQ Flagship Front Desk.'
+          }
+        />
+      </div>
+    );
+  }
+
+  if (createdReceipt) {
+    return (
+      <div className="bg-white border border-[#E2E4E8] rounded-[16px] p-6 sm:p-8 space-y-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="w-11 h-11 rounded-[10px] bg-[#E8F5EB] text-[#15803D] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-6 h-6" />
+          </div>
+          <span className="font-mono-tabular text-xs font-bold px-2.5 py-1 rounded-full bg-[#17181C] text-[#FFD43B]">
+            {createdReceipt.refCode}
+          </span>
         </div>
-        <h3 className="text-xl font-bold text-[#17181C]">
-          {locale === 'vi' ? 'Đã tiếp nhận yêu cầu tập thử!' : 'Trial Request Registered!'}
-        </h3>
-        <p className="text-sm text-[#686D76]">
-          {locale === 'vi'
-            ? `Hồ sơ khách hàng tiềm năng (${createdLeadId}) đã được ghi nhận trực tiếp vào hệ thống CRM Lễ tân & Quản lý.`
-            : `Your prospective record (${createdLeadId}) has been created directly in the shared Reception & Management CRM.`}
-        </p>
-        <Button variant="outline" size="sm" onClick={() => setCreatedLeadId(null)}>
-          {locale === 'vi' ? 'Đăng ký thêm lượt khác' : 'Submit another request'}
-        </Button>
+        <div className="space-y-1.5">
+          <h3 className="text-xl font-bold text-[#17181C]">
+            {locale === 'vi' ? 'Đã tiếp nhận yêu cầu trải nghiệm!' : 'Trial Experience Request Received!'}
+          </h3>
+          <p className="text-sm text-[#565B64]">
+            {locale === 'vi'
+              ? 'Bộ phận Lễ tân & Chăm sóc Hội viên KINETIQ sẽ liên hệ xác nhận suất tập phù hợp trong vòng 30 phút (khung giờ 06:00 – 22:00).'
+              : 'KINETIQ Concierge will reach out within 30 minutes (06:00 – 22:00) to confirm your studio session.'}
+          </p>
+        </div>
+
+        <div className="p-4 rounded-[12px] bg-[#F8F7F4] border border-[#E5E3DD] space-y-2 text-xs text-[#17181C]">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-3.5 h-3.5 text-[#9A6700] shrink-0" />
+            <span>
+              <strong>{locale === 'vi' ? 'Bộ môn quan tâm:' : 'Discipline:'}</strong> {createdReceipt.disciplineLabel}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Clock className="w-3.5 h-3.5 text-[#9A6700] shrink-0" />
+            <span>
+              <strong>{locale === 'vi' ? 'Khung giờ mong muốn:' : 'Preferred slot:'}</strong> {createdReceipt.timeSlot}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <MapPin className="w-3.5 h-3.5 text-[#9A6700] shrink-0" />
+            <span>
+              <strong>{locale === 'vi' ? 'Địa điểm:' : 'Studio:'}</strong>{' '}
+              {locale === 'vi' ? db.settings.addressVi : db.settings.addressEn}
+            </span>
+          </div>
+          <p className="pt-2 border-t border-[#E5E3DD] text-[#565B64]">
+            {locale === 'vi'
+              ? 'Chuẩn bị trước buổi tập: Trang phục thể thao thoải mái. Khăn tập, tủ đồ thông minh & nước điện giải được chuẩn bị miễn phí tại sảnh.'
+              : 'What to bring: Comfortable athletic wear. Towels, smart lockers & hydration are complimentary at reception.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link to="/facility">
+            <Button variant="solar" size="sm">
+              {locale === 'vi' ? 'Khám phá không gian 3D' : 'Explore 3D Studio'}
+            </Button>
+          </Link>
+          <Link to="/timetable">
+            <Button variant="outline" size="sm">
+              {locale === 'vi' ? 'Xem lịch lớp hôm nay' : 'View Today’s Timetable'}
+            </Button>
+          </Link>
+          <Button variant="ghost" size="sm" onClick={() => setCreatedReceipt(null)}>
+            {locale === 'vi' ? 'Đăng ký thêm lượt khác' : 'Submit another request'}
+          </Button>
+        </div>
       </div>
     );
   }
@@ -207,7 +280,7 @@ export const TrialForm: React.FC<{ defaultDisciplineId?: string }> = ({
           />
           <span>
             {locale === 'vi'
-              ? 'Tôi đồng ý cho KINETIQ lưu thông tin đăng ký tập thử vào hệ thống CRM mô phỏng để lễ tân liên hệ xếp lịch.'
+              ? 'Tôi đồng ý để KINETIQ liên hệ xác nhận lịch hẹn tập thử và lưu thông tin đăng ký theo Chính sách bảo mật.'
               : 'I consent to KINETIQ storing this trial request in the simulated CRM so reception can schedule my visit.'}
           </span>
         </label>

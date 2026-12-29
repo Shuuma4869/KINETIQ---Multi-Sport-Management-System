@@ -819,6 +819,7 @@ export const ReceptionSalesPage: React.FC = () => {
       </Surface>
 
       <CheckoutGatewayPanel
+        key={memberId}
         memberId={memberId}
         startsAt={startsAtIso}
         posMode

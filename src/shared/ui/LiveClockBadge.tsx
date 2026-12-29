@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Clock } from 'lucide-react';
+import { parseMs } from '../../domains/shared/time';
 import { Locale } from '../../domains/shared/types';
+import { useKinetiqStore } from '../api/clientStore';
 
 export const LiveClockBadge: React.FC<{
   locale: Locale;
@@ -8,14 +10,27 @@ export const LiveClockBadge: React.FC<{
   dark?: boolean;
   className?: string;
 }> = ({ locale, compact = false, dark = false, className = '' }) => {
-  const [now, setNow] = useState<Date>(() => new Date());
+  const demoClockIso = useKinetiqStore((s) => s.db.demoClockIso);
+  const [tick, setTick] = useState<{ anchor: string; elapsed: number }>(() => ({
+    anchor: demoClockIso,
+    elapsed: 0,
+  }));
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setNow(new Date());
+      setTick((prev) =>
+        prev.anchor === demoClockIso
+          ? { anchor: demoClockIso, elapsed: prev.elapsed + 1 }
+          : { anchor: demoClockIso, elapsed: 1 },
+      );
     }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [demoClockIso]);
+
+  const elapsedSec = tick.anchor === demoClockIso ? tick.elapsed : 0;
+  const parsedBase = parseMs(demoClockIso);
+  const baseMs = Number.isFinite(parsedBase) ? parsedBase : 1797300000000;
+  const displayDate = new Date(baseMs + elapsedSec * 1000);
 
   const timeStr = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh',
@@ -23,7 +38,7 @@ export const LiveClockBadge: React.FC<{
     minute: '2-digit',
     second: '2-digit',
     hour12: false,
-  }).format(now);
+  }).format(displayDate);
 
   const dateStr = new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh',
@@ -31,7 +46,7 @@ export const LiveClockBadge: React.FC<{
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
-  }).format(now);
+  }).format(displayDate);
 
   return (
     <div
@@ -40,7 +55,7 @@ export const LiveClockBadge: React.FC<{
           ? 'bg-[#25272C] border-[#383B42] text-white'
           : 'bg-white border-[#E2E4E8] text-[#17181C]'
       } ${className}`}
-      title={locale === 'vi' ? 'Đồng hồ thời gian thực (GMT+7)' : 'Live Real-Time Clock (ICT / GMT+7)'}
+      title={locale === 'vi' ? 'Giờ vận hành trung tâm (GMT+7)' : 'Studio Operational Clock (ICT / GMT+7)'}
     >
       <Clock className={`w-3.5 h-3.5 shrink-0 ${dark ? 'text-[#FFD43B]' : 'text-[#17181C]'}`} />
       <span className="font-mono-tabular font-semibold tracking-tight">{timeStr}</span>
@@ -57,7 +72,7 @@ export const LiveClockBadge: React.FC<{
           dark ? 'bg-[#17181C] text-[#FFD43B]' : 'bg-[#F0F1F3] text-[#494D56]'
         }`}
       >
-        ICT
+        GMT+7
       </span>
     </div>
   );

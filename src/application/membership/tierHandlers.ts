@@ -748,6 +748,12 @@ export function issueGuestPassCmd(
   } else {
     assertCapability(actor, 'MANAGE_MEMBERS');
   }
+  if (ctx.getState().governanceConfig?.featureFlags?.guestPasses === false) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Tính năng phát hành Vé khách mời (Guest Pass) hiện đang tạm tắt bởi Quản trị Hệ thống.',
+      overrideEn: 'Guest Pass issuance is currently disabled by System Administration.',
+    });
+  }
   if (!input.guestFullName.trim() || !input.guestPhone.trim()) {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
       overrideVi: 'Vui lòng nhập đầy đủ họ tên và số điện thoại khách mời.',
@@ -893,6 +899,12 @@ export function redeemGuestPassCmd(
       },
 ): GuestPass {
   const auth = assertCapability(actor, 'CHECK_IN_FACILITY');
+  if (ctx.getState().governanceConfig?.featureFlags?.guestPasses === false) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Tính năng sử dụng Vé khách mời (Guest Pass) hiện đang tạm tắt bởi Quản trị Hệ thống.',
+      overrideEn: 'Guest Pass redemption is currently disabled by System Administration.',
+    });
+  }
   const normalizedInput =
     typeof passOrInput === 'string'
       ? { passIdOrCode: passOrInput }

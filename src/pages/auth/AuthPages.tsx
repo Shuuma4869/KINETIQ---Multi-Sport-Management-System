@@ -160,8 +160,8 @@ export const LoginPage: React.FC = () => {
           >
             <span>
               {locale === 'vi'
-                ? 'Chuyển nhanh tài khoản Demo'
-                : 'Quick Demo Account Switcher'}
+                ? 'Chọn nhanh tài khoản theo vai trò'
+                : 'Quick Role Account Switcher'}
             </span>
             <ChevronDown
               className={`w-4 h-4 text-[#686D76] transition-transform ${
@@ -205,7 +205,7 @@ export const LoginPage: React.FC = () => {
 export const RegisterPage: React.FC = () => {
   const locale = useLocale();
   const navigate = useNavigate();
-  const { loginAsDemoAccount } = useKinetiqStore();
+  const { db, loginAsDemoAccount } = useKinetiqStore();
   const pushToast = useToastStore((s) => s.push);
 
   const [fullName, setFullName] = useState('');
@@ -238,8 +238,10 @@ export const RegisterPage: React.FC = () => {
     }
   };
 
+  const selfRegEnabled = db.governanceConfig?.featureFlags?.selfRegistration !== false;
+
   return (
-    <div className="min-h-[80vh] bg-[#F7F8FA] flex items-center justify-center px-4 py-12">
+    <div className="min-h-[80vh] bg-[#F8F7F4] flex items-center justify-center px-4 py-12">
       <Surface className="w-full max-w-md p-6 sm:p-8 space-y-5">
         <div className="space-y-1.5">
           <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
@@ -247,10 +249,20 @@ export const RegisterPage: React.FC = () => {
           </h1>
           <p className="text-xs text-[#686D76]">
             {locale === 'vi'
-              ? 'Tạo hồ sơ hội viên và mã QR định danh ngay trong cửa hàng dữ liệu chung.'
-              : 'Creates an active Member profile and digital QR pass in the shared store.'}
+              ? 'Tạo hồ sơ hội viên KINETIQ và kích hoạt mã QR check-in ngay trên hệ thống.'
+              : 'Create your KINETIQ member profile and digital QR check-in pass immediately.'}
           </p>
         </div>
+
+        {!selfRegEnabled && (
+          <ErrorState
+            message={
+              locale === 'vi'
+                ? 'Cổng tự đăng ký hội viên trực tuyến hiện đang tạm đóng bởi Quản trị Hệ thống. Vui lòng đăng ký trực tiếp tại Quầy Lễ tân KINETIQ.'
+                : 'Public online self-registration is currently paused by System Administration. Please register at KINETIQ Front Desk.'
+            }
+          />
+        )}
 
         {errorMsg && <ErrorState message={errorMsg} />}
 
@@ -259,12 +271,14 @@ export const RegisterPage: React.FC = () => {
             label={locale === 'vi' ? 'Họ và tên' : 'Full name'}
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
+            disabled={!selfRegEnabled}
             required
           />
           <Input
             label={locale === 'vi' ? 'Số điện thoại' : 'Phone'}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
+            disabled={!selfRegEnabled}
             required
           />
           <Input
@@ -272,16 +286,18 @@ export const RegisterPage: React.FC = () => {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            disabled={!selfRegEnabled}
             required
           />
           <Input
-            label={locale === 'vi' ? 'Mật khẩu (Demo)' : 'Password (Demo)'}
+            label={locale === 'vi' ? 'Mật khẩu' : 'Password'}
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            disabled={!selfRegEnabled}
             required
           />
-          <Button type="submit" variant="solar" className="w-full">
+          <Button type="submit" variant="solar" className="w-full" disabled={!selfRegEnabled}>
             <UserPlus className="w-4 h-4" />
             <span>{locale === 'vi' ? 'Đăng ký & Vào Cổng Hội viên' : 'Register & Enter Portal'}</span>
           </Button>
@@ -306,14 +322,14 @@ export const ForgotPasswordPage: React.FC = () => {
     <div className="min-h-[75vh] bg-[#F7F8FA] flex items-center justify-center px-4 py-12">
       <Surface className="w-full max-w-md p-6 sm:p-8 space-y-5">
         <h1 className="font-display font-extrabold text-2xl text-[#17181C]">
-          {locale === 'vi' ? 'Khôi phục mật khẩu (Mô phỏng)' : 'Password Recovery (Simulated)'}
+          {locale === 'vi' ? 'Khôi phục mật khẩu' : 'Password Recovery'}
         </h1>
         {sent ? (
           <div className="space-y-4">
             <p className="text-sm text-[#686D76]">
               {locale === 'vi'
-                ? `Yêu cầu đặt lại mật khẩu cho ${email} đã được ghi nhận trong môi trường mô phỏng. Mật khẩu trình diễn mặc định là KinetiqDemo#2026.`
-                : `Recovery request logged for ${email}. Default demonstration password remains KinetiqDemo#2026.`}
+                ? `Yêu cầu đặt lại mật khẩu cho ${email} đã được tiếp nhận. Vui lòng kiểm tra hộp thư hoặc liên hệ Quầy Lễ tân / Quản trị hệ thống để được cấp lại mật khẩu.`
+                : `Your password recovery request for ${email} has been received. Please check your inbox or contact KINETIQ Front Desk / System Administration for immediate assistance.`}
             </p>
             <Link to="/login" className="text-sm font-semibold text-[#17181C] underline">
               {locale === 'vi' ? 'Quay lại đăng nhập' : 'Return to login'}

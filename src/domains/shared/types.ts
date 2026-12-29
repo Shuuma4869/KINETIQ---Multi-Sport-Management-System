@@ -83,7 +83,7 @@ export type PaymentStatus =
   | 'REFUNDED'
   | 'PARTIALLY_REFUNDED';
 
-export type InvoiceStatus = 'UNPAID' | 'PAID' | 'FAILED' | 'REFUNDED' | 'PARTIALLY_REFUNDED';
+export type InvoiceStatus = 'UNPAID' | 'PAID' | 'FAILED' | 'VOID' | 'REFUNDED' | 'PARTIALLY_REFUNDED';
 
 export type AttendanceStatus =
   | 'PENDING'
@@ -258,6 +258,7 @@ export interface TrainerUnavailability {
   startTime: string;
   endTime: string;
   reason: string;
+  createdAt?: string;
 }
 
 export interface TrainerProfile {
@@ -407,6 +408,8 @@ export interface MembershipPlan {
   summaryVi: string;
   summaryEn: string;
   badgeText?: string;
+  badgeTextVi?: string;
+  badgeTextEn?: string;
   isFeatured: boolean;
   isActive: boolean;
   currentVersionId: string;
@@ -1147,6 +1150,8 @@ export interface AccountingPeriodClosing {
   onlineCollectedVnd: number;
   refundedTotalVnd: number;
   netCollectedVnd: number;
+  totalExpensesVnd?: number;
+  netCashMovementVnd?: number;
   transactionCount: number;
   note: string;
   closedByActorId: string;
@@ -1267,6 +1272,7 @@ export type PersistenceStatus =
 
 export interface KinetiqDatabaseState {
   schemaVersion: number;
+  seedRevision?: number;
   demoClockIso: string; // Authoritative Asia/Ho_Chi_Minh ISO timestamp
   activeScenarioId: string | null;
   settings: CenterSettings;

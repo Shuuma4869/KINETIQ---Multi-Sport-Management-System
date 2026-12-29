@@ -90,10 +90,13 @@ export function computeOperationalKpis(
 
   // Historical utilization uses configured/allocated snapshot rather than retroactive current maintenance distortion;
   // upcoming/live published sessions use computeEffectiveSessionCapacity (AUD-39).
+  const activeWindowEndMs = parseMs(addDaysIso(nowIso, 7));
   const publishedOrCompleted = state.sessions.filter(
     (s) =>
       (s.status === 'PUBLISHED' || s.status === 'COMPLETED') &&
-      inDateRange(s.startTime, dateFilter),
+      (dateFilter
+        ? inDateRange(s.startTime, dateFilter)
+        : parseMs(s.startTime) <= activeWindowEndMs),
   );
   let totalCap = 0;
   let totalBooked = 0;

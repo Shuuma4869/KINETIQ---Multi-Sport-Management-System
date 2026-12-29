@@ -116,7 +116,7 @@ export const FinanceDashboardPage: React.FC = () => {
                 <XAxis dataKey={locale === 'vi' ? 'nameVi' : 'nameEn'} tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="netCollectedVnd" name="Net VND" fill="#17181C" radius={[5, 5, 0, 0]} />
+                <Bar dataKey="netCollectedVnd" name={locale === 'vi' ? 'Thực thu thuần (VND)' : 'Net Collected (VND)'} fill="#17181C" radius={[5, 5, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -403,6 +403,7 @@ export const InvoicesPage: React.FC = () => {
                         amountVnd: detailInvoice.collectedAmountVnd,
                         cashierName: 'Thu ngân KINETIQ',
                       }),
+                      db.governanceConfig,
                     );
                   }}
                 >
@@ -796,7 +797,7 @@ export const RefundManagementPage: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 font-mono-tabular">{formatVnd(p.amountVnd, locale)}</td>
                     <td className="py-3 px-4 font-mono-tabular text-[#B42318]">
-                      {alreadyRefunded > 0 ? `-${formatVnd(alreadyRefunded, locale)}` : '0 VND'}
+                      {alreadyRefunded > 0 ? `-${formatVnd(alreadyRefunded, locale)}` : formatVnd(0, locale)}
                     </td>
                     <td className="py-3 px-4 font-mono-tabular font-bold text-[#15803D]">
                       {formatVnd(remaining, locale)}
@@ -845,7 +846,7 @@ export const RefundManagementPage: React.FC = () => {
             <tbody className="divide-y divide-[#E9EAEE]">
               {pagedHistory.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-6">
+                  <td colSpan={6} className="p-6">
                     <EmptyState
                       title={locale === 'vi' ? 'Chưa có giao dịch hoàn tiền nào được ghi nhận' : 'No refund transactions recorded yet'}
                       description={locale === 'vi' ? 'Mọi phiếu hoàn tiền đã phê duyệt sẽ xuất hiện bất biến tại sổ cái này.' : 'Approved refunds will appear permanently in this immutable ledger.'}
@@ -898,6 +899,7 @@ export const RefundManagementPage: React.FC = () => {
                               amountVnd: r.amountVnd,
                               approverName: app ? formatActorDisplay(db, app.approvedByStaffId, 'ACCOUNTANT', 'vi') : 'Kế toán trưởng',
                             }),
+                            db.governanceConfig,
                           )
                         }
                       >
@@ -1250,13 +1252,13 @@ export const ManagementNotificationsPage: React.FC = () => {
           className="w-48"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Tất cả nhóm' : 'All Categories' },
-            { value: 'BOOKING', label: 'BOOKING' },
-            { value: 'WAITLIST', label: 'WAITLIST' },
-            { value: 'MEMBERSHIP', label: 'MEMBERSHIP' },
-            { value: 'SCHEDULE', label: 'SCHEDULE' },
-            { value: 'MAINTENANCE', label: 'MAINTENANCE' },
-            { value: 'BILLING', label: 'BILLING' },
-            { value: 'LEAD', label: 'LEAD' },
+            { value: 'BOOKING', label: formatNotificationCategory('BOOKING', locale) },
+            { value: 'WAITLIST', label: formatNotificationCategory('WAITLIST', locale) },
+            { value: 'MEMBERSHIP', label: formatNotificationCategory('MEMBERSHIP', locale) },
+            { value: 'SCHEDULE', label: formatNotificationCategory('SCHEDULE', locale) },
+            { value: 'MAINTENANCE', label: formatNotificationCategory('MAINTENANCE', locale) },
+            { value: 'BILLING', label: formatNotificationCategory('BILLING', locale) },
+            { value: 'SYSTEM', label: formatNotificationCategory('SYSTEM', locale) },
           ]}
         />
       </Surface>

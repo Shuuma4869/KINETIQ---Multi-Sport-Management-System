@@ -29,7 +29,7 @@ export const UI_COPY = {
     joinWaitlist: 'Vào danh sách chờ',
     acceptOffer: 'Xác nhận giữ chỗ',
     cancelBooking: 'Hủy đặt chỗ',
-    demoNotice: 'Dữ liệu trình diễn học thuật · Thanh toán và xác thực được mô phỏng cục bộ.',
+    demoNotice: 'Hệ sinh thái Quản trị & Tập luyện Đa bộ môn · KINETIQ Flagship.',
   },
   en: {
     brandTagline: 'Built to move.',
@@ -59,7 +59,7 @@ export const UI_COPY = {
     joinWaitlist: 'Join waitlist',
     acceptOffer: 'Accept offer',
     cancelBooking: 'Cancel booking',
-    demoNotice: 'Academic demonstration data · Authentication and payments are locally simulated.',
+    demoNotice: 'Multi-Sport Wellness & Studio Operations · KINETIQ Flagship.',
   },
 } as const;
 
@@ -112,6 +112,7 @@ const STATUS_LABELS: Record<string, { vi: string; en: string }> = {
   FAILED: { vi: 'Thất bại', en: 'Failed' },
   PAID: { vi: 'Đã thanh toán', en: 'Paid' },
   UNPAID: { vi: 'Chưa thanh toán', en: 'Unpaid' },
+  VOID: { vi: 'Đã hủy chứng từ', en: 'Voided' },
   REFUNDED: { vi: 'Đã hoàn tiền', en: 'Refunded' },
   PARTIALLY_REFUNDED: { vi: 'Hoàn một phần', en: 'Partially Refunded' },
   IN_FACILITY: { vi: 'Đang ở trung tâm', en: 'In Facility' },

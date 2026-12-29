@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-12-24T18:59:28.913Z",
-  "completedAt": "2026-12-24T19:03:26.776Z",
+  "generatedAt": "2026-12-29T16:10:46.964Z",
+  "completedAt": "2026-12-29T16:16:18.529Z",
   "environment": "headless-chromium-angle-swiftshader",
   "baseUrl": "http://127.0.0.1:4173",
-  "assertionsPassed": 118,
+  "assertionsPassed": 122,
   "consoleErrorsCount": 0,
   "pageErrorsCount": 0,
   "failedRequestsCount": 0,
   "spatialTelemetry": {
     "canvasW": 892,
     "canvasH": 558,
-    "drawCalls": 154,
-    "triangles": 112356,
+    "drawCalls": 155,
+    "triangles": 122100,
     "gltfHydrated": "true"
   },
   "mgmtSpatialBefore": {
@@ -19,18 +19,18 @@
     "overlayMode": "BOOKING_UTILIZATION",
     "overlayActive": "true",
     "hasToggle": true,
-    "drawCalls": 75,
-    "triangles": 25358
+    "drawCalls": 155,
+    "triangles": 122100
   },
   "cardTelemetry": {
     "tier": "APEX",
     "thickness": 0.196,
     "embossed": 19,
-    "triangles": 4844,
+    "triangles": 5132,
     "studioEnv": "luxury-softbox",
     "turntableActive": "false",
     "canvasW": 777.25,
-    "canvasH": 498
+    "canvasH": 480
   },
   "routeMetrics": [
     {
@@ -40,11 +40,11 @@
       "overflow": false,
       "totalImages": 5,
       "brokenCount": 0,
-      "domNodes": 685,
+      "domNodes": 688,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 892,
-      "domContentLoadedMs": 352
+      "fcpMs": 1252,
+      "domContentLoadedMs": 763
     },
     {
       "label": "timetable-1440",
@@ -53,11 +53,11 @@
       "overflow": false,
       "totalImages": 3,
       "brokenCount": 0,
-      "domNodes": 392,
+      "domNodes": 394,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 892,
-      "domContentLoadedMs": 352
+      "fcpMs": 1252,
+      "domContentLoadedMs": 763
     },
     {
       "label": "trainers-1440",
@@ -66,11 +66,11 @@
       "overflow": false,
       "totalImages": 3,
       "brokenCount": 0,
-      "domNodes": 300,
+      "domNodes": 302,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 892,
-      "domContentLoadedMs": 352
+      "fcpMs": 1252,
+      "domContentLoadedMs": 763
     },
     {
       "label": "plans-1440",
@@ -79,11 +79,11 @@
       "overflow": false,
       "totalImages": 3,
       "brokenCount": 0,
-      "domNodes": 432,
+      "domNodes": 516,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 892,
-      "domContentLoadedMs": 352
+      "fcpMs": 1252,
+      "domContentLoadedMs": 763
     },
     {
       "label": "membership-collection-1440",
@@ -92,11 +92,11 @@
       "overflow": false,
       "totalImages": 2,
       "brokenCount": 0,
-      "domNodes": 474,
+      "domNodes": 552,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 892,
-      "domContentLoadedMs": 352
+      "fcpMs": 1252,
+      "domContentLoadedMs": 763
     },
     {
       "label": "facility-3d-1440",
@@ -105,11 +105,11 @@
       "overflow": false,
       "totalImages": 2,
       "brokenCount": 0,
-      "domNodes": 337,
+      "domNodes": 330,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 892,
-      "domContentLoadedMs": 352
+      "fcpMs": 1252,
+      "domContentLoadedMs": 763
     },
     {
       "label": "reception-leads",
@@ -118,11 +118,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 466,
+      "domNodes": 475,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 892,
-      "domContentLoadedMs": 352
+      "fcpMs": 1252,
+      "domContentLoadedMs": 763
     },
     {
       "label": "reception-checkin",
@@ -131,11 +131,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 345,
+      "domNodes": 360,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "reception-bookings",
@@ -144,11 +144,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 290,
+      "domNodes": 305,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "trainer-session-detail",
@@ -157,11 +157,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 271,
+      "domNodes": 288,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "management-1440",
@@ -170,11 +170,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 649,
+      "domNodes": 680,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "schedule-1440",
@@ -183,11 +183,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 582,
+      "domNodes": 592,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "management-membership-identity",
@@ -196,11 +196,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 986,
+      "domNodes": 994,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "management-125pct",
@@ -209,11 +209,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 456,
+      "domNodes": 666,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "admin-staff",
@@ -222,11 +222,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 338,
+      "domNodes": 348,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "reception-sales-pos",
@@ -235,11 +235,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 373,
+      "domNodes": 383,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "p10-reception-leads",
@@ -248,11 +248,24 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 472,
+      "domNodes": 478,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
+    },
+    {
+      "label": "p11-members-1280",
+      "path": "/management/members",
+      "viewport": "1280",
+      "overflow": false,
+      "totalImages": 1,
+      "brokenCount": 0,
+      "domNodes": 914,
+      "hasMain": true,
+      "hasNav": true,
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-2560x1440",
@@ -261,11 +274,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 692,
+      "domNodes": 701,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-1920x1080",
@@ -274,11 +287,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 681,
+      "domNodes": 690,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-1536x864",
@@ -287,11 +300,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 670,
+      "domNodes": 679,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-1440x900",
@@ -300,11 +313,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 670,
+      "domNodes": 679,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-1366x768",
@@ -313,11 +326,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 670,
+      "domNodes": 679,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-1280x720",
@@ -326,11 +339,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 670,
+      "domNodes": 679,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-1024x768",
@@ -339,11 +352,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 670,
+      "domNodes": 679,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-768x1024",
@@ -352,11 +365,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 670,
+      "domNodes": 679,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-430x932",
@@ -365,11 +378,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 646,
+      "domNodes": 655,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-390x844",
@@ -378,11 +391,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 646,
+      "domNodes": 655,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-360x800",
@@ -391,11 +404,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 646,
+      "domNodes": 655,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-320x640",
@@ -404,11 +417,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 646,
+      "domNodes": 655,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-430x932",
@@ -417,11 +430,11 @@
       "overflow": false,
       "totalImages": 1,
       "brokenCount": 0,
-      "domNodes": 646,
+      "domNodes": 655,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-390x844",
@@ -430,11 +443,11 @@
       "overflow": false,
       "totalImages": 2,
       "brokenCount": 0,
-      "domNodes": 507,
+      "domNodes": 579,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-320x640",
@@ -443,11 +456,11 @@
       "overflow": false,
       "totalImages": 2,
       "brokenCount": 0,
-      "domNodes": 507,
+      "domNodes": 579,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-390x844",
@@ -456,11 +469,11 @@
       "overflow": false,
       "totalImages": 2,
       "brokenCount": 0,
-      "domNodes": 391,
+      "domNodes": 378,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-430x932",
@@ -469,11 +482,11 @@
       "overflow": false,
       "totalImages": 5,
       "brokenCount": 0,
-      "domNodes": 731,
+      "domNodes": 722,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-390x844",
@@ -482,11 +495,11 @@
       "overflow": false,
       "totalImages": 5,
       "brokenCount": 0,
-      "domNodes": 731,
+      "domNodes": 722,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     },
     {
       "label": "vp-320x640",
@@ -495,11 +508,11 @@
       "overflow": false,
       "totalImages": 5,
       "brokenCount": 0,
-      "domNodes": 731,
+      "domNodes": 722,
       "hasMain": true,
       "hasNav": true,
-      "fcpMs": 476,
-      "domContentLoadedMs": 387
+      "fcpMs": 552,
+      "domContentLoadedMs": 439
     }
   ],
   "assertions": [
@@ -519,14 +532,14 @@
     "Public /membership-collection shows zero SPECIMEN/GLSL jargon and zero private member identity leaks",
     "Public /membership-collection APEX qualification matches single-source-of-truth (requires ELITE, never PRO/ELITE)",
     "Public /membership-collection displays fixed Freeze, Renewal, Upgrade & Cancellation policy cards",
-    "3D Metal Card rendered real physical thickness=0.196, embossedMeshes=19, triangles=4844",
+    "3D Metal Card rendered real physical thickness=0.196, embossedMeshes=19, triangles=5132",
     "CardStudio360 hydrated custom luxury softbox PMREM environment (env=luxury-softbox)",
-    "Card Studio 360 WebGL canvas sized cleanly (777.25x498)",
+    "Card Studio 360 WebGL canvas sized cleanly (777.25x480)",
     "CardStudio360 continuous 360° turntable toggles cleanly ON/OFF",
     "Public Facility 3D zero overflow & portal controls",
     "Spatial 3D canvas sized properly (892x558)",
-    "Blender 5.3 GLB architectural + equipment assets hydrated & batched via GLTFLoader (gltfHydrated=true, drawCalls=154, triangles=112356)",
-    "Canonical 2D blueprint renders interactive zones + all 28 equipment (33 nodes)",
+    "Blender 5.3 GLB architectural + equipment assets hydrated & batched via GLTFLoader (gltfHydrated=true, drawCalls=155, triangles=122100)",
+    "Canonical 2D blueprint renders interactive zones + all 28 equipment (37 nodes)",
     "Public trial submission confirmed in UI",
     "Unauthenticated guest blocked from /management",
     "Member Portal home displays authoritative MembershipStandingPanel & 360° Card Studio CTA",
@@ -534,7 +547,7 @@
     "Member clicks Giao dịch (/member/payments) directly without occlusion",
     "Member /member/explore localized overline & rendered 15 day-strip filter chips",
     "Member /member/check-in renders high-density 21x21 deterministic QR matrix (216 modules)",
-    "Mobile 390px Member header zero collision (noCollision=true, overflow=false), 10-link horizontal scrollable rail verified (count=10, scrolled=true)",
+    "Mobile 390px Member clean 2-layer nav verified (noRedundantRail=true, drawerLinks=12, bottomTabs=5, overflow=false)",
     "Authenticated Member /member/collection personalizes 3D Card with own member identity and zero technical leaks",
     "Member /member/collection submits stateful TierServiceRequest persisted in IndexedDB",
     "Member Checkout integrates Tier Privilege & Promotional Offer selector",
@@ -554,7 +567,7 @@
     "Manager finance route /management/refunds mounted & accessible",
     "Manager /management/settings contains zero DEMO scenario runner clutter",
     "Manager /management/settings renders operational hours (06:00 & 22:00) & portal controls",
-    "Management 3D spatial viewer renders persistent GLSL overlay ON over Blender GLB (mode=BOOKING_UTILIZATION, drawCalls=75, triangles=25358)",
+    "Management 3D spatial viewer renders persistent GLSL overlay ON over Blender GLB (mode=BOOKING_UTILIZATION, drawCalls=155, triangles=122100)",
     "Overlay toggle cleanly switches persistent GLSL overlay OFF (STANDARD mode)",
     "Schedule 1440px zero overflow & portal SelectField",
     "Manager Schedule FilterBar aligns dropdowns cleanly in a single row at 1440px",
@@ -590,7 +603,7 @@
     "Admin console exclusively owns DemoClock & DEMO-01..24 & Snapshots",
     "Admin console renders System Integrity Monitor",
     "Admin RBAC matrix localized to Vietnamese",
-    "Expanded 3D facility displays 1,180 M² flagship label",
+    "Expanded 3D facility displays 1.180 m² flagship label",
     "3D lighting mode toggles smoothly to evening",
     "Member Home displays InBody & Training Activity card",
     "Member Explore displays rich classes & quick booking filter",
@@ -599,6 +612,10 @@
     "/reception/leads zero horizontal overflow after action bar wrap fix",
     "Accountant /finance/pnl renders B02-DN P&L and 02-TT operating expenses",
     "Admin /admin/governance renders security policies & legal entity settings",
+    "Phase 11 Public Home contains zero \"(Demo)\" or academic disclaimer copy",
+    "Phase 11 CardStudio360 preset toolbar is undocked below canvas (0px overlap)",
+    "Phase 11 /management/members 1280px zero horizontal overflow",
+    "Phase 11 /finance/pnl displays VAS TT200 dual P&L, TK 3387 reconciliation & 2-step Maker-Checker",
     "Viewport 2560x1440 on /management zero horizontal overflow (scrollWidth=2560)",
     "Viewport 1920x1080 on /management zero horizontal overflow (scrollWidth=1920)",
     "Viewport 1536x864 on /management zero horizontal overflow (scrollWidth=1521)",

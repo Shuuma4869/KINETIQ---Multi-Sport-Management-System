@@ -124,12 +124,20 @@ export function authenticateAccount(
   const acc = state.accounts.find((a) => a.email.toLowerCase() === normalized);
   if (!acc || acc.passwordDemo !== password) {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
-      overrideVi: 'Email hoặc mật khẩu demo không chính xác.',
-      overrideEn: 'Invalid demo email or password.',
+      overrideVi: 'Email hoặc mật khẩu không chính xác.',
+      overrideEn: 'Invalid email or password.',
     });
   }
   if (acc.status !== 'ACTIVE') {
     throw new KinetiqBusinessError('PERMISSION_DENIED');
+  }
+  if (state.governanceConfig?.maintenanceModeEnabled && acc.role !== 'SYSTEM_ADMIN') {
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi:
+        state.governanceConfig.maintenanceBannerVi ||
+        'Hệ thống đang trong chế độ bảo trì định kỳ. Chỉ Quản trị viên hệ thống được phép đăng nhập.',
+      overrideEn: 'System is in scheduled maintenance mode. Only System Administrators may sign in.',
+    });
   }
   return acc;
 }
@@ -175,6 +183,43 @@ export function authenticateAccountWithLoggingCmd(
     throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
       overrideVi: 'Tài khoản hiện đang bị khóa hoặc ngưng hoạt động. Vui lòng liên hệ Quản trị Hệ thống.',
       overrideEn: 'Account is suspended or inactive. Contact System Admin.',
+    });
+  }
+
+  if (draft.governanceConfig?.maintenanceModeEnabled && acc.role !== 'SYSTEM_ADMIN') {
+    draft.securityEvents.unshift({
+      id: uid('sec'),
+      actorId: acc.id,
+      actorEmail: acc.email,
+      actorRole: acc.role,
+      eventType: 'LOGIN_FAILED',
+      summaryVi: 'Từ chối đăng nhập: hệ thống đang bật Chế độ Bảo trì (Maintenance Mode).',
+      createdAt: nowIso,
+    });
+    ctx.commit(draft);
+    throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {
+      overrideVi:
+        draft.governanceConfig.maintenanceBannerVi ||
+        'Hệ thống đang trong chế độ bảo trì định kỳ. Chỉ Quản trị viên hệ thống được phép đăng nhập.',
+      overrideEn: 'System is in scheduled maintenance mode. Only System Administrators may sign in.',
+    });
+  }
+
+  if (acc.lockedUntil && parseMs(acc.lockedUntil) > parseMs(nowIso)) {
+    const minsLeft = Math.max(1, Math.ceil((parseMs(acc.lockedUntil) - parseMs(nowIso)) / 60_000));
+    draft.securityEvents.unshift({
+      id: uid('sec'),
+      actorId: acc.id,
+      actorEmail: acc.email,
+      actorRole: acc.role,
+      eventType: 'LOGIN_FAILED',
+      summaryVi: `Từ chối đăng nhập do tài khoản đang tạm khóa bảo mật (còn ${minsLeft} phút).`,
+      createdAt: nowIso,
+    });
+    ctx.commit(draft);
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: `Tài khoản đang tạm khóa bảo mật sau nhiều lần nhập sai (mở lại sau khoảng ${minsLeft} phút hoặc liên hệ Quản trị Hệ thống).`,
+      overrideEn: `Account is temporarily locked due to failed sign-in attempts (try again in ${minsLeft} min or contact System Admin).`,
     });
   }
 
@@ -307,6 +352,12 @@ export function submitTrialLeadCmd(
     });
   }
   const draft = cloneState(ctx.getState());
+  if (draft.governanceConfig?.featureFlags?.trialLeadPortal === false) {
+    throw new KinetiqBusinessError('PERMISSION_DENIED', undefined, {
+      overrideVi: 'Cổng đăng ký tập thử hiện đang tạm đóng bởi Quản trị Hệ thống.',
+      overrideEn: 'Public trial registration is currently paused by System Administration.',
+    });
+  }
   const disc = draft.disciplines.find((d) => d.id === input.interestedDisciplineId);
   if (!disc || !disc.isActive) {
     throw new KinetiqBusinessError('VALIDATION_ERROR', undefined, {

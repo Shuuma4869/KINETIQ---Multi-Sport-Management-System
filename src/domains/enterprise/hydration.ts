@@ -388,8 +388,8 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
         shiftDate: twoDaysAgoKey,
         shiftSlot: 'EVENING',
         handedByActorId: 'acc_reception',
-        handedByName: 'Trần Bảo Trâm',
-        receivedByName: 'Nguyễn Minh Quân (Quản lý)',
+        handedByName: 'Trần Thảo Vy',
+        receivedByName: 'Nguyễn Minh Khoa (Quản lý)',
         openingCashVnd: 2_000_000,
         systemCashCollectedVnd: c2,
         actualCashCountedVnd: 2_000_000 + c2,
@@ -406,8 +406,8 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
         shiftDate: yesterdayKey,
         shiftSlot: 'MORNING',
         handedByActorId: 'acc_reception',
-        handedByName: 'Trần Bảo Trâm',
-        receivedByName: 'Phạm Quỳnh Anh',
+        handedByName: 'Trần Thảo Vy',
+        receivedByName: 'Lê Ngọc Hân (Lễ tân ca chiều)',
         openingCashVnd: 2_000_000,
         systemCashCollectedVnd: c1,
         actualCashCountedVnd: 2_000_000 + c1,
@@ -424,7 +424,7 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
         shiftDate: todayKey,
         shiftSlot: 'MORNING',
         handedByActorId: 'acc_reception',
-        handedByName: 'Trần Bảo Trâm',
+        handedByName: 'Trần Thảo Vy',
         receivedByName: 'Lễ tân ca chiều',
         openingCashVnd: 2_000_000,
         systemCashCollectedVnd: cashOn(todayKey),
@@ -440,20 +440,25 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
     ];
   }
 
-  // 3. Member Dossiers (Contracts, PAR-Q, CCCD, Physical Card)
+  // 3. Member Dossiers (Contracts, PAR-Q, CCCD, Physical Card) across ALL 600 members
   let memberDossiers: MemberDossierRecord[] = state.memberDossiers ?? [];
-  if (memberDossiers.length === 0) {
-    memberDossiers = state.members.slice(0, 30).map((m, idx) => {
-      const signed = idx < 24;
-      const parq = idx < 22;
+  if (memberDossiers.length < state.members.length) {
+    const existingByMember = new Map(memberDossiers.map((d) => [d.memberId, d]));
+    memberDossiers = state.members.map((m, idx) => {
+      const existing = existingByMember.get(m.id);
+      if (existing) return existing;
+      const mod = idx % 20;
+      const signed = mod < 18; // ~90% signed contracts
+      const parq = mod < 17;   // ~85% completed PAR-Q
+      const idVerified = mod < 19;
       return {
         id: `dos_${m.id}`,
         memberId: m.id,
         contractCode: `HD-KNTQ-2026-${String(idx + 1).padStart(4, '0')}`,
         contractSigned: signed,
         contractSignedAt: signed ? m.joinedAt : undefined,
-        idCardVerified: idx < 26,
-        idCardLast4: idx < 26 ? String(1000 + ((idx * 791 + 423) % 8999)) : undefined,
+        idCardVerified: idVerified,
+        idCardLast4: idVerified ? String(1000 + ((idx * 791 + 423) % 8999)) : undefined,
         parqCompleted: parq,
         parqSignedAt: parq ? m.joinedAt : undefined,
         medicalNotes:
@@ -463,8 +468,10 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
               ? 'Lưu ý nhẹ vùng thắt lưng khi tập tạ nặng.'
               : idx === 7
                 ? 'Hồi phục sau chấn thương dây chằng gối trái (2025).'
-                : undefined,
-        physicalCardIssued: idx < 18,
+                : idx % 37 === 11
+                  ? 'Huyết áp thấp nhẹ buổi sáng — khởi động kỹ 10 phút đầu buổi.'
+                  : undefined,
+        physicalCardIssued: mod < 14,
         updatedByActorId: 'acc_reception',
         updatedAt: m.joinedAt,
       };
@@ -488,12 +495,12 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
     }));
   }
 
-  // 5. Corporate VAT E-Invoices linked to real paid invoices
+  // 5. Corporate VAT E-Invoices linked to real paid invoices (18 enterprise records)
   let vatInvoices: VatInvoiceRecord[] = state.vatInvoices ?? [];
   if (vatInvoices.length === 0) {
     const paidSample = state.invoices
       .filter((inv) => inv.status === 'PAID' || inv.status === 'PARTIALLY_REFUNDED')
-      .slice(0, 6);
+      .slice(0, 18);
     const sampleCompanies = [
       { name: 'Công ty Cổ phần Công nghệ Ánh Dương', mst: '0314567891', addr: '123 Nguyễn Huệ, Quận 1, TP. HCM', email: 'ketoan@anhduongtech.vn' },
       { name: 'Công ty TNHH Tư vấn Kiến trúc Lam Sơn', mst: '0316723409', addr: '45 Pasteur, Quận 1, TP. HCM', email: 'finance@lamsonarch.vn' },
@@ -502,16 +509,17 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
       { name: 'Công ty TNHH Thương mại Việt Nam Xanh', mst: '0319001122', addr: '72 Lê Thánh Tôn, Quận 1, TP. HCM', email: 'tax@vietnamxanh.vn' },
       { name: 'Công ty Cổ phần Đầu tư Tài chính Phương Nam', mst: '0315556677', addr: '99 Nguyễn Thị Minh Khai, Quận 1, TP. HCM', email: 'kt@phuongnamcapital.vn' },
     ];
+    const serialPrefix = state.governanceConfig?.vatInvoiceSerialPrefix || '1C26TKN';
     vatInvoices = paidSample.map((inv, idx) => {
       const comp = sampleCompanies[idx % sampleCompanies.length];
-      const rate: 8 | 10 = idx % 2 === 0 ? 8 : 10;
-      const total = inv.collectedAmountVnd > 0 ? inv.collectedAmountVnd : inv.amountVnd;
+      const rate: 8 | 10 = idx % 3 === 0 ? 10 : 8;
+      const total = Math.max(0, (inv.collectedAmountVnd > 0 ? inv.collectedAmountVnd : inv.amountVnd) - inv.refundedAmountVnd);
       const preTax = Math.round(total / (1 + rate / 100));
       const vatAmt = total - preTax;
       return {
         id: `vat_seed_${idx + 1}`,
         invoiceId: inv.id,
-        serial: '1C26TKN',
+        serial: serialPrefix,
         vatInvoiceNumber: String(101 + idx).padStart(7, '0'),
         buyerCompanyName: comp.name,
         taxCode: comp.mst,
@@ -546,6 +554,10 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
           return k >= fromKey && k <= toKey;
         })
         .reduce((s, r) => s + r.amountVnd, 0);
+      const paidExp = (state.operatingExpenses ?? [])
+        .filter((e) => e.status === 'PAID' && e.expenseDate >= fromKey && e.expenseDate <= toKey)
+        .reduce((s, e) => s + e.amountVnd, 0);
+      const netCol = Math.max(0, cash + bank + online - refunded);
       return {
         id,
         periodLabel: label,
@@ -555,7 +567,9 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
         bankTransferCollectedVnd: bank,
         onlineCollectedVnd: online,
         refundedTotalVnd: refunded,
-        netCollectedVnd: Math.max(0, cash + bank + online - refunded),
+        netCollectedVnd: netCol,
+        totalExpensesVnd: paidExp,
+        netCashMovementVnd: netCol - paidExp,
         transactionCount: scopedPays.length,
         note,
         closedByActorId: 'acc_finance',
@@ -663,8 +677,16 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
     });
   }
 
-  // 9. Enterprise System Governance Config
-  const governanceConfig: SystemGovernanceConfig = state.governanceConfig ?? {
+  // 9. Enterprise System Governance Config (deep-merged so legacy partial snapshots inherit all feature flags)
+  const defaultFeatureFlags = {
+    selfRegistration: true,
+    memberCardSelfService: true,
+    cardStudio3D: true,
+    guestPasses: true,
+    memberSelfFreeze: true,
+    trialLeadPortal: true,
+  };
+  const defaultGovernanceConfig: SystemGovernanceConfig = {
     legalEntityName: 'CÔNG TY TNHH THỂ THAO & SỨC KHỎE KINETIQ VIỆT NAM',
     taxCode: '0318945612',
     legalAddressVi: '88 Nguyễn Đình Chiểu, Phường Đa Kao, Quận 1, TP. Hồ Chí Minh',
@@ -680,17 +702,20 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
     sessionTimeoutMinutes: 120,
     maintenanceModeEnabled: false,
     maintenanceBannerVi: 'Hệ thống đang hoạt động bình thường trên tất cả phân khu.',
-    featureFlags: {
-      selfRegistration: true,
-      memberCardSelfService: true,
-      cardStudio3D: true,
-      guestPasses: true,
-      memberSelfFreeze: true,
-      trialLeadPortal: true,
-    },
+    featureFlags: defaultFeatureFlags,
     updatedAt: nowIso,
     updatedByActorId: 'acc_admin',
   };
+  const governanceConfig: SystemGovernanceConfig = state.governanceConfig
+    ? {
+        ...defaultGovernanceConfig,
+        ...state.governanceConfig,
+        featureFlags: {
+          ...defaultFeatureFlags,
+          ...(state.governanceConfig.featureFlags ?? {}),
+        },
+      }
+    : defaultGovernanceConfig;
 
   // 10. Initial Security Events & Broadcast History
   const securityEvents: SecurityAccessEvent[] = state.securityEvents ?? [
@@ -738,8 +763,33 @@ export function ensureEnterpriseWorkflowsHydrated(state: KinetiqDatabaseState): 
     },
   ];
 
+  // Mirror seeded broadcast announcement into staff notifications idempotently
+  const notifications = [...state.notifications];
+  const seedBroadcast = broadcastHistory.find((b) => b.id === 'brd_seed_01');
+  if (seedBroadcast) {
+    const staffAccIds = state.accounts.filter((a) => a.role !== 'MEMBER').map((a) => a.id);
+    for (const accId of staffAccIds) {
+      const nid = `ntf_brd_seed_01_${accId}`;
+      if (!notifications.some((n) => n.id === nid)) {
+        notifications.push({
+          id: nid,
+          recipientActorId: accId,
+          category: 'SYSTEM',
+          titleVi: seedBroadcast.titleVi,
+          titleEn: seedBroadcast.titleEn,
+          bodyVi: seedBroadcast.bodyVi,
+          bodyEn: seedBroadcast.bodyEn,
+          isRead: false,
+          linkTo: '/management/facility',
+          createdAt: seedBroadcast.sentAt,
+        });
+      }
+    }
+  }
+
   return {
     ...state,
+    notifications,
     leads,
     trialAppointments,
     shiftHandovers,

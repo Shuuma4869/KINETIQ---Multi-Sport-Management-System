@@ -157,7 +157,7 @@ export const ScheduleCalendarPage: React.FC = () => {
       pushToast({
         kind: 'success',
         title: locale === 'vi' ? 'Đã tạo buổi tập mới' : 'Session created',
-        detail: `${ses.id}`,
+        detail: locale === 'vi' ? ses.titleVi : ses.titleEn,
       });
     } catch (err) {
       setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
@@ -180,6 +180,7 @@ export const ScheduleCalendarPage: React.FC = () => {
         startTimeLocal: timeStr,
         effectiveFromDate: dateStr,
         weeksCount: Number(weeksCount),
+        skipConflicts: true,
       });
       setSeriesOpen(false);
       pushToast({
@@ -188,6 +189,12 @@ export const ScheduleCalendarPage: React.FC = () => {
           locale === 'vi'
             ? `Đã tạo chuỗi định kỳ (${res.createdSessions.length} buổi)`
             : `Recurring series created (${res.createdSessions.length} sessions)`,
+        detail:
+          res.skippedDates && res.skippedDates.length > 0
+            ? locale === 'vi'
+              ? `Đã bỏ qua ${res.skippedDates.length} ngày trùng lịch: ${res.skippedDates.slice(0, 3).join(', ')}`
+              : `Skipped ${res.skippedDates.length} conflicting date(s): ${res.skippedDates.slice(0, 3).join(', ')}`
+            : undefined,
       });
     } catch (err) {
       setErrMsg(err instanceof KinetiqBusinessError ? err.getLocalized(locale) : String(err));
@@ -338,9 +345,9 @@ export const ScheduleCalendarPage: React.FC = () => {
           className="w-full sm:w-36 xl:w-44"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Mọi trạng thái' : 'All statuses' },
-            { value: 'PUBLISHED', label: 'PUBLISHED' },
-            { value: 'COMPLETED', label: 'COMPLETED' },
-            { value: 'CANCELLED', label: 'CANCELLED' },
+            { value: 'PUBLISHED', label: translateStatus('PUBLISHED', locale) },
+            { value: 'COMPLETED', label: translateStatus('COMPLETED', locale) },
+            { value: 'CANCELLED', label: translateStatus('CANCELLED', locale) },
           ]}
         />
       </FilterBar>

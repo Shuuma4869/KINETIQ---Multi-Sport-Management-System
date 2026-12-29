@@ -48,6 +48,144 @@ export type FixtureKind =
   | 'ARCHED_PROP_NICHE'
   | 'STEEL_COLUMN';
 
+export interface ArchitecturalAmenityInfo {
+  id: string;
+  presetKey: CanonicalCameraPresetKey;
+  code: string;
+  areaSqm: number;
+  titleVi: string;
+  titleEn: string;
+  subtitleVi: string;
+  subtitleEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  highlightsVi: string[];
+  highlightsEn: string[];
+}
+
+export const ARCHITECTURAL_AMENITIES: ArchitecturalAmenityInfo[] = [
+  {
+    id: 'room_reception',
+    presetKey: 'RECEPTION',
+    code: 'AM-01',
+    areaSqm: 62,
+    titleVi: 'Sảnh Lễ tân & Cổng Check-in QR',
+    titleEn: 'Flagship Reception & QR Speed Gates',
+    subtitleVi: 'Đón tiếp hội viên, đối soát thẻ 3D & tư vấn tập thử',
+    subtitleEn: 'Member welcome, 3D metal card verification & trial concierge',
+    descriptionVi:
+      'Quầy đá travertine ốp nan gỗ sồi kết hợp đôi đèn thả đồng thau và hệ thống 3 cổng check-in QR tốc độ cao không trừ nhầm lượt lớp nhóm.',
+    descriptionEn:
+      'Fluted-oak and travertine monolith desk beneath brushed brass pendants, flanked by 3 high-speed QR turnstiles calibrated for non-deducting facility entry.',
+    highlightsVi: [
+      'Check-in QR / mã KNTQ dưới 2 giây',
+      'Khu tiếp khách tư vấn hợp đồng & PAR-Q',
+      'Cấp phát chìa khóa 40 tủ đồ & khăn tập',
+    ],
+    highlightsEn: [
+      'Sub-2s QR & KNTQ card entry verification',
+      'Private onboarding lounge for contracts & PAR-Q',
+      '40 smart locker keys & fresh towel dispatch',
+    ],
+  },
+  {
+    id: 'room_reception_bar',
+    presetKey: 'LOUNGE_BAR',
+    code: 'AM-02',
+    areaSqm: 68,
+    titleVi: 'Lounge & Protein Bar',
+    titleEn: 'Social Lounge & Protein Bar',
+    subtitleVi: 'Phục hồi dinh dưỡng, cà phê đặc sản & khu thư giãn trước/sau tập',
+    subtitleEn: 'Post-workout shakes, specialty espresso & pre-session lounge',
+    descriptionVi:
+      'Quầy terrazzo mặt gỗ sồi dài 4,6 m phục vụ shake đạm whey, điện giải và espresso cùng cụm sofa bouclé ấm cúng kết nối trực tiếp hành lang trung tâm.',
+    descriptionEn:
+      'A 4.6 m terrazzo & European oak refreshment bar serving protein shakes, electrolytes, and specialty coffee beside sculptural bouclé lounge seating.',
+    highlightsVi: [
+      'Quầy pha chế Protein Shake & Cold-Pressed Juice',
+      'Khu sofa thư giãn chờ lớp & làm việc nhanh',
+      'Đặc quyền thức uống chào đón hạng ELITE & APEX',
+    ],
+    highlightsEn: [
+      'Fresh Protein Shakes & Cold-Pressed Juices',
+      'Bouclé lounge seating & pre-class waiting zone',
+      'Complimentary recovery drinks for ELITE & APEX',
+    ],
+  },
+  {
+    id: 'room_locker_women',
+    presetKey: 'WELLNESS_SPA',
+    code: 'AM-03',
+    areaSqm: 72,
+    titleVi: 'Phòng Thay đồ & Tắm Nữ',
+    titleEn: "Women's Locker & Vanity Suite",
+    subtitleVi: 'Tủ đồ gỗ sồi khóa từ, gương trang điểm LED ấm & phòng tắm kính mưa',
+    subtitleEn: 'Oak smart lockers, backlit vanity counters & rain-shower suites',
+    descriptionVi:
+      'Không gian riêng tư ốp đá travertine sáng với hệ tủ đồ nan sồi–óc chó, bàn gương LED hổ phách dịu mắt và cụm buồng tắm vòi sen đồng thau.',
+    descriptionEn:
+      'Serene travertine-floored sanctuary with dual-tone oak/walnut lockers, amber-halo vanity mirrors, and frosted-glass brass rain showers.',
+    highlightsVi: [
+      '20 tủ đồ cá nhân đồng bộ quản lý Lễ tân',
+      'Bàn trang điểm máy sấy Dyson & gương LED ấm',
+      'Buồng tắm đứng vòi sen mưa áp lực chuẩn spa',
+    ],
+    highlightsEn: [
+      '20 front-desk-tracked personal lockers',
+      'Backlit stone vanity counter with styling amenities',
+      'Private frosted-glass brass rain-shower suites',
+    ],
+  },
+  {
+    id: 'room_locker_men',
+    presetKey: 'WELLNESS_SPA',
+    code: 'AM-04',
+    areaSqm: 72,
+    titleVi: 'Phòng Thay đồ & Tắm Nam',
+    titleEn: "Men's Locker & Grooming Suite",
+    subtitleVi: 'Tủ đồ thông gió chủ động, khu rửa mặt đá & buồng tắm đứng riêng biệt',
+    subtitleEn: 'Ventilated oak lockers, stone grooming counter & private showers',
+    descriptionVi:
+      'Thiết kế tối giản chuẩn kiến trúc Bắc Âu với tủ đồ rộng chứa túi tập gym, hệ thống thông gió khử mùi và lối thông trực tiếp sang khu Sauna & Cold Plunge.',
+    descriptionEn:
+      'Minimalist Nordic-industrial suite featuring full-height gym-bag lockers, stone grooming basins, and direct passage to the Cedar Sauna & Cold Plunge.',
+    highlightsVi: [
+      '20 tủ đồ kích thước lớn kèm móc treo vest',
+      'Khăn tắm & khăn tập sạch bổ sung liên tục',
+      'Lối thông trực tiếp sang khu phục hồi Sauna',
+    ],
+    highlightsEn: [
+      '20 full-height ventilated personal lockers',
+      'Continuous chilled & bath towel replenishment',
+      'Direct corridor access to Sauna & Recovery',
+    ],
+  },
+  {
+    id: 'room_sauna_recovery',
+    presetKey: 'WELLNESS_SPA',
+    code: 'AM-05',
+    areaSqm: 56,
+    titleVi: 'Sauna Gỗ Tuyết Tùng & Hồ Lạnh Cold Plunge',
+    titleEn: 'Nordic Cedar Sauna & Cold Plunge Recovery',
+    subtitleVi: 'Liệu pháp nhiệt tương phản (85°C Sauna · 8°C Cold Plunge) & ghế nghỉ phục hồi',
+    subtitleEn: 'Contrast therapy (85°C Cedar Sauna · 8°C Cold Plunge) & recovery loungers',
+    descriptionVi:
+      'Phòng xông khô gỗ tuyết tùng Phần Lan ánh sáng hổ phách ấm kết hợp hồ ngâm lạnh 8°C giúp giảm viêm cơ sâu và tái tạo năng lượng sau tập nặng.',
+    descriptionEn:
+      'Finnish cedar dry sauna with amber stone lighting paired with an 8°C terrazzo cold plunge tub and ergonomic recovery loungers for contrast therapy.',
+    highlightsVi: [
+      'Phòng xông khô gỗ tuyết tùng 80–85°C hai tầng ghế',
+      'Hồ ngâm lạnh Cold Plunge lọc tuần hoàn 8–10°C',
+      'Cụm ghế nghỉ phục hồi sau buổi Strength / Reformer',
+    ],
+    highlightsEn: [
+      'Two-tier 80–85°C Finnish cedar dry sauna',
+      'Continuous-filtration 8–10°C cold plunge tub',
+      'Dedicated recovery loungers post-training',
+    ],
+  },
+];
+
 export interface SpatialArchitecturalRoom {
   id: string;
   labelVi: string;

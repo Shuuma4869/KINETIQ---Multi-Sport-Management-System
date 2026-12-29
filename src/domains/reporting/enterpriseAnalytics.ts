@@ -29,7 +29,13 @@ export function computeDeferredRevenueSchedule(state: KinetiqDatabaseState): {
   const invByOrder = new Map(state.invoices.map((i) => [i.orderId, i]));
 
   const rows: DeferredRevenueRow[] = state.memberships
-    .filter((ms) => ms.status === 'ACTIVE' || ms.status === 'FROZEN' || ms.status === 'EXPIRED')
+    .filter(
+      (ms) =>
+        ms.status === 'ACTIVE' ||
+        ms.status === 'FROZEN' ||
+        ms.status === 'EXPIRED' ||
+        ms.status === 'SCHEDULED',
+    )
     .map((ms) => {
       const m = memberMap.get(ms.memberId);
       const inv = invByOrder.get(ms.orderId);
@@ -39,10 +45,15 @@ export function computeDeferredRevenueSchedule(state: KinetiqDatabaseState): {
       const startMs = parseMs(ms.startsAt);
       const endMs = parseMs(ms.endsAt);
       const durationMs = Math.max(86_400_000, endMs - startMs);
+      // SCHEDULED paid contracts remain 100% deferred (TK 3387); FROZEN contracts pause accrual at frozenAt
+      const effectiveEvalMs =
+        ms.status === 'FROZEN' && ms.frozenAt ? Math.min(nowMs, parseMs(ms.frozenAt)) : nowMs;
       const elapsedRatio =
-        ms.status === 'EXPIRED'
-          ? 1
-          : Math.min(1, Math.max(0, (nowMs - startMs) / durationMs));
+        ms.status === 'SCHEDULED'
+          ? 0
+          : ms.status === 'EXPIRED'
+            ? 1
+            : Math.min(1, Math.max(0, (effectiveEvalMs - startMs) / durationMs));
       const recognized = Math.round(collected * elapsedRatio);
       const deferred = Math.max(0, collected - recognized);
 
@@ -89,29 +100,21 @@ export function computeCashAndBankBooks(
 ): {
   cashRows: AccountingBookRow[];
   bankRows: AccountingBookRow[];
-  cashTotals: { inVnd: number; outVnd: number; closingVnd: number };
-  bankTotals: { inVnd: number; outVnd: number; closingVnd: number };
+  cashTotals: { openingVnd: number; inVnd: number; outVnd: number; closingVnd: number };
+  bankTotals: { openingVnd: number; inVnd: number; outVnd: number; closingVnd: number };
 } {
   const memberMap = new Map(state.members.map((m) => [m.id, m]));
   const invMap = new Map(state.invoices.map((i) => [i.id, i]));
   const payMap = new Map(state.payments.map((p) => [p.id, p]));
 
-  const inRange = (iso: string) => {
-    const key = getVnDateKey(iso);
-    if (filter?.dateFrom && key < filter.dateFrom) return false;
-    if (filter?.dateTo && key > filter.dateTo) return false;
-    return true;
-  };
-
   type RawEntry = Omit<AccountingBookRow, 'balanceVnd'> & { book: 'CASH' | 'BANK' };
-  const raw: RawEntry[] = [];
+  const allEntries: RawEntry[] = [];
 
   for (const p of state.payments) {
     if (p.status === 'FAILED') continue;
-    if (!inRange(p.createdAt)) continue;
     const inv = invMap.get(p.invoiceId);
     const m = memberMap.get(p.memberId);
-    raw.push({
+    allEntries.push({
       id: `in_${p.id}`,
       book: p.method === 'CASH' ? 'CASH' : 'BANK',
       date: getVnDateKey(p.createdAt),
@@ -125,30 +128,29 @@ export function computeCashAndBankBooks(
     });
   }
 
-  for (const r of state.refunds) {
-    if (!inRange(r.createdAt)) continue;
+  state.refunds.forEach((r, idx) => {
     const origPay = payMap.get(r.paymentId);
     const inv = invMap.get(r.invoiceId);
     const m = memberMap.get(r.memberId);
-    raw.push({
+    const refundVoucherNo = `PC-HT-2026-${String(idx + 1).padStart(4, '0')}`;
+    allEntries.push({
       id: `out_${r.id}`,
       book: origPay?.method === 'CASH' ? 'CASH' : 'BANK',
       date: getVnDateKey(r.createdAt),
       timestamp: r.createdAt,
-      refNo: r.id,
+      refNo: refundVoucherNo,
       description: `Chi hoàn tiền (${inv?.invoiceNumber ?? r.invoiceId}): ${r.reason}`,
       method: origPay?.method ?? 'BANK_TRANSFER',
       memberName: m?.fullName ?? r.memberId,
       inVnd: 0,
       outVnd: r.amountVnd,
     });
-  }
+  });
 
   for (const exp of state.operatingExpenses ?? []) {
     if (exp.status !== 'PAID') continue;
     const expIso = exp.paidAt ?? exp.createdAt;
-    if (!inRange(expIso)) continue;
-    raw.push({
+    allEntries.push({
       id: `exp_${exp.id}`,
       book: exp.paymentMethod === 'CASH' ? 'CASH' : 'BANK',
       date: exp.expenseDate,
@@ -162,13 +164,26 @@ export function computeCashAndBankBooks(
     });
   }
 
-  raw.sort((a, b) => parseMs(a.timestamp) - parseMs(b.timestamp));
+  allEntries.sort((a, b) => parseMs(a.timestamp) - parseMs(b.timestamp));
 
-  const buildBook = (entries: RawEntry[], opening: number) => {
-    let bal = opening;
+  // Roll forward all pre-dateFrom entries into opening balance so date-filtered books stay mathematically exact
+  const buildBook = (bookType: 'CASH' | 'BANK', baseOpening: number) => {
+    const scopedAll = allEntries.filter((e) => e.book === bookType);
+    let carriedOpening = baseOpening;
+    const inWindow: RawEntry[] = [];
+    for (const e of scopedAll) {
+      if (filter?.dateFrom && e.date < filter.dateFrom) {
+        carriedOpening += e.inVnd - e.outVnd;
+        continue;
+      }
+      if (filter?.dateTo && e.date > filter.dateTo) continue;
+      inWindow.push(e);
+    }
+
+    let bal = carriedOpening;
     let inSum = 0;
     let outSum = 0;
-    const rows: AccountingBookRow[] = entries.map((e) => {
+    const rows: AccountingBookRow[] = inWindow.map((e) => {
       bal += e.inVnd - e.outVnd;
       inSum += e.inVnd;
       outSum += e.outVnd;
@@ -185,17 +200,11 @@ export function computeCashAndBankBooks(
         balanceVnd: bal,
       };
     });
-    return { rows, totals: { inVnd: inSum, outVnd: outSum, closingVnd: bal } };
+    return { rows, totals: { openingVnd: carriedOpening, inVnd: inSum, outVnd: outSum, closingVnd: bal } };
   };
 
-  const cashBuilt = buildBook(
-    raw.filter((e) => e.book === 'CASH'),
-    filter?.openingCashVnd ?? 0,
-  );
-  const bankBuilt = buildBook(
-    raw.filter((e) => e.book === 'BANK'),
-    filter?.openingBankVnd ?? 0,
-  );
+  const cashBuilt = buildBook('CASH', filter?.openingCashVnd ?? 0);
+  const bankBuilt = buildBook('BANK', filter?.openingBankVnd ?? 0);
 
   return {
     cashRows: cashBuilt.rows,
@@ -224,15 +233,26 @@ export interface TrainerKpiRow {
 export function computeTrainerKpiAndPayroll(
   state: KinetiqDatabaseState,
   onlyTrainerId?: string,
+  periodFilter?: { dateFrom?: string; dateTo?: string; completedOnly?: boolean },
 ): TrainerKpiRow[] {
   const trainers = onlyTrainerId
     ? state.trainers.filter((t) => t.id === onlyTrainerId)
     : state.trainers;
+  const nowKey = getVnDateKey(state.demoClockIso);
+  const currentMonthPrefix = nowKey.slice(0, 7); // YYYY-MM
+  const effectiveFrom = periodFilter?.dateFrom ?? `${currentMonthPrefix}-01`;
+  const effectiveTo = periodFilter?.dateTo ?? `${currentMonthPrefix}-31`;
 
   return trainers.map((tr) => {
-    const sessions = state.sessions.filter(
-      (s) => s.trainerId === tr.id && (s.status === 'PUBLISHED' || s.status === 'COMPLETED'),
-    );
+    const sessions = state.sessions.filter((s) => {
+      if (s.trainerId !== tr.id) return false;
+      if (s.status !== 'PUBLISHED' && s.status !== 'COMPLETED') return false;
+      if (periodFilter?.completedOnly && s.status !== 'COMPLETED') return false;
+      const dKey = getVnDateKey(s.startTime);
+      if (effectiveFrom && dKey < effectiveFrom) return false;
+      if (effectiveTo && dKey > effectiveTo) return false;
+      return true;
+    });
     const groupSessions = sessions.filter((s) => s.deliveryMode === 'GROUP_CLASS');
     const ptSessions = sessions.filter((s) => s.deliveryMode === 'APPOINTMENT');
     const totalMinutes = sessions.reduce(
@@ -422,11 +442,23 @@ export interface IncomeStatementPnL {
   refundsVnd: number;
   netCollectedVnd: number;
   recognizedRevenueTk5113Vnd: number;
+  recognizedPreTaxTk5113Vnd: number;
+  estimatedVatLiabilityTk33311Vnd: number;
   deferredRevenueTk3387Vnd: number;
+  deferredReconciliationGapVnd: number;
   paidExpensesVnd: number;
   pendingExpensesVnd: number;
+  payrollAdvancePaidVnd: number;
   estimatedTrainerPayrollVnd: number;
+  accruedTrainerPayrollRemainingVnd: number;
   expensesByCategory: Array<{ category: OperatingExpenseCategory; labelVi: string; amountVnd: number }>;
+  // Cash Flow Basis (Thặng dư dòng tiền vận hành)
+  cashOperatingSurplusVnd: number;
+  cashOperatingMarginPercent: number;
+  // VAS TT200 Accrual Basis (Kết quả kinh doanh dồn tích theo TK 5113)
+  vasAccrualOperatingProfitVnd: number;
+  vasAccrualMarginPercent: number;
+  // Legacy aliases retained for backward compatibility
   operatingProfitEbitdaVnd: number;
   operatingMarginPercent: number;
   cashBookClosingVnd: number;
@@ -447,6 +479,9 @@ export function computeIncomeStatementPnL(state: KinetiqDatabaseState): IncomeSt
   const pendingExpensesVnd = expenses
     .filter((e) => e.status === 'PENDING_APPROVAL' || e.status === 'APPROVED')
     .reduce((s, e) => s + e.amountVnd, 0);
+  const payrollAdvancePaidVnd = paidExpenses
+    .filter((e) => e.category === 'PAYROLL_COMMISSION')
+    .reduce((s, e) => s + e.amountVnd, 0);
 
   const catTotals = new Map<OperatingExpenseCategory, number>();
   paidExpenses.forEach((e) => {
@@ -461,14 +496,35 @@ export function computeIncomeStatementPnL(state: KinetiqDatabaseState): IncomeSt
     .filter((row) => row.amountVnd > 0)
     .sort((a, b) => b.amountVnd - a.amountVnd);
 
-  const operatingProfitEbitdaVnd = netCollectedVnd - paidExpensesVnd;
-  const operatingMarginPercent =
-    netCollectedVnd > 0 ? Number(((operatingProfitEbitdaVnd / netCollectedVnd) * 100).toFixed(1)) : 0;
+  // Pillar A: Cash Operating Surplus (Thực thu − Thực chi vận hành)
+  const cashOperatingSurplusVnd = netCollectedVnd - paidExpensesVnd;
+  const cashOperatingMarginPercent =
+    netCollectedVnd > 0 ? Number(((cashOperatingSurplusVnd / netCollectedVnd) * 100).toFixed(1)) : 0;
 
-  const estimatedTrainerPayrollVnd = computeTrainerKpiAndPayroll(state).reduce(
-    (s, r) => s + r.estimatedTotalVnd,
-    0,
+  // Pillar B: VAS TT200 Accrual Operating Result (TK 5113 trước thuế − Chi phí vận hành − Quỹ lương HLV phát sinh thêm chưa tạm ứng)
+  const recognizedPreTaxTk5113Vnd = Math.round(deferred.totalRecognizedVnd / 1.08);
+  const estimatedVatLiabilityTk33311Vnd = Math.max(0, deferred.totalRecognizedVnd - recognizedPreTaxTk5113Vnd);
+  const deferredReconciliationGapVnd = Math.abs(
+    netCollectedVnd - (deferred.totalRecognizedVnd + deferred.totalDeferredVnd),
   );
+
+  // Current month trainer payroll (up to DemoClock date for completed sessions)
+  const currentMonth = getVnDateKey(state.demoClockIso).slice(0, 7);
+  const todayKey = getVnDateKey(state.demoClockIso);
+  const estimatedTrainerPayrollVnd = computeTrainerKpiAndPayroll(state, undefined, {
+    dateFrom: `${currentMonth}-01`,
+    dateTo: todayKey,
+    completedOnly: true,
+  }).reduce((s, r) => s + r.estimatedTotalVnd, 0);
+  const accruedTrainerPayrollRemainingVnd = Math.max(0, estimatedTrainerPayrollVnd - payrollAdvancePaidVnd);
+
+  const vasAccrualOperatingProfitVnd =
+    recognizedPreTaxTk5113Vnd - paidExpensesVnd - accruedTrainerPayrollRemainingVnd;
+  const vasAccrualMarginPercent =
+    recognizedPreTaxTk5113Vnd > 0
+      ? Number(((vasAccrualOperatingProfitVnd / recognizedPreTaxTk5113Vnd) * 100).toFixed(1))
+      : 0;
+
   const books = computeCashAndBankBooks(state);
 
   return {
@@ -476,13 +532,22 @@ export function computeIncomeStatementPnL(state: KinetiqDatabaseState): IncomeSt
     refundsVnd,
     netCollectedVnd,
     recognizedRevenueTk5113Vnd: deferred.totalRecognizedVnd,
+    recognizedPreTaxTk5113Vnd,
+    estimatedVatLiabilityTk33311Vnd,
     deferredRevenueTk3387Vnd: deferred.totalDeferredVnd,
+    deferredReconciliationGapVnd,
     paidExpensesVnd,
     pendingExpensesVnd,
+    payrollAdvancePaidVnd,
     estimatedTrainerPayrollVnd,
+    accruedTrainerPayrollRemainingVnd,
     expensesByCategory,
-    operatingProfitEbitdaVnd,
-    operatingMarginPercent,
+    cashOperatingSurplusVnd,
+    cashOperatingMarginPercent,
+    vasAccrualOperatingProfitVnd,
+    vasAccrualMarginPercent,
+    operatingProfitEbitdaVnd: cashOperatingSurplusVnd,
+    operatingMarginPercent: cashOperatingMarginPercent,
     cashBookClosingVnd: books.cashTotals.closingVnd,
     bankBookClosingVnd: books.bankTotals.closingVnd,
   };
@@ -518,9 +583,10 @@ export function computeAccountsReceivableAging(state: KinetiqDatabaseState): {
     .map((inv) => {
       const m = memberMap.get(inv.memberId);
       const outstandingVnd = Math.max(0, inv.amountVnd - inv.collectedAmountVnd);
+      const baseAgeMs = parseMs(inv.dueAt) <= nowMs ? parseMs(inv.dueAt) : parseMs(inv.issuedAt);
       const daysOutstanding = Math.max(
         0,
-        Math.floor((nowMs - parseMs(inv.issuedAt)) / 86_400_000),
+        Math.floor((nowMs - baseAgeMs) / 86_400_000),
       );
       const bucket: ReceivableAgingRow['bucket'] =
         daysOutstanding <= 7 ? '0_7_DAYS' : daysOutstanding <= 30 ? '8_30_DAYS' : 'OVER_30_DAYS';

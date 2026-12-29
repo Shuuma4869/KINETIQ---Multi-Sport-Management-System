@@ -43,7 +43,10 @@ import {
 } from '../../domains/shared/types';
 
 export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SEED_REVISION = 11;
 export const DEFAULT_DEMO_CLOCK_ISO = '2026-12-15T09:00:00+07:00';
+
+let _cachedSeedTemplate: KinetiqDatabaseState | null = null;
 
 // Deterministic PRNG (Mulberry32)
 function createRng(seed: number) {
@@ -80,6 +83,9 @@ function buildName(rng: () => number, index: number): { name: string; gender: 'F
 }
 
 export function createSeedDatabase(): KinetiqDatabaseState {
+  if (_cachedSeedTemplate) {
+    return structuredClone(_cachedSeedTemplate);
+  }
   const rng = createRng(20261215);
   const nowIso = DEFAULT_DEMO_CLOCK_ISO;
 
@@ -579,11 +585,122 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     },
   ];
 
+  const extraTrainerProfiles: Array<{
+    bioVi: string;
+    bioEn: string;
+    certs: string[];
+    specVi: string[];
+    specEn: string[];
+  }> = [
+    {
+      bioVi: 'Chuyên gia kiểm soát nhịp thở và chuỗi Vinyasa trị liệu, đồng hành cùng học viên xây nền tảng linh hoạt cột sống.',
+      bioEn: 'Breathwork and therapeutic Vinyasa specialist building spinal resilience and fluid mobility.',
+      certs: ['RYT-500 Yoga Alliance', 'Anatomy Trains'],
+      specVi: ['Vinyasa Trị liệu', 'Cân bằng Hơi thở'],
+      specEn: ['Therapeutic Vinyasa', 'Breath Mechanics'],
+    },
+    {
+      bioVi: 'Huấn luyện viên sức mạnh chức năng và vận động đa khớp, giàu kinh nghiệm thiết kế giáo án tăng cơ bền vững.',
+      bioEn: 'Functional strength coach specializing in multi-joint power and sustainable hypertrophy.',
+      certs: ['NSCA-CSCS', 'TRX Suspension L2'],
+      specVi: ['Sức mạnh Chức năng', 'Tăng cơ Khoa học'],
+      specEn: ['Functional Strength', 'Hypertrophy'],
+    },
+    {
+      bioVi: 'Tập trung chỉnh sửa tư thế văn phòng và siết cơ lõi sâu trên máy Pilates Reformer cho mọi cấp độ.',
+      bioEn: 'Posture alignment and deep core Reformer specialist tailored for urban professionals.',
+      certs: ['STOTT Pilates Level 2', 'Pre/Post-Natal Pilates'],
+      specVi: ['Chỉnh tư thế Reformer', 'Cơ lõi Sâu'],
+      specEn: ['Reformer Posture', 'Deep Core Control'],
+    },
+    {
+      bioVi: 'Năng lượng bùng nổ với phong cách Shuffle Footwork kết hợp Cardio cường độ cao giúp đốt năng lượng hiệu quả.',
+      bioEn: 'High-energy Shuffle Footwork and cardio rhythm instructor focused on stamina and musicality.',
+      certs: ['ACE Group Fitness', 'Street Dance Pro'],
+      specVi: ['Shuffle Footwork', 'Cardio Đốt mỡ'],
+      specEn: ['Shuffle Footwork', 'High-Energy Cardio'],
+    },
+    {
+      bioVi: 'Chuyên về Yin Yoga phục hồi hệ thần kinh và giải phóng căng cơ sâu sau các buổi tập sức mạnh cường độ cao.',
+      bioEn: 'Restorative Yin Yoga and myofascial release specialist aiding post-strength athletic recovery.',
+      certs: ['RYT-300 Yin & Restorative', 'FRC Mobility'],
+      specVi: ['Yin Phục hồi', 'Giải phóng Cơ sâu'],
+      specEn: ['Restorative Yin', 'Myofascial Mobility'],
+    },
+    {
+      bioVi: 'Chuyên sâu cử tạ Olympic, cải thiện tốc độ bứt phá và khả năng kiểm soát tải trọng an toàn cho khớp gối.',
+      bioEn: 'Olympic lifting and athletic speed coach prioritizing joint-safe progressive overload.',
+      certs: ['USAW Level 1', 'NASM-PES'],
+      specVi: ['Barbell Kỹ thuật', 'Sức bền Tốc độ'],
+      specEn: ['Barbell Technique', 'Athletic Power'],
+    },
+    {
+      bioVi: 'Kết hợp Pilates thảm cổ điển với bài tập ổn định khớp hông, phù hợp cho người mới bắt đầu xây nền tảng.',
+      bioEn: 'Classical Mat Pilates coach focusing on hip stability and foundational movement control.',
+      certs: ['Polestar Pilates Mat', 'NASM-CES'],
+      specVi: ['Pilates Mat Nền tảng', 'Ổn định Khớp hông'],
+      specEn: ['Classical Mat Pilates', 'Hip Stability'],
+    },
+    {
+      bioVi: 'Chuyên gia HIIT Circuit và bài tập thể lực toàn thân tối ưu cho học viên bận rộn cần hiệu quả cao trong 50 phút.',
+      bioEn: 'HIIT circuit and metabolic conditioning specialist designing efficient 50-minute athletic blocks.',
+      certs: ['CrossFit L2', 'Kettlebell StrongFirst'],
+      specVi: ['HIIT Metabolic', 'Kettlebell Power'],
+      specEn: ['Metabolic HIIT', 'Kettlebell Conditioning'],
+    },
+    {
+      bioVi: 'Định hướng kỹ thuật Pilates Reformer nâng cao, phát triển độ dẻo dai và sức mạnh kiểm soát toàn thân.',
+      bioEn: 'Advanced Reformer choreography coach building full-body endurance and eccentric strength.',
+      certs: ['BASI Pilates Graduate', 'Barre Intensity'],
+      specVi: ['Reformer Nâng cao', 'Điêu khắc Hình thể'],
+      specEn: ['Advanced Reformer', 'Sculpt & Tone'],
+    },
+    {
+      bioVi: 'Huấn luyện viên Shuffle Groove & Choreography trẻ trung, giúp học viên tự tin làm chủ nhịp điệu ngay từ buổi đầu.',
+      bioEn: 'Modern Shuffle Groove & choreography coach helping beginners master footwork rhythm fast.',
+      certs: ['AFAA Group Exercise', 'Urban Choreography'],
+      specVi: ['Shuffle Groove', 'Biên đạo Nhịp điệu'],
+      specEn: ['Shuffle Groove', 'Rhythm Choreography'],
+    },
+    {
+      bioVi: 'Chuyên thiết kế giáo án Hatha Yoga cân bằng thân-tâm và cải thiện biên độ vai lưng cho người làm việc văn phòng.',
+      bioEn: 'Mindful Hatha Yoga coach restoring shoulder mobility and balanced postural strength.',
+      certs: ['E-RYT 200', 'Yoga Therapy Cert'],
+      specVi: ['Hatha Cân bằng', 'Mở vai & Cột sống'],
+      specEn: ['Balanced Hatha', 'Shoulder & Spine'],
+    },
+    {
+      bioVi: 'Chuyên về PT phục hồi vận động và rèn luyện thể lực nền tảng, theo sát chỉ số InBody và dinh dưỡng từng tuần.',
+      bioEn: 'Corrective conditioning and PT coach tracking weekly InBody composition and nutrition milestones.',
+      certs: ['NASM-CPT', 'Precision Nutrition L1'],
+      specVi: ['PT Phục hồi Vận động', 'Tối ưu InBody'],
+      specEn: ['Corrective PT', 'Body Recomposition'],
+    },
+  ];
+
+  const featuredBiosVi = [
+    '8 năm chuyên sâu Pilates Reformer trị liệu và phục hồi cột sống, chứng nhận quốc tế STOTT Pilates.',
+    '7 năm huấn luyện sức mạnh Olympic & MetCon, chuyên tối ưu hiệu suất cơ bắp và an toàn khớp.',
+    '6 năm dẫn dắt Solar Vinyasa & Mobility, kết hợp hơi thở sâu với kiểm soát linh hoạt đa khớp.',
+    '5 năm đào tạo Shuffle Velocity & Cardio nhịp điệu, nổi bật với giáo án năng lượng cao và dễ tiếp cận.',
+    '6 năm đào tạo BASI Pilates Reformer, chú trọng cân bằng cơ lõi sâu và chỉnh chuẩn tư thế hiện đại.',
+    '9 năm huấn luyện Hypertrophy & dinh dưỡng thể thao, đồng hành nhiều học viên chuyển hóa hình thể rõ rệt.',
+  ];
+  const featuredBiosEn = [
+    '8 years specializing in STOTT Pilates Reformer precision, spinal stability, and athletic rehabilitation.',
+    '7 years coaching Olympic strength and MetCon conditioning with emphasis on progressive joint-safe loading.',
+    '6 years teaching Solar Vinyasa and joint mobility, blending breath discipline with athletic flow.',
+    '5 years leading Shuffle Velocity and rhythm cardio classes crafted for stamina and footwork mastery.',
+    '6 years coaching BASI Reformer Core and posture alignment for modern high-performance lifestyles.',
+    '9 years in hypertrophy training and Precision Nutrition coaching for measurable body recomposition.',
+  ];
+
   const trainers: TrainerProfile[] = [];
   const trainerAvailabilities: TrainerAvailability[] = [];
 
   for (let i = 1; i <= 18; i++) {
     const preset = trainerSpecs[i - 1];
+    const extra = extraTrainerProfiles[(i - 7 + extraTrainerProfiles.length) % extraTrainerProfiles.length];
     const generated = buildName(rng, i + 4);
     const fullName = preset ? preset.name : generated.name;
     const discPool = ['disc_gym', 'disc_yoga', 'disc_pilates_mat', 'disc_pilates_reformer', 'disc_dance'];
@@ -598,17 +715,13 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       fullName,
       email: `trainer${i}@example.kinetiq.vn`,
       phone: `090${String(1000000 + i * 731).slice(0, 7)}`,
-      bioVi: preset
-        ? `${preset.years} năm huấn luyện chuyên sâu tại các tổ hợp thể thao hiện đại, chú trọng kỹ thuật chuẩn xác và chuyển động bền vững.`
-        : `Huấn luyện viên đa bộ môn định hướng kỹ thuật chuẩn xác, theo sát tiến độ từng học viên tại KINETIQ.`,
-      bioEn: preset
-        ? `${preset.years} years of athletic coaching focused on movement precision, progressive loading, and sustainable technique.`
-        : `Multi-discipline coach at KINETIQ dedicated to progressive mechanics and consistent member outcomes.`,
+      bioVi: preset ? featuredBiosVi[i - 1] : extra.bioVi,
+      bioEn: preset ? featuredBiosEn[i - 1] : extra.bioEn,
       yearsExperience: preset ? preset.years : 3 + (i % 6),
       qualifiedDisciplineIds: Array.from(new Set(discs)),
-      certifications: preset ? preset.certs : ['NASM-CPT', 'KINETIQ Academy'],
-      specialtiesVi: preset ? preset.specVi : ['Kỹ thuật nền tảng', 'Thể lực tổng hợp'],
-      specialtiesEn: preset ? preset.specEn : ['Foundational Mechanics', 'Total Conditioning'],
+      certifications: preset ? preset.certs : extra.certs,
+      specialtiesVi: preset ? preset.specVi : extra.specVi,
+      specialtiesEn: preset ? preset.specEn : extra.specEn,
       avatarCode: `TRN-${String(i).padStart(2, '0')}`,
       ratingDemo: Number((4.7 + (i % 4) * 0.08).toFixed(2)),
       isFeatured: i <= 6,
@@ -781,6 +894,8 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       summaryVi: '8 buổi Pilates Reformer hoặc Mat trong 45 ngày trên hệ máy chuẩn.',
       summaryEn: '8 Pilates Reformer or Mat sessions within 45 days.',
       badgeText: 'POPULAR',
+      badgeTextVi: 'Phổ biến nhất',
+      badgeTextEn: 'Most Popular',
       isFeatured: true,
       isActive: true,
       currentVersionId: 'pv_pilates_v1',
@@ -851,6 +966,8 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       summaryVi: 'Gym không giới hạn + 12 lượt dùng chung Yoga, Dance & Strength Class trong 30 ngày.',
       summaryEn: 'Unlimited Gym floor + 12 shared Yoga, Dance & Strength class credits for 30 days.',
       badgeText: 'SOLAR CHOICE',
+      badgeTextVi: 'Lựa chọn Solar',
+      badgeTextEn: 'Solar Choice',
       isFeatured: true,
       isActive: true,
       currentVersionId: 'pv_all_v1',
@@ -929,6 +1046,8 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       summaryVi: 'Tập Gym không giới hạn + 8 lớp Yoga/Dance khung giờ sáng 06:00–16:00 trong 30 ngày.',
       summaryEn: 'Unlimited morning Gym + 8 Yoga/Dance sessions (06:00–16:00) for 30 days.',
       badgeText: 'MORNING VALUE',
+      badgeTextVi: 'Ưu đãi Buổi sáng',
+      badgeTextEn: 'Morning Value',
       isFeatured: false,
       isActive: true,
       currentVersionId: 'pv_offpeak_v1',
@@ -975,6 +1094,8 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       summaryVi: '16 buổi Pilates Reformer chuyên sâu + 2 buổi đánh giá tư thế cá nhân trong 60 ngày.',
       summaryEn: '16 intensive Pilates Reformer classes + 2 private posture assessments over 60 days.',
       badgeText: 'PRO STUDIO',
+      badgeTextVi: 'Studio Chuyên sâu',
+      badgeTextEn: 'Pro Studio',
       isFeatured: false,
       isActive: true,
       currentVersionId: 'pv_pil_pro_v1',
@@ -1145,9 +1266,10 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     });
 
     const isPaid = params.method !== 'ONLINE_DEMO_FAIL';
+    const invSeq = String(invoices.length + 1).padStart(4, '0');
     invoices.push({
       id: invId,
-      invoiceNumber: `INV-2026-${params.indexTag.toUpperCase()}`,
+      invoiceNumber: `INV-2026-${invSeq}`,
       orderId: ordId,
       memberId: params.memberId,
       amountVnd: pv.priceVnd,
@@ -1156,8 +1278,8 @@ export function createSeedDatabase(): KinetiqDatabaseState {
       status: isPaid ? 'PAID' : 'FAILED',
       issuedAt: params.purchasedAt,
       dueAt: addDaysIso(params.purchasedAt, 3),
-      descriptionVi: `Đăng ký gói ${params.plan.nameVi} (v${pv.versionNumber})`,
-      descriptionEn: `Membership purchase: ${params.plan.nameEn} (v${pv.versionNumber})`,
+      descriptionVi: `Đăng ký gói ${params.plan.nameVi}`,
+      descriptionEn: `Membership purchase: ${params.plan.nameEn}`,
     });
 
     payments.push({
@@ -1234,7 +1356,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
           type: 'ISSUE',
           amount: ent.totalCredits,
           actorId: 'stf_02',
-          reason: `Initial issue from ${params.plan.nameEn}`,
+          reason: `Cấp phát lượt ban đầu từ gói ${params.plan.nameVi}`,
           createdAt: params.purchasedAt,
         });
         if (preConsumed > 0) {
@@ -1246,7 +1368,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
             type: 'RESERVE',
             amount: preConsumed,
             actorId: params.memberId,
-            reason: 'Historical booking reservation',
+            reason: 'Giữ chỗ lịch tập trước đó',
             createdAt: addDaysIso(params.startsAt, 1),
           });
           entitlementTransactions.push({
@@ -1257,7 +1379,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
             type: 'CONSUME',
             amount: preConsumed,
             actorId: 'stf_trn_01',
-            reason: 'Historical attendance consumption',
+            reason: 'Khấu trừ lượt sau khi tham gia buổi tập',
             createdAt: addDaysIso(params.startsAt, 2),
           });
         }
@@ -1270,7 +1392,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
             type: 'EXPIRE',
             amount: expired,
             actorId: 'acc_admin',
-            reason: 'Membership expired',
+            reason: 'Hết hạn thời gian sử dụng gói hội viên',
             createdAt: endsAt,
           });
         }
@@ -1487,23 +1609,53 @@ export function createSeedDatabase(): KinetiqDatabaseState {
   for (let dayOffset = -18; dayOffset <= 35; dayOffset++) {
     const dayYmd = getVnDateKey(addDaysIso(nowIso, dayOffset));
     const isPastDay = dayOffset < 0;
+    const dayTrainerBookings: Array<{ trainerId: string; startMs: number; endMs: number }> = [];
 
     dailySlots.forEach((slot, sIdx) => {
       const srv = services[slot.serviceIdx];
       const startTime = buildVnIso(dayYmd, slot.time);
       const endTime = addMinutesIso(startTime, srv.durationMinutes);
+      const startMs = parseMs(startTime);
+      const endMs = parseMs(endTime) + srv.cleaningBufferMinutes * 60_000;
       const isToday = dayOffset === 0;
       const isBeforeNowToday = isToday && startTime < nowIso;
 
       // Ensure unique session IDs and predictable flagship IDs on today (dayOffset === 0)
       let sesId = `ses_${dayYmd.replace(/-/g, '')}_${sIdx}`;
       const preferredTrainer = trainers[slot.trainerIdx % trainers.length];
-      const qualifiedForDisc = trainers.filter((t) =>
-        t.qualifiedDisciplineIds.includes(srv.disciplineId),
+      // Keep flagship trainers (trn_01..trn_04) on their deterministic flagship slots so DEMO scenarios & tests remain conflict-free;
+      // rotate non-flagship slots (slot.trainerIdx >= 4) across trn_05..trn_18 so all 18/18 trainers have balanced schedules!
+      const isFlagshipTrainerSlot = slot.trainerIdx < 4;
+      const nonFlagshipQualified = trainers.filter(
+        (t) =>
+          t.qualifiedDisciplineIds.includes(srv.disciplineId) &&
+          !['trn_01', 'trn_02', 'trn_03', 'trn_04'].includes(t.id),
       );
-      const trainerId = preferredTrainer.qualifiedDisciplineIds.includes(srv.disciplineId)
-        ? preferredTrainer.id
-        : (qualifiedForDisc[slot.trainerIdx % qualifiedForDisc.length]?.id ?? preferredTrainer.id);
+      const qualifiedForDisc =
+        !isFlagshipTrainerSlot && nonFlagshipQualified.length > 0
+          ? nonFlagshipQualified
+          : trainers.filter((t) => t.qualifiedDisciplineIds.includes(srv.disciplineId));
+      const isTrainerFree = (tid: string) =>
+        !dayTrainerBookings.some((b) => b.trainerId === tid && startMs < b.endMs && b.startMs < endMs);
+
+      let trainerId: string;
+      if (isToday || isFlagshipTrainerSlot) {
+        trainerId = preferredTrainer.qualifiedDisciplineIds.includes(srv.disciplineId)
+          ? preferredTrainer.id
+          : (qualifiedForDisc[slot.trainerIdx % qualifiedForDisc.length]?.id ?? preferredTrainer.id);
+      } else {
+        const startOffset = (slot.trainerIdx + Math.abs(dayOffset + 18) + sIdx) % Math.max(1, qualifiedForDisc.length);
+        let picked = qualifiedForDisc[startOffset]?.id ?? preferredTrainer.id;
+        for (let p = 0; p < qualifiedForDisc.length; p++) {
+          const cand = qualifiedForDisc[(startOffset + p) % qualifiedForDisc.length];
+          if (cand && isTrainerFree(cand.id)) {
+            picked = cand.id;
+            break;
+          }
+        }
+        trainerId = picked;
+      }
+      dayTrainerBookings.push({ trainerId, startMs, endMs });
 
       // Flagship DEMO-04/05/06 session: Today 18:00 Pilates Reformer taught by trn_01 (7 machines operational, 6 bookings seeded)
       if (isToday && slot.time === '18:00' && srv.id === 'srv_pilates_ref') {
@@ -1546,8 +1698,17 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     });
   }
 
-  // Add 1 active PT Appointment session for mem_001 tomorrow at 15:00
+  // Add 1 active PT Appointment session tomorrow at 15:00 bound to a real active PT-10 member with a reconciled CONFIRMED booking
   const tomorrowYmd = getVnDateKey(addDaysIso(nowIso, 1));
+  const ptHolderBucket = creditBuckets.find(
+    (b) =>
+      b.deliveryModes.includes('APPOINTMENT') &&
+      (b.availableCredits ?? 0) > 0 &&
+      memberships.some((m) => m.id === b.membershipId && m.status === 'ACTIVE'),
+  );
+  const ptHolderMember = ptHolderBucket
+    ? members.find((m) => m.id === ptHolderBucket.memberId)
+    : undefined;
   sessions.push({
     id: 'ses_pt_demo_01',
     serviceId: 'srv_pt_gym',
@@ -1555,8 +1716,8 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     deliveryMode: 'APPOINTMENT',
     areaId: 'area_pt',
     trainerId: 'trn_02',
-    titleVi: 'PT 1-1: Hoàng Gia Linh × HLV Phạm Quốc Hưng',
-    titleEn: '1-on-1 PT: Hoang Gia Linh × Pham Quoc Hung',
+    titleVi: `PT 1-1: ${ptHolderMember?.fullName ?? 'Hội viên PT'} × HLV Phạm Quốc Hưng`,
+    titleEn: `1-on-1 PT: ${ptHolderMember?.fullName ?? 'PT Member'} × Pham Quoc Hung`,
     startTime: buildVnIso(tomorrowYmd, '15:00'),
     endTime: buildVnIso(tomorrowYmd, '16:00'),
     cleaningBufferMinutes: 15,
@@ -1630,7 +1791,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
         amount: 1,
         bookingId,
         actorId: memberId,
-        reason: 'Seeded active reservation',
+        reason: 'Giữ chỗ lịch tập hiện hành',
         idempotencyKey: `reserve:${bookingId}`,
         createdAt: bookedAt,
       });
@@ -1694,14 +1855,41 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     });
   }
 
-  // Seed remaining bookings across the 1,080 sessions (dense near demo week, lighter on distant dates to keep cloneState fast)
-  const nearWindowStartMs = parseMs(addDaysIso(nowIso, -3));
+  // Reconcile ses_pt_demo_01 with a genuine CONFIRMED booking & credit reservation
+  if (ptHolderBucket && ptHolderMember) {
+    const ptBookId = 'bkg_pt_demo_01';
+    const ptBookedAt = addDaysIso(nowIso, -1);
+    const ptCresId = attachSeedReservation(ptHolderBucket, ptBookId, ptHolderMember.id, ptBookedAt, 'CONFIRMED');
+    bookings.push({
+      id: ptBookId,
+      memberId: ptHolderMember.id,
+      sessionId: 'ses_pt_demo_01',
+      membershipId: ptHolderBucket.membershipId,
+      bucketId: ptHolderBucket.id,
+      creditReservationId: ptCresId,
+      allocatedEquipmentId: 'eq_pt_01',
+      status: 'CONFIRMED',
+      bookedByActorId: ptHolderMember.id,
+      bookedAt: ptBookedAt,
+      attendanceStatus: 'PENDING',
+      version: 1,
+    });
+  }
+
+  // Seed remaining bookings across the 1,080 sessions (realistic fill rate on recent completed sessions, lean on far future)
+  const nearWindowStartMs = parseMs(addDaysIso(nowIso, -6));
   const nearWindowEndMs = parseMs(addDaysIso(nowIso, 13));
   for (const ses of sessions) {
     if (ses.id === demo04SessionId || ses.id === demo13TrainerSessionId || ses.id === 'ses_pt_demo_01') continue;
     const isPast = ses.status === 'COMPLETED';
     const sesMs = parseMs(ses.startTime);
-    const targetCount = sesMs >= nearWindowStartMs && sesMs <= nearWindowEndMs ? 3 : 1;
+    const inNearWindow = sesMs >= nearWindowStartMs && sesMs <= nearWindowEndMs;
+    const targetCount = isPast && inNearWindow
+      ? Math.min(ses.configuredCapacity - 1, Math.max(4, Math.round(ses.configuredCapacity * 0.45)))
+      : inNearWindow
+        ? 3
+        : 1;
+    const sessionBookedMembers = new Set<string>();
 
     for (let k = 0; k < targetCount; k++) {
       let chosenMemberId = '';
@@ -1710,7 +1898,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
         const memberIndex = ((bookingSeq * 7 + k * 13 + probe * 17) % 580) + 15; // mem_015 .. mem_594
         const candidateId = `mem_${String(memberIndex).padStart(3, '0')}`;
         if (!activeMemberIds.has(candidateId)) continue;
-        if (bookings.some((b) => b.sessionId === ses.id && b.memberId === candidateId)) continue;
+        if (sessionBookedMembers.has(candidateId)) continue;
         const bkt = isPast
           ? memberBucketMap.get(candidateId)?.bucket
           : findEligibleSeedBucket(candidateId, ses.disciplineId, ses.deliveryMode);
@@ -1721,6 +1909,7 @@ export function createSeedDatabase(): KinetiqDatabaseState {
         }
       }
       if (!chosenBucket) continue;
+      sessionBookedMembers.add(chosenMemberId);
 
       const bId = `bkg_seed_${bookingSeq++}`;
       let status: Booking['status'] = 'CONFIRMED';
@@ -2020,14 +2209,15 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     },
   ];
 
-  return ensureEnterpriseWorkflowsHydrated(ensureMembershipIdentityHydrated({
+  const built = ensureEnterpriseWorkflowsHydrated(ensureMembershipIdentityHydrated({
     schemaVersion: CURRENT_SCHEMA_VERSION,
+    seedRevision: CURRENT_SEED_REVISION,
     demoClockIso: nowIso,
     activeScenarioId: null,
     settings: {
       centerName: 'KINETIQ Flagship — Quận 1',
-      addressVi: '88 Nguyễn Đình Chiểu, Đa Kao, Quận 1, TP. Hồ Chí Minh (Dữ liệu mô phỏng)',
-      addressEn: '88 Nguyen Dinh Chieu, District 1, Ho Chi Minh City (Demo Facility)',
+      addressVi: '88 Nguyễn Đình Chiểu, Phường Đa Kao, Quận 1, TP. Hồ Chí Minh',
+      addressEn: '88 Nguyen Dinh Chieu, Da Kao Ward, District 1, Ho Chi Minh City',
       timezone: 'Asia/Ho_Chi_Minh',
       openHour: '06:00',
       closeHour: '22:00',
@@ -2078,4 +2268,6 @@ export function createSeedDatabase(): KinetiqDatabaseState {
     auditLogs,
     commandRecords: [],
   }));
+  _cachedSeedTemplate = built;
+  return structuredClone(_cachedSeedTemplate);
 }

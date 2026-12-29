@@ -1,5 +1,5 @@
-import React, { Suspense, lazy } from 'react';
-import { Link, Route, Routes } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useLocale } from '../../shared/api/clientStore';
 import { Button, Surface } from '../../shared/ui/Primitives';
 import { MemberLayout } from '../layouts/MemberLayout';
@@ -144,12 +144,68 @@ const MembershipIdentityManagementPage = lazyNamed(
 const RouteFallback: React.FC = () => {
   const locale = useLocale();
   return (
-    <div className="min-h-[50vh] flex items-center justify-center p-6">
-      <div className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E4E8] text-xs font-medium text-[#686D76]">
+    <div className="min-h-[50vh] flex flex-col items-center justify-center p-6 gap-4" role="status" aria-live="polite">
+      <div className="w-full max-w-md space-y-2.5 animate-pulse">
+        <div className="h-3 w-28 rounded bg-[#E2E4E8]" />
+        <div className="h-7 w-3/4 rounded bg-[#E2E4E8]" />
+        <div className="h-24 w-full rounded-[14px] bg-white border border-[#E2E4E8]" />
+      </div>
+      <div className="px-4 py-2 rounded-xl bg-white border border-[#E2E4E8] text-xs font-medium text-[#686D76]">
         {locale === 'vi' ? 'Đang tải phân hệ...' : 'Loading workspace...'}
       </div>
     </div>
   );
+};
+
+const RouteChromeSync: React.FC = () => {
+  const { pathname } = useLocation();
+  const locale = useLocale();
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [pathname]);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    const viMap: Array<[RegExp, string]> = [
+      [/^\/$/, 'KINETIQ — Hệ sinh thái Thể thao Đa bộ môn Flagship'],
+      [/^\/disciplines/, 'Bộ môn & Dịch vụ · KINETIQ'],
+      [/^\/timetable/, 'Lịch tập & Lớp học · KINETIQ'],
+      [/^\/trainers/, 'Đội ngũ Huấn luyện viên · KINETIQ'],
+      [/^\/membership-plans/, 'Gói hội viên & Bảng giá · KINETIQ'],
+      [/^\/membership-collection/, 'Bộ sưu tập Thẻ 3D & Hạng đặc quyền · KINETIQ'],
+      [/^\/facility/, 'Không gian 3D/2D Flagship 1.180 m² · KINETIQ'],
+      [/^\/trial/, 'Đăng ký tập thử miễn phí · KINETIQ'],
+      [/^\/login|^\/register|^\/forgot-password/, 'Đăng nhập & Tài khoản · KINETIQ'],
+      [/^\/member/, 'Cổng Hội viên · KINETIQ'],
+      [/^\/reception/, 'Bàn Lễ tân & Check-in · KINETIQ'],
+      [/^\/trainer/, 'Không gian Huấn luyện viên · KINETIQ'],
+      [/^\/finance/, 'Kế toán & Tài chính · KINETIQ'],
+      [/^\/management/, 'Điều hành Trung tâm · KINETIQ'],
+      [/^\/admin/, 'Quản trị Hệ thống · KINETIQ'],
+    ];
+    const enMap: Array<[RegExp, string]> = [
+      [/^\/$/, 'KINETIQ — Multi-Sport Flagship Athletic Ecosystem'],
+      [/^\/disciplines/, 'Disciplines & Protocols · KINETIQ'],
+      [/^\/timetable/, 'Weekly Timetable · KINETIQ'],
+      [/^\/trainers/, 'Certified Coaches · KINETIQ'],
+      [/^\/membership-plans/, 'Membership Plans · KINETIQ'],
+      [/^\/membership-collection/, '3D Card Tiers & Privileges · KINETIQ'],
+      [/^\/facility/, 'Interactive 3D/2D Facility Tour · KINETIQ'],
+      [/^\/trial/, 'Book a Free Trial · KINETIQ'],
+      [/^\/login|^\/register|^\/forgot-password/, 'Account Sign In · KINETIQ'],
+      [/^\/member/, 'Member Portal · KINETIQ'],
+      [/^\/reception/, 'Front Desk & Reception · KINETIQ'],
+      [/^\/trainer/, 'Coach Workspace · KINETIQ'],
+      [/^\/finance/, 'Corporate Finance · KINETIQ'],
+      [/^\/management/, 'Center Management · KINETIQ'],
+      [/^\/admin/, 'System Administration · KINETIQ'],
+    ];
+    const matched = (locale === 'vi' ? viMap : enMap).find(([rx]) => rx.test(pathname));
+    document.title = matched ? matched[1] : 'KINETIQ — Multi-Sport Management System';
+  }, [pathname, locale]);
+
+  return null;
 };
 
 const NotFoundPage: React.FC = () => {
@@ -172,6 +228,7 @@ const NotFoundPage: React.FC = () => {
 export const AppRouter: React.FC = () => {
   return (
     <Suspense fallback={<RouteFallback />}>
+      <RouteChromeSync />
       <Routes>
       {/* PUBLIC WEBSITE */}
       <Route element={<PublicLayout />}>
@@ -179,11 +236,15 @@ export const AppRouter: React.FC = () => {
         <Route path="/about" element={<AboutPage />} />
         <Route path="/disciplines" element={<DisciplinesPage />} />
         <Route path="/disciplines/:slug" element={<DisciplineDetailPage />} />
-        <Route path="/classes" element={<TimetablePage />} />
+        <Route path="/classes" element={<Navigate to="/timetable" replace />} />
+        <Route path="/schedule" element={<Navigate to="/timetable" replace />} />
         <Route path="/timetable" element={<TimetablePage />} />
         <Route path="/trainers" element={<TrainersPage />} />
         <Route path="/trainers/:id" element={<TrainerDetailPage />} />
+        <Route path="/plans" element={<Navigate to="/membership-plans" replace />} />
+        <Route path="/pricing" element={<Navigate to="/membership-plans" replace />} />
         <Route path="/membership-plans" element={<PlansPage />} />
+        <Route path="/cards" element={<Navigate to="/membership-collection" replace />} />
         <Route path="/membership-collection" element={<MembershipCollectionPage />} />
         <Route path="/facility" element={<PublicFacilityPage />} />
         <Route path="/trial" element={<TrialPage />} />
@@ -309,6 +370,7 @@ export const AppRouter: React.FC = () => {
         <Route path="trainers" element={<TrainersAdminPage />} />
         <Route path="hr-kpi" element={<ManagerHrAndRetentionPage />} />
         <Route path="staff" element={<StaffAdminPage />} />
+        <Route path="spatial" element={<Navigate to="/management/facility" replace />} />
         <Route path="facility" element={<ManagementFacilityPage />} />
         <Route path="rooms" element={<RoomsManagementPage />} />
         <Route path="equipment" element={<EquipmentManagementPage />} />

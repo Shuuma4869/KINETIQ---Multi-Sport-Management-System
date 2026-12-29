@@ -884,7 +884,7 @@ export function ensureMembershipIdentityHydrated(draft: KinetiqDatabaseState): K
   // Deterministic card & tier assignment migration for existing members with real contracts
   if (draft.membershipCards.length === 0 && draft.memberships.length > 0) {
     for (const mem of draft.members) {
-      syncMemberTierAndCardInDraft(draft, mem.id, 'system_migration', 'Hydrated from existing contract history');
+      syncMemberTierAndCardInDraft(draft, mem.id, 'system_migration', 'Khởi tạo từ lịch sử hợp đồng hội viên hiện hữu');
     }
   }
 

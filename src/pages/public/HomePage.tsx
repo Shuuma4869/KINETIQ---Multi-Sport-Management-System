@@ -1,17 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
 import { ArrowRight, ChevronDown, Clock, MapPin, ShieldCheck } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { computeEffectiveSessionCapacity } from '../../domains/scheduling/conflicts';
 import { formatDisplayDate, formatDisplayTime, formatVnd, parseMs } from '../../domains/shared/time';
 import { TrialForm } from '../../features/trial-registration/TrialForm';
-import { useKinetiqStore, useLocale } from '../../shared/api/clientStore';
-import { REVEAL_VARIANTS } from '../../shared/motion/presets';
+import { useCurrentAccount, useKinetiqStore, useLocale } from '../../shared/api/clientStore';
 import { LiveClockBadge } from '../../shared/ui/LiveClockBadge';
 import { MediaFrame } from '../../shared/ui/MediaFrame';
 import { Button, StatusBadge } from '../../shared/ui/Primitives';
 import { TrainerAvatar } from '../../shared/ui/TrainerAvatar';
-import { useCurrentAccount } from '../../shared/api/clientStore';
 
 export const HomePage: React.FC = () => {
   const locale = useLocale();
@@ -86,12 +83,7 @@ export const HomePage: React.FC = () => {
       {/* SECTION 02 — ASYMMETRIC EDITORIAL HERO */}
       <section className="bg-white border-b border-[#E2E4E8]">
         <div className="kinetiq-container-editorial py-12 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 xl:gap-14 items-stretch">
-          <motion.div
-            initial="hidden"
-            animate="visible"
-            variants={REVEAL_VARIANTS}
-            className="lg:col-span-5 flex flex-col justify-between gap-8"
-          >
+          <div className="lg:col-span-5 flex flex-col justify-between gap-8">
             <div className="space-y-6">
               <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-mono-tabular text-[#686D76]">
                 <span className="w-2.5 h-2.5 bg-[#FFD43B] inline-block" aria-hidden="true" />
@@ -158,7 +150,7 @@ export const HomePage: React.FC = () => {
                 </p>
               </div>
             </div>
-          </motion.div>
+          </div>
 
           <div className="lg:col-span-7 min-h-[360px] lg:min-h-[580px] xl:min-h-[640px] rounded-[20px] overflow-hidden border border-[#E2E4E8]">
             <MediaFrame
@@ -500,8 +492,8 @@ export const HomePage: React.FC = () => {
           <div className="lg:col-span-6 space-y-5">
             <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#565B64]">
               {locale === 'vi'
-                ? `05. Kiến trúc ${db.areas.reduce((s, a) => s + a.areaSqm, 0)} m² & Thiết bị`
-                : `05. ${db.areas.reduce((s, a) => s + a.areaSqm, 0)} sqm Architecture & Gear`}
+                ? `05. Kiến trúc 1.180 m² (${db.areas.reduce((s, a) => s + a.areaSqm, 0)} m² sàn tập + 330 m² Lounge, Locker & Sauna)`
+                : `05. 1,180 m² Architecture (${db.areas.reduce((s, a) => s + a.areaSqm, 0)} m² Studios + 330 m² Lounge & Spa)`}
             </p>
             <h2 className="font-display font-bold text-3xl tracking-[-0.02em] text-[#17181C]">
               {locale === 'vi' ? '5 phân khu liên thông trên mô hình không gian 3D/2D' : '5 dedicated zones linked to live spatial telemetry'}
@@ -628,10 +620,10 @@ export const HomePage: React.FC = () => {
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
               <p className="font-mono-tabular text-xs uppercase tracking-widest text-[#686D76]">
-                {locale === 'vi' ? '07. Bảng giá & Quyền lợi (Demo)' : '07. Membership Pricing (Demo)'}
+                {locale === 'vi' ? '07. Bảng giá & Quyền lợi' : '07. Membership Pricing & Benefits'}
               </p>
               <h2 className="font-display font-bold text-2xl sm:text-3xl text-[#17181C] mt-1">
-                {locale === 'vi' ? 'Giá và quyền lợi đồng bộ trực tiếp với danh mục quản trị' : 'Catalog synchronized live with Billing & Entitlements'}
+                {locale === 'vi' ? 'Gói hội viên minh bạch theo đúng nhịp độ tập luyện của bạn' : 'Transparent plans built around every training rhythm'}
               </h2>
             </div>
             <Link to="/membership-plans" className="text-sm font-semibold text-[#17181C] hover:underline">
@@ -656,7 +648,7 @@ export const HomePage: React.FC = () => {
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2 text-[11px] font-mono-tabular">
                       <span className={featured ? 'text-[#FFD43B]' : 'text-[#686D76]'}>
-                        {plan.code} · v{currentV.versionNumber}
+                        {plan.code}
                       </span>
                       <span>
                         {currentV.durationDays} {locale === 'vi' ? 'ngày' : 'days'}
@@ -677,8 +669,8 @@ export const HomePage: React.FC = () => {
                       ))}
                       <li>
                         • {locale === 'vi'
-                          ? `Hủy ≥${currentV.policy.cancellationDeadlineHours}h · Bảo lưu ${currentV.policy.maxFreezeDays}d`
-                          : `Cancel ≥${currentV.policy.cancellationDeadlineHours}h · Freeze ${currentV.policy.maxFreezeDays}d`}
+                          ? `Hủy miễn phí trước ${currentV.policy.cancellationDeadlineHours} giờ · Bảo lưu tối đa ${currentV.policy.maxFreezeDays} ngày`
+                          : `Free cancel ≥${currentV.policy.cancellationDeadlineHours}h · Up to ${currentV.policy.maxFreezeDays} days freeze`}
                       </li>
                     </ul>
                   </div>
@@ -690,7 +682,11 @@ export const HomePage: React.FC = () => {
                       navigate(
                         currentAccount?.role === 'MEMBER'
                           ? `/member/checkout?plan=${plan.id}`
-                          : `/login?next=${encodeURIComponent(`/member/checkout?plan=${plan.id}`)}`,
+                          : currentAccount?.role === 'RECEPTIONIST'
+                            ? '/reception/sales'
+                            : currentAccount?.role === 'MANAGER'
+                              ? `/management/plans/${plan.id}`
+                              : `/login?next=${encodeURIComponent(`/member/checkout?plan=${plan.id}`)}`,
                       )
                     }
                     className="w-full"
@@ -749,16 +745,16 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Illustrative Community Content explicitly labeled */}
+        {/* Community Voices */}
         <div className="bg-white border border-[#E2E4E8] rounded-[16px] p-6 sm:p-8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-[#17181C]">
-              {locale === 'vi' ? 'Góc nhìn trải nghiệm hội viên' : 'Member Experience Perspectives'}
+              {locale === 'vi' ? 'Góc nhìn trải nghiệm tại KINETIQ' : 'Member & Coach Perspectives'}
             </h3>
             <span className="font-mono-tabular text-[11px] text-[#686D76]">
               {locale === 'vi'
-                ? 'Nội dung minh họa cho mô hình trình diễn học thuật'
-                : 'Illustrative academic demonstration content'}
+                ? 'Cộng đồng KINETIQ Flagship — Quận 1'
+                : 'KINETIQ Flagship Community — District 1'}
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
@@ -766,6 +762,7 @@ export const HomePage: React.FC = () => {
               {
                 name: 'Hoàng Gia Linh',
                 contextVi: 'Hội viên All Access & Pilates Reformer',
+                contextEn: 'All Access & Pilates Reformer Member',
                 quoteVi:
                   `Trước khi bấm đặt lịch, tôi luôn thấy rõ buổi tập sẽ dùng lượt từ gói nào và mốc hủy hoàn lượt trước ${db.settings.cancellationDeadlineHours} giờ.`,
                 quoteEn:
@@ -774,6 +771,7 @@ export const HomePage: React.FC = () => {
               {
                 name: 'Lê Bảo Ngọc',
                 contextVi: 'HLV Pilates Reformer & Yoga',
+                contextEn: 'Lead Pilates Reformer & Yoga Coach',
                 quoteVi:
                   'Sức chứa lớp tự động giới hạn theo đúng số máy sẵn sàng hoạt động giúp buổi tập luôn chuẩn xác và không bao giờ thiếu thiết bị.',
                 quoteEn:
@@ -782,6 +780,7 @@ export const HomePage: React.FC = () => {
               {
                 name: 'Trần Thảo Vy',
                 contextVi: 'Điều phối viên Lễ tân',
+                contextEn: 'Front-Desk Concierge Lead',
                 quoteVi:
                   'Quầy lễ tân xử lý check-in QR, hẹn buổi tập thử và đăng ký gói mới liền mạch cho hội viên ngay khi bước vào sảnh.',
                 quoteEn:
@@ -793,7 +792,9 @@ export const HomePage: React.FC = () => {
                   “{locale === 'vi' ? item.quoteVi : item.quoteEn}”
                 </p>
                 <p className="text-xs font-semibold text-[#17181C]">{item.name}</p>
-                <p className="text-[11px] text-[#565B64]">{item.contextVi}</p>
+                <p className="text-[11px] text-[#565B64]">
+                  {locale === 'vi' ? item.contextVi : item.contextEn}
+                </p>
               </div>
             ))}
           </div>
@@ -838,8 +839,8 @@ export const HomePage: React.FC = () => {
                 <ShieldCheck className="w-4 h-4 text-[#15803D]" />
                 <span>
                   {locale === 'vi'
-                    ? 'Biểu mẫu bên cạnh ghi dữ liệu trực tiếp vào CRM Lead của hệ thống.'
-                    : 'Submitting the trial form creates a live Lead record in the shared CRM.'}
+                    ? 'Yêu cầu tập thử được tiếp nhận trực tiếp bởi Quầy Lễ tân KINETIQ và xác nhận trong 30 phút.'
+                    : 'Trial requests are routed directly to KINETIQ Concierge with a 30-minute callback SLA.'}
                 </span>
               </div>
               <div className="flex items-center gap-4 text-xs font-semibold">

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -291,6 +291,9 @@ export const TasksCenterPage: React.FC = () => {
     (c) => c.resolutionStatus === 'PENDING_MANAGER_DECISION',
   );
   const newLeads = db.leads.filter((l) => l.status === 'NEW');
+  const pendingExpenses = (db.operatingExpenses ?? []).filter((e) => e.status === 'PENDING_APPROVAL');
+  const pendingConcierge = (db.tierServiceRequests ?? []).filter((r) => r.status === 'REQUESTED');
+  const memberMap = useMemo(() => new Map(db.members.map((m) => [m.id, m])), [db.members]);
 
   return (
     <div className="space-y-6">
@@ -302,10 +305,10 @@ export const TasksCenterPage: React.FC = () => {
         <Surface className="p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-[#17181C]">
-              {locale === 'vi' ? 'Lead tập thử mới' : 'New Trial Leads'} ({newLeads.length})
+              {locale === 'vi' ? 'Khách tập thử mới chờ tư vấn' : 'New Trial Leads'} ({newLeads.length})
             </h2>
             <Link to="/management/leads" className="text-xs font-semibold underline">
-              CRM →
+              {locale === 'vi' ? 'Mở CRM →' : 'CRM →'}
             </Link>
           </div>
           {newLeads.slice(0, 6).map((l) => (
@@ -322,8 +325,8 @@ export const TasksCenterPage: React.FC = () => {
         <Surface className="p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-[#17181C]">
-              {locale === 'vi' ? 'Bảo trì & Tác động' : 'Maintenance & Impact'} (
-              {openMaint.length + pendingImpacts.length})
+              {locale === 'vi' ? 'Bảo trì & Danh sách chờ' : 'Maintenance & Waitlist'} (
+              {openMaint.length + pendingImpacts.length + pendingOffers.length})
             </h2>
             <Link to="/management/maintenance" className="text-xs font-semibold underline">
               {locale === 'vi' ? 'Xử lý →' : 'Manage →'}
@@ -335,20 +338,88 @@ export const TasksCenterPage: React.FC = () => {
               <StatusBadge status={m.status} locale={locale} />
             </div>
           ))}
-          {pendingOffers.map((o) => (
-            <div key={o.id} className="p-3 rounded-[10px] bg-[#FFF7D6] flex items-center justify-between text-xs">
-              <span>Waitlist Offer · {o.memberId}</span>
-              <span className="font-mono-tabular flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                {formatDisplayDateTime(o.expiresAt, locale)}
-              </span>
-            </div>
-          ))}
+          {pendingOffers.map((o) => {
+            const mem = memberMap.get(o.memberId);
+            return (
+              <div key={o.id} className="p-3 rounded-[10px] bg-[#FFF7D6] flex items-center justify-between text-xs">
+                <span className="font-medium text-[#17181C]">
+                  {locale === 'vi' ? 'Đề nghị giữ chỗ' : 'Waitlist Offer'} · {mem?.fullName ?? o.memberId}
+                </span>
+                <span className="font-mono-tabular flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" />
+                  {formatDisplayDateTime(o.expiresAt, locale)}
+                </span>
+              </div>
+            );
+          })}
           {openMaint.length === 0 && pendingOffers.length === 0 && (
             <div className="p-4 text-xs text-[#686D76] flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
               <span>{locale === 'vi' ? 'Không có tồn đọng.' : 'Queue clear.'}</span>
             </div>
+          )}
+        </Surface>
+
+        <Surface className="p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[#17181C]">
+              {locale === 'vi' ? 'Phiếu chi 02-TT chờ phê duyệt (2 bước)' : 'Pending 02-TT Expense Approvals'} ({pendingExpenses.length})
+            </h2>
+            <Link to="/finance/pnl" className="text-xs font-semibold underline">
+              {locale === 'vi' ? 'Duyệt chi →' : 'Review →'}
+            </Link>
+          </div>
+          {pendingExpenses.length === 0 ? (
+            <div className="p-4 text-xs text-[#686D76] flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
+              <span>{locale === 'vi' ? 'Không có phiếu chi đang chờ duyệt.' : 'No pending vouchers.'}</span>
+            </div>
+          ) : (
+            pendingExpenses.slice(0, 6).map((exp) => (
+              <div key={exp.id} className="p-3 rounded-[10px] bg-[#FFF7D6]/70 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-mono-tabular font-bold text-[#17181C]">{exp.voucherNumber}</p>
+                  <p className="text-[#565B64] truncate">{exp.vendorName} — {exp.description}</p>
+                </div>
+                <span className="font-mono-tabular font-bold text-[#B42318] shrink-0">
+                  {formatVnd(exp.amountVnd, locale)}
+                </span>
+              </div>
+            ))
+          )}
+        </Surface>
+
+        <Surface className="p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[#17181C]">
+              {locale === 'vi' ? 'Yêu cầu Đặc quyền & Tư vấn Hạng thẻ' : 'Tier Concierge Requests'} ({pendingConcierge.length})
+            </h2>
+            <Link to="/management/membership-identity" className="text-xs font-semibold underline">
+              {locale === 'vi' ? 'Xử lý →' : 'Open →'}
+            </Link>
+          </div>
+          {pendingConcierge.length === 0 ? (
+            <div className="p-4 text-xs text-[#686D76] flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
+              <span>{locale === 'vi' ? 'Không có yêu cầu đặc quyền chờ phản hồi.' : 'No pending concierge requests.'}</span>
+            </div>
+          ) : (
+            pendingConcierge.slice(0, 6).map((req) => {
+              const mem = req.memberId ? memberMap.get(req.memberId) : undefined;
+              return (
+                <div key={req.id} className="p-3 rounded-[10px] bg-[#F7F8FA] flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#17181C] truncate">
+                      {mem?.fullName ?? req.memberId}
+                    </p>
+                    <p className="text-[#565B64] truncate">
+                      {locale === 'vi' ? req.topicVi : req.topicEn}{req.notes ? ` · ${req.notes}` : ''}
+                    </p>
+                  </div>
+                  <StatusBadge status={req.status} locale={locale} />
+                </div>
+              );
+            })
           )}
         </Surface>
       </div>

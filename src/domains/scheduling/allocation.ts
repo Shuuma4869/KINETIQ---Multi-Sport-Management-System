@@ -187,13 +187,20 @@ export function isEquipmentOperationalAndAvailableInInterval(
   });
   if (overlappingGuestEq) return false;
 
+  const targetStartMs = parseMs(startTime);
+  const targetEndMs = parseMs(endTimeWithBuffer);
   const overlappingSession = state.sessions.some((s) => {
-    if (s.id === exclusion.excludeSessionId || s.status === 'CANCELLED') return false;
-    const sBufferEnd = addMinutesIso(s.endTime, s.cleaningBufferMinutes);
-    return (
-      s.allocatedEquipmentIds.includes(item.id) &&
-      intervalsOverlap(startTime, endTimeWithBuffer, s.startTime, sBufferEnd)
-    );
+    if (
+      s.id === exclusion.excludeSessionId ||
+      s.status === 'CANCELLED' ||
+      s.allocatedEquipmentIds.length === 0 ||
+      !s.allocatedEquipmentIds.includes(item.id)
+    ) {
+      return false;
+    }
+    const sStartMs = parseMs(s.startTime);
+    const sEndWithBufferMs = parseMs(s.endTime) + s.cleaningBufferMinutes * 60_000;
+    return targetStartMs < sEndWithBufferMs && sStartMs < targetEndMs;
   });
 
   return !overlappingSession;

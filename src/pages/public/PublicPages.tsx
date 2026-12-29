@@ -35,6 +35,20 @@ import {
 import { TrainerAvatar } from '../../shared/ui/TrainerAvatar';
 import { FacilitySpatialViewer } from '../../widgets/facility-viewer/FacilitySpatialViewer';
 
+const DIFFICULTY_LABELS: Record<string, { vi: string; en: string }> = {
+  ALL_LEVELS: { vi: 'Mọi trình độ', en: 'All Levels' },
+  BEGINNER: { vi: 'Cơ bản', en: 'Beginner' },
+  INTERMEDIATE: { vi: 'Trung cấp', en: 'Intermediate' },
+  ADVANCED: { vi: 'Nâng cao', en: 'Advanced' },
+};
+
+const FAQ_CAT_LABELS: Record<string, { vi: string; en: string }> = {
+  BOOKING: { vi: 'Đặt chỗ & Check-in', en: 'Booking & Check-in' },
+  MEMBERSHIP: { vi: 'Gói & Bảo lưu', en: 'Membership & Freeze' },
+  EQUIPMENT: { vi: 'Thiết bị & Pilates', en: 'Equipment & Pilates' },
+  BILLING: { vi: 'Thanh toán & Hoàn tiền', en: 'Billing & Refunds' },
+};
+
 // ---------------------------------------------------------------------------
 // 1. ABOUT PAGE
 // ---------------------------------------------------------------------------
@@ -167,7 +181,9 @@ export const DisciplinesPage: React.FC = () => {
                         )
                         .join(' · ')}
                     </span>
-                    <span>{disc.defaultDifficulty}</span>
+                    <span>
+                      {DIFFICULTY_LABELS[disc.defaultDifficulty]?.[locale] ?? disc.defaultDifficulty}
+                    </span>
                   </div>
                   <h2 className="font-display font-bold text-xl text-[#17181C]">
                     {locale === 'vi' ? disc.nameVi : disc.nameEn}
@@ -264,7 +280,9 @@ export const DisciplineDetailPage: React.FC = () => {
                 <Surface key={srv.id} className="p-4 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[#686D76]">
                     <span>{srv.code}</span>
-                    <span>{srv.durationMinutes} min</span>
+                    <span>
+                      {srv.durationMinutes} {locale === 'vi' ? 'phút' : 'min'}
+                    </span>
                   </div>
                   <p className="text-sm font-bold text-[#17181C]">
                     {locale === 'vi' ? srv.nameVi : srv.nameEn}
@@ -274,7 +292,8 @@ export const DisciplineDetailPage: React.FC = () => {
                   </p>
                   <p className="text-[11px] font-mono-tabular text-[#17181C] pt-1">
                     {locale === 'vi' ? 'Sức chứa chuẩn' : 'Default cap'}: {srv.defaultCapacity} ·{' '}
-                    {locale === 'vi' ? 'Dọn phòng' : 'Buffer'}: {srv.cleaningBufferMinutes}m
+                    {locale === 'vi' ? 'Dọn phòng' : 'Buffer'}: {srv.cleaningBufferMinutes}{' '}
+                    {locale === 'vi' ? 'phút' : 'min'}
                   </p>
                 </Surface>
               ))}
@@ -992,11 +1011,13 @@ export const PlansPage: React.FC = () => {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className={`font-mono-tabular text-xs uppercase ${featured ? 'text-[#C4C8D0]' : 'text-[#565B64]'}`}>
-                      {plan.code} · v{pv.versionNumber}
+                      {plan.code}
                     </span>
-                    {plan.badgeText && (
+                    {(plan.badgeTextVi || plan.badgeTextEn || plan.badgeText) && (
                       <span className="px-2 py-0.5 rounded bg-[#FFD43B] text-[#17181C] text-[10px] font-bold">
-                        {plan.badgeText}
+                        {locale === 'vi'
+                          ? plan.badgeTextVi ?? plan.badgeText
+                          : plan.badgeTextEn ?? plan.badgeText}
                       </span>
                     )}
                   </div>
@@ -1029,8 +1050,8 @@ export const PlansPage: React.FC = () => {
                       <ShieldCheck className="w-4 h-4 text-[#FFD43B] shrink-0 mt-0.5" />
                       <span>
                         {locale === 'vi'
-                          ? `Hủy ≥${pv.policy.cancellationDeadlineHours}h · Bảo lưu tối đa ${pv.policy.maxFreezeDays}d`
-                          : `Free cancel ≥${pv.policy.cancellationDeadlineHours}h · Max ${pv.policy.maxFreezeDays}d freeze`}
+                          ? `Hủy miễn phí ≥${pv.policy.cancellationDeadlineHours} giờ · Bảo lưu tối đa ${pv.policy.maxFreezeDays} ngày`
+                          : `Free cancel ≥${pv.policy.cancellationDeadlineHours}h · Max ${pv.policy.maxFreezeDays} days freeze`}
                       </span>
                     </li>
                   </ul>
@@ -1043,7 +1064,11 @@ export const PlansPage: React.FC = () => {
                     navigate(
                       currentAccount?.role === 'MEMBER'
                         ? `/member/checkout?plan=${plan.id}`
-                        : `/login?next=${encodeURIComponent(`/member/checkout?plan=${plan.id}`)}`,
+                        : currentAccount?.role === 'RECEPTIONIST'
+                          ? '/reception/sales'
+                          : currentAccount?.role === 'MANAGER'
+                            ? `/management/plans/${plan.id}`
+                            : `/login?next=${encodeURIComponent(`/member/checkout?plan=${plan.id}`)}`,
                     )
                   }
                 >
@@ -1054,8 +1079,57 @@ export const PlansPage: React.FC = () => {
           })}
         </div>
 
-        {/* Comparison Matrix Table */}
-        <Surface className="overflow-x-auto">
+        {/* Comparison Matrix — Mobile Cards + Desktop Table */}
+        <div className="md:hidden space-y-3">
+          <h2 className="font-display font-bold text-base text-[#17181C]">
+            {locale === 'vi' ? `So sánh nhanh ${activePlans.length} Gói Hội viên` : `${activePlans.length}-Plan Quick Comparison`}
+          </h2>
+          {activePlans.map((p) => {
+            const pv = p.versions.find((v) => v.id === p.currentVersionId) ?? p.versions[0];
+            return (
+              <Surface key={`mob_${p.id}`} className="p-4 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-sm text-[#17181C]">{locale === 'vi' ? p.nameVi : p.nameEn}</p>
+                    <p className="font-mono-tabular text-[11px] text-[#686D76]">
+                      {p.code} · {pv.durationDays} {locale === 'vi' ? 'ngày' : 'days'}
+                    </p>
+                  </div>
+                  <p className="font-mono-tabular font-extrabold text-sm text-[#17181C]">
+                    {formatVnd(pv.priceVnd, locale)}
+                  </p>
+                </div>
+                <p className="text-[#494D56]">
+                  {pv.entitlements.map((e) => (locale === 'vi' ? e.labelVi : e.labelEn)).join(' · ')}
+                </p>
+                <div className="flex items-center justify-between pt-2 border-t border-[#E9EAEE]">
+                  <span className="font-mono-tabular text-[11px] text-[#565B64]">
+                    {locale === 'vi'
+                      ? `Hủy ≥${pv.policy.cancellationDeadlineHours}h · Bảo lưu ${pv.policy.maxFreezeDays} ngày`
+                      : `Cancel ≥${pv.policy.cancellationDeadlineHours}h · Freeze ${pv.policy.maxFreezeDays}d`}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      navigate(
+                        currentAccount?.role === 'MEMBER'
+                          ? `/member/checkout?plan=${p.id}`
+                          : currentAccount?.role === 'RECEPTIONIST'
+                            ? '/reception/sales'
+                            : `/login?next=${encodeURIComponent(`/member/checkout?plan=${p.id}`)}`,
+                      )
+                    }
+                  >
+                    {locale === 'vi' ? 'Chọn gói' : 'Select'}
+                  </Button>
+                </div>
+              </Surface>
+            );
+          })}
+        </div>
+
+        <Surface className="hidden md:block overflow-x-auto">
           <div className="px-5 py-4 border-b border-[#E9EAEE]">
             <h2 className="font-display font-bold text-base text-[#17181C]">
               {locale === 'vi' ? `Bảng So sánh Thông số ${activePlans.length} Gói Hội viên` : `${activePlans.length}-Plan Comparison Matrix`}
@@ -1079,18 +1153,18 @@ export const PlansPage: React.FC = () => {
                   <tr key={p.id} className="hover:bg-[#F7F8FA]">
                     <td className="py-3 px-4">
                       <p className="font-bold text-[#17181C]">{locale === 'vi' ? p.nameVi : p.nameEn}</p>
-                      <p className="font-mono-tabular text-[11px] text-[#686D76]">
-                        {p.code} · v{pv.versionNumber}
-                      </p>
+                      <p className="font-mono-tabular text-[11px] text-[#686D76]">{p.code}</p>
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular">{pv.durationDays} {locale === 'vi' ? 'ngày' : 'days'}</td>
+                    <td className="py-3 px-4 font-mono-tabular whitespace-nowrap">{pv.durationDays} {locale === 'vi' ? 'ngày' : 'days'}</td>
                     <td className="py-3 px-4">
                       {pv.entitlements.map((e) => (locale === 'vi' ? e.labelVi : e.labelEn)).join(' + ')}
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular">
-                      ≥{pv.policy.cancellationDeadlineHours}h · {pv.policy.maxFreezeDays}d
+                    <td className="py-3 px-4 font-mono-tabular whitespace-nowrap">
+                      {locale === 'vi'
+                        ? `≥${pv.policy.cancellationDeadlineHours} giờ · ${pv.policy.maxFreezeDays} ngày`
+                        : `≥${pv.policy.cancellationDeadlineHours}h · ${pv.policy.maxFreezeDays}d`}
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular font-extrabold text-[#17181C]">
+                    <td className="py-3 px-4 font-mono-tabular font-extrabold text-[#17181C] whitespace-nowrap">
                       {formatVnd(pv.priceVnd, locale)}
                     </td>
                     <td className="py-3 px-4 text-right">
@@ -1101,7 +1175,9 @@ export const PlansPage: React.FC = () => {
                           navigate(
                             currentAccount?.role === 'MEMBER'
                               ? `/member/checkout?plan=${p.id}`
-                              : `/login?next=${encodeURIComponent(`/member/checkout?plan=${p.id}`)}`,
+                              : currentAccount?.role === 'RECEPTIONIST'
+                                ? '/reception/sales'
+                                : `/login?next=${encodeURIComponent(`/member/checkout?plan=${p.id}`)}`,
                           )
                         }
                       >
@@ -1129,7 +1205,7 @@ export const PublicFacilityPage: React.FC = () => {
   return (
     <div className="bg-[#F7F8FA]">
       <MinimalPageHeader
-        kicker={locale === 'vi' ? 'KHÔNG GIAN FLAGSHIP 1.180 M² · GỒM LOUNGE BAR, LOCKER & SAUNA' : '1,180 SQM FLAGSHIP · LOUNGE BAR, LOCKERS & SAUNA'}
+        kicker={locale === 'vi' ? 'KHÔNG GIAN FLAGSHIP 1.180 m² · LOUNGE BAR, LOCKER & SAUNA' : '1,180 m² FLAGSHIP · LOUNGE BAR, LOCKERS & SAUNA'}
         title={locale === 'vi' ? 'Khám phá 5 phân khu trực quan trước khi ghé thăm.' : 'Explore all 5 studios & zones before you visit.'}
         subtitle={
           locale === 'vi'
@@ -1234,7 +1310,7 @@ export const ContactPage: React.FC = () => {
               <MapPin className="w-4 h-4 text-[#17181C] mt-0.5 shrink-0" />
               <div>
                 <p className="text-xs font-semibold text-[#17181C]">
-                  {locale === 'vi' ? 'Địa chỉ (Mô phỏng trình diễn)' : 'Studio Address (Demo)'}
+                  {locale === 'vi' ? 'Địa chỉ Flagship' : 'Flagship Studio Address'}
                 </p>
                 <p className="text-xs text-[#686D76]">
                   {locale === 'vi' ? db.settings.addressVi : db.settings.addressEn}
@@ -1451,7 +1527,7 @@ export const FaqPage: React.FC = () => {
                 >
                   <div>
                     <span className="font-mono-tabular text-[10px] font-bold uppercase text-[#686D76]">
-                      {item.cat}
+                      {FAQ_CAT_LABELS[item.cat]?.[locale] ?? item.cat}
                     </span>
                     <h2 className="text-base font-bold text-[#17181C] mt-0.5">
                       {locale === 'vi' ? item.qVi : item.qEn}

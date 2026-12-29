@@ -6,6 +6,7 @@ import { Crosshair, Moon, RotateCcw, SlidersHorizontal, Sun } from 'lucide-react
 import { computeSpatialAreaMetrics, SpatialOverlayMode } from '../../domains/reporting/spatialAnalytics';
 import { EquipmentItem, Locale, TrainingArea } from '../../domains/shared/types';
 import { useKinetiqStore } from '../../shared/api/clientStore';
+import { soundEngine } from '../../shared/audio/soundEngine';
 import { prefersReducedMotion } from '../../shared/motion/presets';
 import { areaIdToPreset, CameraPresetKey, SpatialCameraController } from './spatial/CameraController';
 import {
@@ -24,8 +25,10 @@ interface ThreeFacilitySceneProps {
   selectedAreaId: string | null;
   selectedAreaFlyNonce?: number;
   selectedEquipmentId: string | null;
+  selectedRoomId?: string | null;
   onSelectArea: (area: TrainingArea) => void;
   onSelectEquipment: (eq: EquipmentItem) => void;
+  onSelectRoom?: (roomId: string | null) => void;
   overlayMode: SpatialOverlayMode;
   onFallbackTo2D: () => void;
   locale: Locale;
@@ -59,6 +62,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   selectedEquipmentId,
   onSelectArea,
   onSelectEquipment,
+  onSelectRoom,
   overlayMode,
   onFallbackTo2D,
   locale,
@@ -71,7 +75,10 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   });
   const [dockOpen, setDockOpen] = useState(true);
   const [gltfActive, setGltfActive] = useState(false);
+  const [glbProgress, setGlbProgress] = useState(0);
   const [lightingMode, setLightingMode] = useState<'daylight' | 'evening'>('daylight');
+  const lightingModeRef = useRef<'daylight' | 'evening'>('daylight');
+  const mountedGlbRootsRef = useRef<THREE.Object3D[]>([]);
   const sceneLightingRef = useRef<{
     scene: THREE.Scene;
     renderer: THREE.WebGLRenderer;
@@ -114,16 +121,18 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   const canonicalRef = useRef(canonical);
   const onSelectAreaRef = useRef(onSelectArea);
   const onSelectEqRef = useRef(onSelectEquipment);
+  const onSelectRoomRef = useRef(onSelectRoom);
   const flyNonceRef = useRef(selectedAreaFlyNonce);
 
   useEffect(() => {
     onSelectAreaRef.current = onSelectArea;
     onSelectEqRef.current = onSelectEquipment;
+    onSelectRoomRef.current = onSelectRoom;
     areasRef.current = db.areas;
     equipmentRef.current = db.equipment;
     canonicalRef.current = canonical;
     flyNonceRef.current = selectedAreaFlyNonce;
-  }, [onSelectArea, onSelectEquipment, db.areas, db.equipment, canonical, selectedAreaFlyNonce]);
+  }, [onSelectArea, onSelectEquipment, onSelectRoom, db.areas, db.equipment, canonical, selectedAreaFlyNonce]);
 
   useEffect(() => {
     if (webglFailed) return;
@@ -215,6 +224,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
       sun.shadow.camera.top = 18;
       sun.shadow.camera.bottom = -18;
       sun.shadow.bias = -0.0003;
+      sun.shadow.normalBias = 0.025;
     }
     scene.add(sun);
 
@@ -429,13 +439,27 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
         const kind = hit.userData?.kind as string | undefined;
         if (kind === 'EQUIPMENT' && hit.userData.equipment) {
           const eq = hit.userData.equipment as EquipmentItem;
+          soundEngine.play('ui.tap');
           onSelectEqRef.current(eq);
         } else if (kind === 'AREA' && hit.userData.area) {
           const area = hit.userData.area as TrainingArea;
+          soundEngine.play('ui.tap');
           onSelectAreaRef.current(area);
           const nextPreset = areaIdToPreset(area.id);
           setManualPresetState({ preset: nextPreset, flyNonce: flyNonceRef.current });
           camCtrl.flyTo(nextPreset);
+        } else if (kind === 'ROOM' && typeof hit.userData.roomId === 'string') {
+          const roomId = hit.userData.roomId as string;
+          soundEngine.play('ui.tap');
+          onSelectRoomRef.current?.(roomId);
+          const roomPreset: CameraPresetKey =
+            roomId === 'room_reception'
+              ? 'RECEPTION'
+              : roomId === 'room_reception_bar'
+                ? 'LOUNGE_BAR'
+                : 'WELLNESS_SPA';
+          setManualPresetState({ preset: roomPreset, flyNonce: flyNonceRef.current });
+          camCtrl.flyTo(roomPreset);
         }
       }
     };
@@ -457,32 +481,71 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     });
     resizeObs.observe(container);
 
-    // Async Blender 5.3 GLB runtime hydration (GLTFLoader with graceful procedural fallback)
+    // Async Blender 5.3 GLB runtime hydration (WebP + Meshopt, with live progress pill)
     let isDisposed = false;
     const mountedGlbRoots: THREE.Object3D[] = [];
+    mountedGlbRootsRef.current = mountedGlbRoots;
     const glbOwnedGeos: THREE.BufferGeometry[] = [];
     const shellAssetId = 'kinetiq-architectural-shell';
     const eqAssetIds = Array.from(new Set(canonicalRef.current.equipment.map((n) => n.assetId)));
+    const totalAssets = 1 + eqAssetIds.length;
+    const progressByAsset = new Map<string, number>();
+
+    const updateProgress = (assetId: string, ratio: number) => {
+      if (isDisposed) return;
+      progressByAsset.set(assetId, Math.max(0, Math.min(1, ratio)));
+      let sum = 0;
+      progressByAsset.forEach((v) => {
+        sum += v;
+      });
+      setGlbProgress(Math.min(99, Math.round((sum / totalAssets) * 100)));
+    };
+
+    const tuneGlbMaterialsForMode = (rootObj: THREE.Object3D, mode: 'daylight' | 'evening') => {
+      rootObj.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const mat = (obj as THREE.Mesh).material;
+        const list = Array.isArray(mat) ? mat : [mat];
+        list.forEach((m) => {
+          if (!(m instanceof THREE.MeshStandardMaterial)) return;
+          m.envMapIntensity = mode === 'evening' ? 0.42 : 0.85;
+          if (m.emissive && m.emissive.getHex() !== 0x000000) {
+            if (m.userData.baseEmissiveIntensity === undefined) {
+              m.userData.baseEmissiveIntensity = m.emissiveIntensity || 1.0;
+            }
+            const base = Number(m.userData.baseEmissiveIntensity) || 1.0;
+            m.emissiveIntensity = mode === 'evening' ? base * 1.85 : base;
+          }
+        });
+      });
+    };
 
     void (async () => {
-      const shellTplPromise = loadFacilityGlbTemplate(getGlbUrlForAssetId(shellAssetId));
+      const shellTplPromise = loadFacilityGlbTemplate(
+        getGlbUrlForAssetId(shellAssetId),
+        (l, t) => updateProgress(shellAssetId, l / Math.max(1, t)),
+      );
       const eqTplEntries = await Promise.all(
-        eqAssetIds.map(async (id) => [id, await loadFacilityGlbTemplate(getGlbUrlForAssetId(id))] as const),
+        eqAssetIds.map(async (id) => [
+          id,
+          await loadFacilityGlbTemplate(getGlbUrlForAssetId(id), (l, t) => updateProgress(id, l / Math.max(1, t))),
+        ] as const),
       );
       const shellTpl = await shellTplPromise;
       if (isDisposed || !shellTpl) return;
 
       const eqTplMap = new Map<string, THREE.Group>();
       for (const [id, tpl] of eqTplEntries) {
-        if (!tpl) return; // Require full synchronized kit before swapping fallback group
+        if (!tpl) return;
         eqTplMap.set(id, tpl);
       }
 
       const glbShell = cloneGlbTemplate(shellTpl, isSoftwareGl);
+      tuneGlbMaterialsForMode(glbShell, lightingModeRef.current);
       scene.add(glbShell);
       mountedGlbRoots.push(glbShell);
 
-      // Assemble all 28 positioned Blender equipment models and batch by PBR material into ~12 draw calls
+      // Assemble all 28 positioned Blender equipment models and batch by PBR material
       const stagingEqGroup = new THREE.Group();
       stagingEqGroup.name = 'GlbEquipmentStaging';
       canonicalRef.current.equipment.forEach((node) => {
@@ -494,6 +557,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
         stagingEqGroup.add(placed);
       });
       const batchedEquipment = mergeGlbHierarchyByMaterial(stagingEqGroup, isSoftwareGl);
+      tuneGlbMaterialsForMode(batchedEquipment, lightingModeRef.current);
       batchedEquipment.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           glbOwnedGeos.push((obj as THREE.Mesh).geometry);
@@ -504,6 +568,7 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
 
       built.fallbackStaticGroup.visible = false;
       container.dataset.gltfHydrated = 'true';
+      setGlbProgress(100);
       setGltfActive(true);
       requestRender();
     })();
@@ -537,8 +602,9 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     };
   }, [structuralKey, webglFailed]);
 
-  // Smooth architectural Daylight / Evening lighting toggle without WebGL context teardown
+  // Smooth architectural Daylight / Evening lighting toggle (including GLB emissive glow boost!)
   useEffect(() => {
+    lightingModeRef.current = lightingMode;
     const rig = sceneLightingRef.current;
     if (!rig) return;
     if (lightingMode === 'evening') {
@@ -571,6 +637,24 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
         pt.distance = 13;
       });
     }
+    mountedGlbRootsRef.current.forEach((rootObj) => {
+      rootObj.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const mat = (obj as THREE.Mesh).material;
+        const list = Array.isArray(mat) ? mat : [mat];
+        list.forEach((m) => {
+          if (!(m instanceof THREE.MeshStandardMaterial)) return;
+          m.envMapIntensity = lightingMode === 'evening' ? 0.42 : 0.85;
+          if (m.emissive && m.emissive.getHex() !== 0x000000) {
+            if (m.userData.baseEmissiveIntensity === undefined) {
+              m.userData.baseEmissiveIntensity = m.emissiveIntensity || 1.0;
+            }
+            const base = Number(m.userData.baseEmissiveIntensity) || 1.0;
+            m.emissiveIntensity = lightingMode === 'evening' ? base * 1.85 : base;
+          }
+        });
+      });
+    });
     requestRenderRef.current();
   }, [lightingMode, structuralKey, webglFailed]);
 
@@ -668,9 +752,25 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
   }, [cameraCmd]);
 
   const applyCameraPreset = (preset: CameraPresetKey) => {
+    soundEngine.play('ui.tap');
     setManualPresetState({ preset, flyNonce: selectedAreaFlyNonce });
     setCameraCmd((prev) => ({ preset, nonce: (prev?.nonce ?? 0) + 1 }));
-    // Bidirectional sync: clicking a zone camera preset also updates Inspector & top toolbar selection!
+    // Bidirectional sync: clicking an architectural amenity preset opens its Amenity Inspector!
+    if (preset === 'RECEPTION') {
+      onSelectRoom?.('room_reception');
+      return;
+    }
+    if (preset === 'LOUNGE_BAR') {
+      onSelectRoom?.('room_reception_bar');
+      return;
+    }
+    if (preset === 'WELLNESS_SPA') {
+      onSelectRoom?.('room_sauna_recovery');
+      return;
+    }
+    if (preset === 'OVERVIEW' || preset === 'ISOMETRIC' || preset === 'TOP_DOWN') {
+      onSelectRoom?.(null);
+    }
     const anchor = canonical.cameraAnchors[preset];
     if (anchor?.areaId && anchor.areaId !== selectedAreaId) {
       const matchedArea = db.areas.find((a) => a.id === anchor.areaId);
@@ -708,17 +808,13 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     );
   }
 
+  // Clean single-row architectural camera presets (5 training zones live exclusively in the top toolbar!)
   const cameraAnchorList: CanonicalCameraPresetKey[] = [
     'OVERVIEW',
     'ISOMETRIC',
     'TOP_DOWN',
     'RECEPTION',
     'LOUNGE_BAR',
-    'GYM',
-    'YOGA',
-    'PILATES',
-    'DANCE',
-    'PT',
     'WELLNESS_SPA',
   ];
 
@@ -732,17 +828,24 @@ export const ThreeFacilityScene: React.FC<ThreeFacilitySceneProps> = ({
     >
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-      {/* Minimal Corner Telemetry Pill */}
+      {/* Minimal Corner Telemetry Pill + HD GLB Hydration Status */}
       <div className="hidden sm:block absolute top-3.5 left-3.5 bg-[#17181C]/90 backdrop-blur-sm text-white px-3.5 py-2 rounded-[10px] border border-[#25272C] pointer-events-none">
-        <p className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#FFD43B]">
-          {gltfActive
-            ? 'KINETIQ STUDIO 3D · 1,180 M² FLAGSHIP'
-            : 'KINETIQ STUDIO 3D · 1,180 M² FLAGSHIP'}
-        </p>
+        <div className="flex items-center gap-2">
+          <p className="font-mono-tabular text-[10px] tracking-wider text-[#FFD43B]">
+            {locale === 'vi'
+              ? 'KINETIQ STUDIO 3D · 1.180 m² FLAGSHIP'
+              : 'KINETIQ STUDIO 3D · 1,180 m² FLAGSHIP'}
+          </p>
+          {!gltfActive && (
+            <span className="font-mono-tabular text-[9.5px] px-1.5 py-0.5 rounded bg-[#25272C] text-[#E4E6EB]">
+              {locale === 'vi' ? `HD ${glbProgress}%` : `HD ${glbProgress}%`}
+            </span>
+          )}
+        </div>
         <p className="text-xs text-[#E4E6EB] mt-0.5">
           {locale === 'vi'
-            ? 'Kéo xoay · Cuộn thu phóng · Gồm Lounge Bar, Locker & Sauna'
-            : 'Drag to orbit · Scroll to zoom · Lounge Bar, Lockers & Sauna'}
+            ? 'Kéo xoay · Cuộn thu phóng · Nhấn phòng để xem chi tiết'
+            : 'Drag to orbit · Scroll to zoom · Click any room to inspect'}
         </p>
       </div>
 

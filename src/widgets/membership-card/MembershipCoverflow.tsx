@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Award, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import {
   CardArtworkVersion,
@@ -41,6 +41,8 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
     0,
     ordered.findIndex((t) => t.code === selectedTierCode),
   );
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageWidth, setStageWidth] = useState<number>(960);
   const dragStartX = useRef<number | null>(null);
   const wheelLockRef = useRef<number>(0);
   const [tilt, setTilt] = useState<{ rx: number; ry: number; mx: number; my: number; hovering: boolean }>({
@@ -51,6 +53,22 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
     hovering: false,
   });
   const reduced = prefersReducedMotion();
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    setStageWidth(el.clientWidth || 960);
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.contentRect.width > 0) setStageWidth(entry.contentRect.width);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const isNarrowStage = stageWidth < 640;
 
   const stepBy = (delta: number) => {
     const nextIdx = Math.max(0, Math.min(ordered.length - 1, activeIndex + delta));
@@ -167,8 +185,29 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
         </div>
       </div>
 
+      {/* Active Tier Standing Ribbon (positioned cleanly above card canvas — zero overlap on card face) */}
+      <div className="relative z-20 h-7 flex items-center justify-center mb-1">
+        {currentMemberTierCode === selectedTierCode ? (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-[#15803D] text-white shadow-md border border-white/20">
+            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              {locale === 'vi'
+                ? `HẠNG HIỆN TẠI CỦA BẠN · ${selectedTierCode}`
+                : `YOUR CURRENT TIER · ${selectedTierCode}`}
+            </span>
+          </span>
+        ) : (
+          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.18em] text-[#9EA4B0]">
+            {locale === 'vi'
+              ? `ĐANG XEM MẪU THẺ HẠNG ${selectedTierCode}`
+              : `PREVIEWING ${selectedTierCode} EDITION`}
+          </span>
+        )}
+      </div>
+
       {/* 3D Perspective Coverflow Stage */}
       <div
+        ref={stageRef}
         className="relative z-10 h-[270px] sm:h-[320px] flex items-center justify-center"
         style={{ perspective: '1350px' }}
       >
@@ -184,7 +223,7 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
           const isDarkCard = tier.collection === 'BLACK_GOLD_COLLECTION';
           const isCurrentOwned = currentMemberTierCode === tier.code;
 
-          const translateX = offset * (typeof window !== 'undefined' && window.innerWidth < 640 ? 155 : 235);
+          const translateX = offset * (isNarrowStage ? 155 : 235);
           const translateZ = isCenter ? 55 : -abs * 110;
           const rotateY = isCenter ? 0 : -offset * 34;
           const scale = isCenter ? 1.02 : Math.max(0.72, 0.88 - (abs - 1) * 0.1);
@@ -211,17 +250,7 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
               data-coverflow-card={tier.code}
               data-active={isCenter ? 'true' : 'false'}
               role="button"
-              onWheel={(e) => {
-        if (Math.abs(e.deltaX) < 12 && Math.abs(e.deltaY) < 28) return;
-        const now = e.timeStamp;
-        if (now - wheelLockRef.current < 260) return;
-        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-          e.preventDefault();
-          wheelLockRef.current = now;
-          stepBy(e.deltaX > 0 ? 1 : -1);
-        }
-      }}
-      tabIndex={0}
+              tabIndex={0}
               aria-label={`${tier.nameEn} — ${isCenter ? 'Open 360 Card Studio' : 'Select tier'}`}
               onClick={() => {
                 if (isCenter) {
@@ -295,15 +324,7 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
                       : 'linear-gradient(135deg, rgba(255,255,255,0.28) 0%, transparent 45%, rgba(23,24,28,0.08) 100%)',
                 }}
               />
-              {renderedFaceUrl ? (
-                <div className="relative z-10 flex items-start justify-end">
-                  {isCurrentOwned && (
-                    <span className="inline-block px-2.5 py-0.5 rounded-full text-[9.5px] font-bold bg-[#15803D] text-white shadow-sm">
-                      {locale === 'vi' ? 'HẠNG HIỆN TẠI' : 'CURRENT TIER'}
-                    </span>
-                  )}
-                </div>
-              ) : (
+              {renderedFaceUrl ? null : (
                 <>
               {/* Machined Top Header Fallback */}
               <div className="flex items-start justify-between gap-2">
@@ -431,7 +452,7 @@ export const MembershipCoverflow: React.FC<MembershipCoverflowProps> = ({
           >
             <ChevronRight className="w-4 h-4" />
           </button>
-          <span className="text-xs text-[#A8ADB8] ml-1">
+          <span className="hidden sm:inline text-xs text-[#A8ADB8] ml-1">
             {locale === 'vi'
               ? 'Kéo ngang, dùng phím ← → hoặc nhấn vào thẻ để chuyển hạng'
               : 'Swipe, use ← → keys, or click a card to switch tier'}

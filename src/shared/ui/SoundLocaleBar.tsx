@@ -29,7 +29,7 @@ export const SoundLocaleBar: React.FC<{ compact?: boolean }> = ({ compact = fals
           locale === 'vi'
             ? prefs.enabled
               ? `Âm thanh đang bật (${Math.round(prefs.volume * 100)}%) — Nhấn để tắt`
-              : 'Nhấn để bật âm thanh phản hồi (Audio Opt-in)'
+              : 'Nhấn để bật âm thanh phản hồi'
             : prefs.enabled
               ? `Sound ON (${Math.round(prefs.volume * 100)}%) — Click to mute`
               : 'Click to enable UI sound feedback'

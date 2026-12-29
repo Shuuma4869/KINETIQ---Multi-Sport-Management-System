@@ -190,8 +190,18 @@ export const SearchField: React.FC<{
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="w-full h-11 pl-10 pr-3.5 rounded-[10px] border border-[#E2E4E8] bg-white text-sm sm:text-[15px] text-[#17181C] placeholder:text-[#5C616B] focus:border-[#17181C]"
+      className="w-full h-11 pl-10 pr-9 rounded-[10px] border border-[#E2E4E8] bg-white text-sm sm:text-[15px] text-[#17181C] placeholder:text-[#5C616B] focus:border-[#17181C]"
     />
+    {value.length > 0 && (
+      <button
+        type="button"
+        onClick={() => onChange('')}
+        aria-label="Clear search"
+        className="absolute right-2.5 w-6 h-6 rounded-full hover:bg-[#F0F1F3] flex items-center justify-center text-[#5C616B] hover:text-[#17181C] cursor-pointer"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    )}
   </div>
 );
 
@@ -219,7 +229,7 @@ export const StatusBadge: React.FC<{
   ) {
     palette = 'bg-[#FFF4D5] text-[#8F5400] border-[#A16207]/25';
   } else if (
-    ['EXPIRED', 'TERMINATED', 'CANCELLED', 'CANCELLED_LATE', 'CANCELLED_BY_CENTER', 'NO_SHOW', 'FAILED', 'OUT_OF_SERVICE', 'SUSPENDED', 'RETIRED', 'ABSENT', 'REVOKED'].includes(
+    ['EXPIRED', 'TERMINATED', 'CANCELLED', 'CANCELLED_LATE', 'CANCELLED_BY_CENTER', 'NO_SHOW', 'FAILED', 'VOID', 'OUT_OF_SERVICE', 'SUSPENDED', 'RETIRED', 'ABSENT', 'REVOKED'].includes(
       status,
     )
   ) {
@@ -715,7 +725,7 @@ export const ToastHost: React.FC = () => {
 
   return (
     <div
-      className="fixed bottom-20 md:bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+      className="fixed bottom-20 lg:bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
       aria-live="polite"
     >
       <AnimatePresence>
@@ -732,6 +742,7 @@ export const ToastHost: React.FC = () => {
           return (
             <motion.div
               key={t.id}
+              role={t.kind === 'error' ? 'alert' : 'status'}
               initial={reduced ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}

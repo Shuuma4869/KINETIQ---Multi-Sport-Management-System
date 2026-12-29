@@ -33,6 +33,8 @@ export const MediaFrame: React.FC<MediaFrameProps> = ({
           alt={alt}
           referrerPolicy="no-referrer"
           loading={priority ? 'eager' : 'lazy'}
+          decoding={priority ? 'sync' : 'async'}
+          fetchPriority={priority ? 'high' : 'auto'}
           onError={() => setFailed(true)}
           className={`w-full h-full object-cover ${imgClassName}`}
         />

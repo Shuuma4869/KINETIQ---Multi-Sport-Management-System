@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Award,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   CheckCircle2,
   CreditCard,
@@ -14,7 +16,12 @@ import {
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MemberCardControlPanel } from '../../features/membership/MemberCardControlPanel';
 import { AccountSecurityPage } from '../shared/AccountSecurityPage';
-import { buildMemberContractHtml, openPrintableHtmlDocument } from '../../shared/utils/printDocuments';
+import {
+  buildCashReceiptHtml,
+  buildMemberContractHtml,
+  buildVatInvoiceHtml,
+  openPrintableHtmlDocument,
+} from '../../shared/utils/printDocuments';
 import { evaluateBookingEligibility } from '../../domains/bookings/specifications';
 import { evaluateMemberIdentity } from '../../domains/membership/tierDomain';
 import {
@@ -45,6 +52,7 @@ import {
   formatEquipmentLabel,
   formatLedgerTxType,
   formatNotificationCategory,
+  formatPaymentMethod,
   formatPlanVersionLabel,
 } from '../../shared/i18n/displayFormatters';
 import { translateStatus } from '../../shared/i18n/translations';
@@ -117,9 +125,15 @@ export const MemberHomePage: React.FC = () => {
   const totalRemainingFinite = myBuckets
     .filter((b) => b.model !== 'UNLIMITED' && myMemberships.some((ms) => ms.id === b.membershipId))
     .reduce((sum, b) => sum + (b.availableCredits ?? 0), 0);
-  const hasUnlimited = myBuckets.some(
-    (b) => b.model === 'UNLIMITED' && myMemberships.some((ms) => ms.id === b.membershipId),
+  const unlimitedDisciplineIds = Array.from(
+    new Set(
+      myBuckets
+        .filter((b) => b.model === 'UNLIMITED' && myMemberships.some((ms) => ms.id === b.membershipId))
+        .flatMap((b) => b.disciplineIds),
+    ),
   );
+  const hasUnlimited = unlimitedDisciplineIds.length > 0;
+  const unlimitedDisciplineText = formatDisciplineNames(db, unlimitedDisciplineIds, locale);
 
   return (
     <div className="space-y-6">
@@ -216,8 +230,8 @@ export const MemberHomePage: React.FC = () => {
           <p className="text-xs text-[#686D76]">
             {hasUnlimited
               ? locale === 'vi'
-                ? 'Bao gồm quyền Gym & Yoga không giới hạn'
-                : 'Includes Unlimited Open Gym & Yoga'
+                ? `Bao gồm quyền tập tự do không giới hạn (${unlimitedDisciplineText})`
+                : `Includes unlimited open access (${unlimitedDisciplineText})`
               : locale === 'vi'
                 ? 'Xem chi tiết quyền lợi từng gói'
                 : 'View active plan terms'}
@@ -421,6 +435,7 @@ export const MemberExplorePage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
+  const dayStripRef = useRef<HTMLDivElement | null>(null);
 
   const nowMs = parseMs(db.demoClockIso);
   const upcomingGroupSessions = useMemo(
@@ -550,12 +565,22 @@ export const MemberExplorePage: React.FC = () => {
         }
       />
 
-      {/* Scrollable 14-Day Strip Quick Filter */}
+      {/* Scrollable 14-Day Strip Quick Filter with Left/Right Scroll Controls */}
       {dayChips.length > 0 && (
-        <div
-          data-explore-day-strip="true"
-          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
-        >
+        <div className="relative flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => dayStripRef.current?.scrollBy({ left: -260, behavior: 'smooth' })}
+            aria-label={locale === 'vi' ? 'Cuộn dải ngày sang trái' : 'Scroll dates left'}
+            className="hidden sm:inline-flex w-8 h-9 shrink-0 items-center justify-center rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] text-[#565B64] hover:text-[#17181C] cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <div
+            ref={dayStripRef}
+            data-explore-day-strip="true"
+            className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+          >
           <button
             type="button"
             aria-pressed={dayFilter === 'ALL'}
@@ -599,6 +624,15 @@ export const MemberExplorePage: React.FC = () => {
               </button>
             );
           })}
+          </div>
+          <button
+            type="button"
+            onClick={() => dayStripRef.current?.scrollBy({ left: 260, behavior: 'smooth' })}
+            aria-label={locale === 'vi' ? 'Cuộn dải ngày sang phải' : 'Scroll dates right'}
+            className="hidden sm:inline-flex w-8 h-9 shrink-0 items-center justify-center rounded-[10px] border border-[#E2E4E8] bg-white hover:bg-[#F0F1F3] text-[#565B64] hover:text-[#17181C] cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -1213,7 +1247,9 @@ export const MemberBookingsPage: React.FC = () => {
           <div className="divide-y divide-[#E9EAEE]">
             {paged.map(({ booking, session }) => {
               if (!session) return null;
-              const cutoffMs = parseMs(addHoursIso(session.startTime, -db.settings.cancellationDeadlineHours));
+              const bookedMs = db.memberships.find((m) => m.id === booking.membershipId);
+              const cutoffHours = bookedMs?.policySnapshot.cancellationDeadlineHours ?? db.settings.cancellationDeadlineHours;
+              const cutoffMs = parseMs(addHoursIso(session.startTime, -cutoffHours));
               const willRestore = nowMs <= cutoffMs;
               return (
                 <div key={booking.id} className="py-4 first:pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1658,7 +1694,7 @@ export const MemberAppointmentsPage: React.FC = () => {
   const pushToast = useToastStore((s) => s.push);
 
   const ptServices = db.services.filter((s) => s.deliveryMode === 'APPOINTMENT');
-  const [serviceId, setServiceId] = useState(ptServices[0]?.id ?? 'srv_pt_60');
+  const [serviceId, setServiceId] = useState(ptServices[0]?.id ?? 'srv_pt_gym');
   const selectedSrv = ptServices.find((s) => s.id === serviceId) ?? ptServices[0];
 
   const eligibleTrainers = db.trainers.filter((t) =>
@@ -1934,8 +1970,10 @@ export const MemberAppointmentsPage: React.FC = () => {
                   booking.status === 'CONFIRMED' &&
                   session &&
                   parseMs(session.startTime) > nowMs;
+                const ptMs = db.memberships.find((m) => m.id === booking.membershipId);
+                const ptCutoffHours = ptMs?.policySnapshot.cancellationDeadlineHours ?? db.settings.cancellationDeadlineHours;
                 const cutoffMs = session
-                  ? parseMs(addHoursIso(session.startTime, -db.settings.cancellationDeadlineHours))
+                  ? parseMs(addHoursIso(session.startTime, -ptCutoffHours))
                   : 0;
                 const willRestore = nowMs <= cutoffMs;
                 return (
@@ -2159,6 +2197,7 @@ export const MemberMembershipsPage: React.FC = () => {
                               parqCompleted: dossier?.parqCompleted ?? false,
                               medicalNotes: dossier?.medicalNotes,
                             }),
+                            db.governanceConfig,
                           )
                         }
                       >
@@ -2405,7 +2444,7 @@ export const MemberMembershipDetailPage: React.FC = () => {
 export const MemberPaymentsPage: React.FC = () => {
   const locale = useLocale();
   const navigate = useNavigate();
-  const { memberId, db } = useMemberContext();
+  const { member, memberId, db } = useMemberContext();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
@@ -2462,10 +2501,12 @@ export const MemberPaymentsPage: React.FC = () => {
           className="w-48"
           options={[
             { value: 'ALL', label: locale === 'vi' ? 'Tất cả trạng thái' : 'All statuses' },
-            { value: 'PAID', label: 'PAID' },
-            { value: 'FAILED', label: 'FAILED' },
-            { value: 'PARTIALLY_REFUNDED', label: 'PARTIALLY_REFUNDED' },
-            { value: 'REFUNDED', label: 'REFUNDED' },
+            { value: 'PAID', label: translateStatus('PAID', locale) },
+            { value: 'UNPAID', label: translateStatus('UNPAID', locale) },
+            { value: 'FAILED', label: translateStatus('FAILED', locale) },
+            { value: 'PARTIALLY_REFUNDED', label: translateStatus('PARTIALLY_REFUNDED', locale) },
+            { value: 'REFUNDED', label: translateStatus('REFUNDED', locale) },
+            { value: 'VOID', label: translateStatus('VOID', locale) },
           ]}
         />
       </div>
@@ -2475,32 +2516,99 @@ export const MemberPaymentsPage: React.FC = () => {
       ) : (
         <Surface className="p-4 space-y-2">
           <div className="divide-y divide-[#E9EAEE]">
-            {paged.map((inv) => (
-              <div key={inv.id} className="py-4 first:pt-1 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono-tabular text-xs font-bold text-[#17181C]">
-                      {inv.invoiceNumber}
-                    </span>
-                    <StatusBadge status={inv.status} locale={locale} />
-                  </div>
-                  <p className="text-sm font-medium text-[#17181C] mt-0.5">
-                    {locale === 'vi' ? inv.descriptionVi : inv.descriptionEn}
-                  </p>
-                  <p className="font-mono-tabular text-xs text-[#686D76]">
-                    {formatDisplayDateTime(inv.issuedAt, locale)}
-                  </p>
-                </div>
-                <div className="text-right font-mono-tabular">
-                  <p className="text-sm font-bold text-[#17181C]">{formatVnd(inv.amountVnd, locale)}</p>
-                  {inv.refundedAmountVnd > 0 && (
-                    <p className="text-xs text-[#B42318]">
-                      -{formatVnd(inv.refundedAmountVnd, locale)} refunded
+            {paged.map((inv) => {
+              const linkedPay = db.payments.find(
+                (p) => p.invoiceId === inv.id && p.status !== 'FAILED',
+              );
+              const linkedVat = (db.vatInvoices ?? []).find(
+                (v) => v.invoiceId === inv.id && v.status === 'ISSUED',
+              );
+              return (
+                <div key={inv.id} className="py-4 first:pt-1 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-tabular text-xs font-bold text-[#17181C]">
+                        {inv.invoiceNumber}
+                      </span>
+                      <StatusBadge status={inv.status} locale={locale} />
+                    </div>
+                    <p className="text-sm font-medium text-[#17181C] mt-0.5">
+                      {locale === 'vi' ? inv.descriptionVi : inv.descriptionEn}
                     </p>
-                  )}
+                    <p className="font-mono-tabular text-xs text-[#686D76]">
+                      {formatDisplayDateTime(inv.issuedAt, locale)}
+                      {linkedPay ? ` · ${formatPaymentMethod(linkedPay.method, locale)}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="text-right font-mono-tabular">
+                      <p className="text-sm font-bold text-[#17181C]">{formatVnd(inv.amountVnd, locale)}</p>
+                      {inv.refundedAmountVnd > 0 && (
+                        <p className="text-xs text-[#B42318]">
+                          -{formatVnd(inv.refundedAmountVnd, locale)} {locale === 'vi' ? 'đã hoàn' : 'refunded'}
+                        </p>
+                      )}
+                    </div>
+                    {(inv.status === 'PAID' || inv.status === 'PARTIALLY_REFUNDED' || inv.status === 'REFUNDED') && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            openPrintableHtmlDocument(
+                              `Bien-lai-${inv.invoiceNumber}`,
+                              buildCashReceiptHtml({
+                                voucherNo: `PT-${inv.invoiceNumber}`,
+                                issuedAt: formatDisplayDateTime(linkedPay?.createdAt ?? inv.issuedAt, 'vi'),
+                                payerName: member.fullName,
+                                memberCode: member.memberCode,
+                                reason: inv.descriptionVi,
+                                methodLabel: formatPaymentMethod(linkedPay?.method ?? 'ONLINE_DEMO_SUCCESS', 'vi'),
+                                amountVnd: inv.collectedAmountVnd > 0 ? inv.collectedAmountVnd : inv.amountVnd,
+                                cashierName: 'Hệ thống thanh toán KINETIQ',
+                              }),
+                              db.governanceConfig,
+                            )
+                          }
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>{locale === 'vi' ? 'Biên lai 01-TT' : 'Receipt'}</span>
+                        </Button>
+                        {linkedVat && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              openPrintableHtmlDocument(
+                                `HD-GTGT-${linkedVat.vatInvoiceNumber}`,
+                                buildVatInvoiceHtml({
+                                  serial: linkedVat.serial,
+                                  invoiceNo: linkedVat.vatInvoiceNumber,
+                                  issuedAt: formatDisplayDate(linkedVat.issuedAt, 'vi'),
+                                  buyerCompany: linkedVat.buyerCompanyName,
+                                  taxCode: linkedVat.taxCode,
+                                  buyerAddress: linkedVat.buyerAddress,
+                                  buyerEmail: linkedVat.buyerEmail,
+                                  description: inv.descriptionVi,
+                                  preTaxAmountVnd: linkedVat.preTaxAmountVnd,
+                                  vatRatePercent: linkedVat.vatRatePercent,
+                                  vatAmountVnd: linkedVat.vatAmountVnd,
+                                  totalAmountVnd: linkedVat.totalAmountVnd,
+                                }),
+                                db.governanceConfig,
+                              )
+                            }
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>{locale === 'vi' ? 'HĐ GTGT' : 'VAT'}</span>
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
           <Pagination
             page={safePage}
@@ -2687,7 +2795,7 @@ export const MemberCheckInPassPage: React.FC = () => {
               </div>
               <p className="text-xs text-[#565B64] leading-relaxed">
                 {locale === 'vi'
-                  ? 'Lưu ý: Mã QR mô phỏng định danh nội bộ để kiểm thử quầy Lễ tân. Check-in mở cổng không tự động trừ lượt lớp nhóm.'
+                  ? 'Xuất trình mã QR tại quầy Lễ tân khi đến trung tâm. Check-in vào cổng ghi nhận hiện diện và không tự động trừ lượt lớp nhóm.'
                   : 'Note: Deterministic simulated access token for front-desk verification. Facility entry never deducts group class credits.'}
               </p>
             </div>

@@ -46,6 +46,14 @@ const SHIFT_LABELS: Record<ShiftSlot, { vi: string; en: string }> = {
   EVENING: { vi: 'Ca Tối (18:00 – 22:00)', en: 'Evening Shift (18:00 – 22:00)' },
 };
 
+function isInShiftSlot(iso: string, slot: ShiftSlot): boolean {
+  const hm = formatDisplayDateTime(iso, 'vi').split(' ')[0] ?? '12:00';
+  const hour = Number(hm.split(':')[0] ?? '12');
+  if (slot === 'MORNING') return hour < 14;
+  if (slot === 'AFTERNOON') return hour >= 14 && hour < 18;
+  return hour >= 18;
+}
+
 export const ReceptionDocumentsAndLockersPage: React.FC = () => {
   const locale = useLocale();
   const account = useCurrentAccount();
@@ -167,6 +175,7 @@ export const ReceptionDocumentsAndLockersPage: React.FC = () => {
         parqCompleted: dos?.parqCompleted ?? false,
         medicalNotes: dos?.medicalNotes,
       }),
+      db.governanceConfig,
     );
   };
 
@@ -510,11 +519,11 @@ export const ReceptionDocumentsAndLockersPage: React.FC = () => {
         >
           {lockerErr && <ErrorState message={lockerErr} />}
           <SelectField
-            label="Chọn hội viên"
+            label={locale === 'vi' ? 'Chọn hội viên (600+ hồ sơ)' : 'Select Member (600+ records)'}
             value={lockerMemberId}
             onChange={setLockerMemberId}
             searchable
-            options={db.members.slice(0, 80).map((m) => ({
+            options={db.members.map((m) => ({
               value: m.id,
               label: `${m.memberCode} — ${m.fullName}`,
               description: m.phone,
@@ -547,21 +556,50 @@ export const ReceptionShiftHandoverPage: React.FC = () => {
 
   const [shiftDate, setShiftDate] = useState(getVnDateKey(db.demoClockIso));
   const [shiftSlot, setShiftSlot] = useState<ShiftSlot>('AFTERNOON');
-  const [receivedByName, setReceivedByName] = useState('Phạm Quỳnh Anh (Quản lý ca)');
+  const [receivedByName, setReceivedByName] = useState('Nguyễn Minh Khoa (Quản lý)');
   const [openingCash, setOpeningCash] = useState('2000000');
   const [actualCash, setActualCash] = useState('2000000');
+  const [actualCashTouched, setActualCashTouched] = useState(false);
   const [notes, setNotes] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
-  const dayPayments = useMemo(
-    () => db.payments.filter((p) => p.status !== 'FAILED' && getVnDateKey(p.createdAt) === shiftDate),
-    [db.payments, shiftDate],
+  const shiftPayments = useMemo(
+    () =>
+      db.payments.filter(
+        (p) => p.status !== 'FAILED' && getVnDateKey(p.createdAt) === shiftDate && isInShiftSlot(p.createdAt, shiftSlot),
+      ),
+    [db.payments, shiftDate, shiftSlot],
   );
-  const sysCash = dayPayments.filter((p) => p.method === 'CASH').reduce((s, p) => s + p.amountVnd, 0);
-  const sysBank = dayPayments.filter((p) => p.method === 'BANK_TRANSFER').reduce((s, p) => s + p.amountVnd, 0);
-  const sysOnline = dayPayments.filter((p) => p.method === 'ONLINE_DEMO_SUCCESS').reduce((s, p) => s + p.amountVnd, 0);
+  const shiftCashRefunds = useMemo(() => {
+    const cashPayIds = new Set(db.payments.filter((p) => p.method === 'CASH').map((p) => p.id));
+    return db.refunds
+      .filter(
+        (r) =>
+          cashPayIds.has(r.paymentId) &&
+          getVnDateKey(r.createdAt) === shiftDate &&
+          isInShiftSlot(r.createdAt, shiftSlot),
+      )
+      .reduce((s, r) => s + r.amountVnd, 0);
+  }, [db.refunds, db.payments, shiftDate, shiftSlot]);
+  const shiftCashExpenses = useMemo(
+    () =>
+      (db.operatingExpenses ?? [])
+        .filter(
+          (e) =>
+            e.status === 'PAID' &&
+            e.paymentMethod === 'CASH' &&
+            e.expenseDate === shiftDate &&
+            (!e.paidAt || isInShiftSlot(e.paidAt, shiftSlot)),
+        )
+        .reduce((s, e) => s + e.amountVnd, 0),
+    [db.operatingExpenses, shiftDate, shiftSlot],
+  );
+  const sysCash = shiftPayments.filter((p) => p.method === 'CASH').reduce((s, p) => s + p.amountVnd, 0) - shiftCashRefunds - shiftCashExpenses;
+  const sysBank = shiftPayments.filter((p) => p.method === 'BANK_TRANSFER').reduce((s, p) => s + p.amountVnd, 0);
+  const sysOnline = shiftPayments.filter((p) => p.method === 'ONLINE_DEMO_SUCCESS').reduce((s, p) => s + p.amountVnd, 0);
   const expectedCash = Number(openingCash || 0) + sysCash;
-  const variance = Number(actualCash || 0) - expectedCash;
+  const effectiveActualCash = actualCashTouched ? actualCash : String(expectedCash);
+  const variance = Number(effectiveActualCash || 0) - expectedCash;
 
   const submitHandover = (e: React.FormEvent) => {
     e.preventDefault();
@@ -572,7 +610,7 @@ export const ReceptionShiftHandoverPage: React.FC = () => {
         shiftSlot,
         receivedByName,
         openingCashVnd: Number(openingCash || 0),
-        actualCashCountedVnd: Number(actualCash || 0),
+        actualCashCountedVnd: Number(effectiveActualCash || 0),
         notes,
       });
       soundEngine.play(rec.varianceVnd === 0 ? 'action.success' : 'action.warning');
@@ -612,16 +650,22 @@ export const ReceptionShiftHandoverPage: React.FC = () => {
           <form onSubmit={submitHandover} className="space-y-3.5 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
-                label="Ngày trực"
+                label={locale === 'vi' ? 'Ngày trực' : 'Shift Date'}
                 type="date"
                 value={shiftDate}
-                onChange={(e) => setShiftDate(e.target.value)}
+                onChange={(e) => {
+                  setShiftDate(e.target.value);
+                  setActualCashTouched(false);
+                }}
                 required
               />
               <SelectField
-                label="Ca làm việc"
+                label={locale === 'vi' ? 'Ca làm việc' : 'Shift Slot'}
                 value={shiftSlot}
-                onChange={(v) => setShiftSlot(v as ShiftSlot)}
+                onChange={(v) => {
+                  setShiftSlot(v as ShiftSlot);
+                  setActualCashTouched(false);
+                }}
                 options={[
                   { value: 'MORNING', label: SHIFT_LABELS.MORNING[locale] },
                   { value: 'AFTERNOON', label: SHIFT_LABELS.AFTERNOON[locale] },
@@ -632,36 +676,46 @@ export const ReceptionShiftHandoverPage: React.FC = () => {
 
             <div className="p-3.5 rounded-[12px] bg-[#F7F8FA] border border-[#E2E4E8] space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-[#565B64]">Tiền mặt hệ thống ghi nhận trong ngày:</span>
+                <span className="text-[#565B64]">
+                  {locale === 'vi' ? 'Tiền mặt ròng trong ca (sau hoàn/chi TM):' : 'Shift Net Cash (after refunds/outflows):'}
+                </span>
                 <span className="font-mono-tabular font-bold">{formatVnd(sysCash, locale)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#565B64]">Chuyển khoản VietQR:</span>
+                <span className="text-[#565B64]">{locale === 'vi' ? 'Chuyển khoản VietQR trong ca:' : 'Shift VietQR Transfer:'}</span>
                 <span className="font-mono-tabular font-semibold">{formatVnd(sysBank, locale)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#565B64]">Thanh toán trực tuyến:</span>
+                <span className="text-[#565B64]">{locale === 'vi' ? 'Thanh toán trực tuyến trong ca:' : 'Shift Online Gateway:'}</span>
                 <span className="font-mono-tabular font-semibold">{formatVnd(sysOnline, locale)}</span>
               </div>
               <div className="flex justify-between pt-1.5 border-t border-[#E2E4E8]">
-                <span className="font-semibold text-[#17181C]">Tồn quỹ lý thuyết (Đầu ca + Thu):</span>
+                <span className="font-semibold text-[#17181C]">
+                  {locale === 'vi' ? 'Tồn quỹ lý thuyết cuối ca (Đầu ca + Ròng ca):' : 'Expected Closing Drawer:'}
+                </span>
                 <span className="font-mono-tabular font-extrabold text-[#17181C]">{formatVnd(expectedCash, locale)}</span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
-                label="Quỹ tiền mặt đầu ca (VND)"
+                label={locale === 'vi' ? 'Quỹ tiền mặt đầu ca (VND)' : 'Opening Cash (VND)'}
                 type="number"
                 value={openingCash}
-                onChange={(e) => setOpeningCash(e.target.value)}
+                onChange={(e) => {
+                  setOpeningCash(e.target.value);
+                  setActualCashTouched(false);
+                }}
                 required
               />
               <Input
-                label="Kiểm đếm thực tế cuối ca (VND)"
+                label={locale === 'vi' ? 'Kiểm đếm thực tế cuối ca (VND)' : 'Actual Cash Counted (VND)'}
                 type="number"
-                value={actualCash}
-                onChange={(e) => setActualCash(e.target.value)}
+                value={effectiveActualCash}
+                onChange={(e) => {
+                  setActualCashTouched(true);
+                  setActualCash(e.target.value);
+                }}
                 required
               />
             </div>
@@ -735,6 +789,7 @@ export const ReceptionShiftHandoverPage: React.FC = () => {
                             onlineTotalVnd: sh.onlineTotalVnd,
                             notes: sh.notes,
                           }),
+                          db.governanceConfig,
                         )
                       }
                     >

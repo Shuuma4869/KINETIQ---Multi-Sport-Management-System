@@ -209,13 +209,11 @@ export const MembersListPage: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F7F8FA] border-b border-[#E2E4E8] text-[#686D76]">
               <tr>
-                <th className="py-3 px-4">{locale === 'vi' ? 'Mã HV' : 'Code'}</th>
-                <th className="py-3 px-4">{locale === 'vi' ? 'Họ tên' : 'Member'}</th>
-                <th className="py-3 px-4">{locale === 'vi' ? 'Liên hệ' : 'Contact'}</th>
-                <th className="py-3 px-4">{locale === 'vi' ? 'Hạng thẻ & Tình trạng' : 'Tier & Standing'}</th>
-                <th className="py-3 px-4">{locale === 'vi' ? 'Trạng thái TK' : 'Account'}</th>
-                <th className="py-3 px-4">{locale === 'vi' ? 'Gói hiện có' : 'Memberships'}</th>
-                <th className="py-3 px-4 text-right">{locale === 'vi' ? 'Thao tác' : 'Action'}</th>
+                <th className="py-3 px-3">{locale === 'vi' ? 'Hội viên & Mã' : 'Member & Code'}</th>
+                <th className="py-3 px-3">{locale === 'vi' ? 'Liên hệ' : 'Contact'}</th>
+                <th className="py-3 px-3">{locale === 'vi' ? 'Hạng thẻ & Trạng thái' : 'Tier & Standing'}</th>
+                <th className="py-3 px-3">{locale === 'vi' ? 'Gói đang hoạt động' : 'Active Plans'}</th>
+                <th className="py-3 px-3 text-right sticky right-0 bg-[#F7F8FA]">{locale === 'vi' ? 'Thao tác' : 'Action'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EAEE]">
@@ -224,15 +222,21 @@ export const MembersListPage: React.FC = () => {
                   (ms) => ms.memberId === m.id && ms.status === 'ACTIVE',
                 );
                 const identity = evaluateMemberIdentity(db, m.id);
+                const plansSummary =
+                  activeMs.length > 0
+                    ? activeMs.map((ms) => (locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn)).join(', ')
+                    : '—';
                 return (
                   <tr key={m.id} className="hover:bg-[#F7F8FA]">
-                    <td className="py-3 px-4 font-mono-tabular font-bold">{m.memberCode}</td>
-                    <td className="py-3 px-4 font-semibold text-[#17181C]">{m.fullName}</td>
-                    <td className="py-3 px-4 text-[#686D76]">
-                      <div className="font-mono-tabular">{m.phone}</div>
-                      <div className="text-[11px]">{m.email}</div>
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <p className="font-semibold text-[#17181C]">{m.fullName}</p>
+                      <p className="font-mono-tabular text-[11px] text-[#565B64]">{m.memberCode}</p>
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-3 text-[#686D76] max-w-[200px]">
+                      <div className="font-mono-tabular text-[#17181C]">{m.phone}</div>
+                      <div className="text-[11px] truncate" title={m.email}>{m.email}</div>
+                    </td>
+                    <td className="py-3 px-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <MembershipTierBadge tierCode={identity.effectiveTier?.code} locale={locale} />
                         <MembershipStandingBadge
@@ -240,17 +244,15 @@ export const MembersListPage: React.FC = () => {
                           daysRemaining={identity.daysRemaining}
                           locale={locale}
                         />
+                        {m.status !== 'ACTIVE' && <StatusBadge status={m.status} locale={locale} />}
                       </div>
                     </td>
-                    <td className="py-3 px-4">
-                      <StatusBadge status={m.status} locale={locale} />
+                    <td className="py-3 px-3 max-w-[220px]">
+                      <p className="truncate font-medium text-[#17181C]" title={plansSummary}>
+                        {plansSummary}
+                      </p>
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular">
-                      {activeMs.length > 0
-                        ? activeMs.map((ms) => (locale === 'vi' ? ms.planNameSnapshotVi : ms.planNameSnapshotEn)).join(', ')
-                        : '—'}
-                    </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-3 text-right whitespace-nowrap sticky right-0 bg-white">
                       <Link
                         to={`/management/members/${m.id}`}
                         className="inline-flex items-center px-3 py-1.5 rounded-[8px] border border-[#D8DBE2] bg-white hover:bg-[#17181C] hover:text-[#FFD43B] hover:border-[#17181C] font-semibold text-[#17181C] transition-colors"
@@ -537,6 +539,7 @@ export const MemberDetailPage: React.FC = () => {
                       parqCompleted: dos?.parqCompleted ?? false,
                       medicalNotes: dos?.medicalNotes,
                     }),
+                    db.governanceConfig,
                   )
                 }
               >
@@ -1094,6 +1097,7 @@ export const LeadsCrmPage: React.FC = () => {
                                   equipmentLabel: trialEqLabel ?? 'Không yêu cầu cố định',
                                   statusLabel: translateStatus(latestTrial.status, 'vi'),
                                 }),
+                                db.governanceConfig,
                               )
                             }
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#17181C] underline cursor-pointer"
